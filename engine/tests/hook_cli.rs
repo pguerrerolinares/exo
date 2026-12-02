@@ -1805,3 +1805,68 @@ fn mapa_respeta_su_cap_aparte_del_contrato() {
     assert!(mapa.contains("notas más: exo targets"), "{c}");
     assert!(payloads(&m.reflex(), "mapa-emitted")[0].ends_with("truncado=1"));
 }
+
+fn ups_compromiso(m: &Mundo, harness: &str, sid: &str, prompt: &str, cfg: &str) -> Output {
+    m.corre(
+        &[harness, "UserPromptSubmit"],
+        &evt("UserPromptSubmit", sid, &m.kb, json!({"prompt": prompt})),
+        &[("EXO_CONFIG", cfg)],
+    )
+}
+
+#[test]
+fn compromiso_inyecta_el_texto_fijo_y_siempre_sale_0() {
+    let m = Mundo::nuevo();
+    let cfg = uso_config(&m, "[uso]\ncompromiso = true\n");
+    for h in ["claude", "codex"] {
+        let o = ups_compromiso(&m, h, "sq", "implementa la cola de reintentos", &cfg);
+        let v = salida(&o);
+        assert_eq!(v["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit");
+        let t = ctx(&v);
+        assert!(t.starts_with("Antes de actuar, primera línea"), "{t}");
+        assert!(t.len() <= 300, "{}", t.len());
+    }
+    assert_eq!(payloads(&m.reflex(), "kb-compromiso"), ["", ""]);
+}
+
+#[test]
+fn compromiso_omite_con_exit_0_y_sin_salida() {
+    let m = Mundo::nuevo();
+    let cfg = uso_config(&m, "[uso]\ncompromiso = true\n");
+    for p in ["/clear", "", "<task-notification>fin</task-notification>"] {
+        let o = ups_compromiso(&m, "claude", "sr", p, &cfg);
+        assert_eq!(o.status.code(), Some(0), "{p:?}");
+        assert!(o.stdout.is_empty() && o.stderr.is_empty(), "{p:?}");
+    }
+    assert_eq!(
+        payloads(&m.reflex(), "kb-compromiso"),
+        ["omitido=slash", "omitido=vacio", "omitido=no-usuario"]
+    );
+}
+
+#[test]
+fn compromiso_apagado_por_defecto_no_inyecta() {
+    let m = Mundo::nuevo();
+    let cfg = m.dir.path().join("no-existe.toml").display().to_string();
+    let o = ups_compromiso(&m, "claude", "ss", "hola", &cfg);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(o.stdout.is_empty());
+    assert!(payloads(&m.reflex(), "kb-compromiso").is_empty());
+}
+
+#[test]
+fn compromiso_con_panic_degrada_a_vacio_y_exit_0() {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    let m = Mundo::nuevo();
+    let cfg = uso_config(&m, "[uso]\ncompromiso = true\n");
+    let o = m.corre(
+        &["claude", "UserPromptSubmit"],
+        &evt("UserPromptSubmit", "st", &m.kb, json!({"prompt": "x"})),
+        &[("EXO_CONFIG", &cfg), ("EXO_HOOK_PANIC", "compromiso")],
+    );
+    assert_eq!(o.status.code(), Some(0));
+    assert!(o.stdout.is_empty());
+    assert_eq!(payloads(&m.reflex(), "hook-panic"), ["compromiso"]);
+}

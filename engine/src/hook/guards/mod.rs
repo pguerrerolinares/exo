@@ -1,3 +1,4 @@
+pub mod compromiso;
 pub mod git_c;
 pub mod index;
 pub mod recall;

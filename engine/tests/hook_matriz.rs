@@ -130,6 +130,8 @@ fn matriz_tabla_6_2() {
     assert!(no(Guard::ReglasTestigo, Codex));
     assert!(no(Guard::ReglasInyecta, Claude));
     assert_eq!(soporte(Guard::ReglasInyecta, Codex), Soporte::Soportado);
+    assert_eq!(soporte(Guard::Compromiso, Claude), Soporte::Soportado);
+    assert_eq!(soporte(Guard::Compromiso, Codex), Soporte::Soportado);
     assert!(no(Guard::MarcaCompact, Claude));
     assert_eq!(soporte(Guard::MarcaCompact, Codex), Soporte::Soportado);
 }
@@ -139,6 +141,7 @@ fn eventos_de_los_guards_nuevos() {
     let ev = |g: Guard| g.evento();
     assert_eq!(ev(Guard::Index), EventoKind::Stop);
     assert_eq!(ev(Guard::MarcaCompact), EventoKind::PostCompact);
+    assert_eq!(ev(Guard::Compromiso), EventoKind::UserPromptSubmit);
     for g in [
         Guard::RecallContrato,
         Guard::RecallCompact,
