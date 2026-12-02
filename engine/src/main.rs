@@ -846,6 +846,7 @@ fn config_cmd(args: ArgsConfig) -> Result<()> {
             "mapa": cfg.uso.mapa,
             "compromiso": cfg.uso.compromiso,
             "bloqueo": cfg.uso.bloqueo,
+            "mapa_cap": cfg.uso.mapa_cap.unwrap_or(exo::mapa::MAPA_CAP_DEFECTO),
         },
         "state": state,
     });
@@ -859,6 +860,10 @@ fn config_cmd(args: ArgsConfig) -> Result<()> {
         println!("uso.mapa        {}", cfg.uso.mapa);
         println!("uso.compromiso  {}", cfg.uso.compromiso);
         println!("uso.bloqueo     {}", cfg.uso.bloqueo);
+        println!(
+            "uso.mapa_cap    {}",
+            cfg.uso.mapa_cap.unwrap_or(exo::mapa::MAPA_CAP_DEFECTO)
+        );
     }
     Ok(())
 }
@@ -1049,7 +1054,10 @@ fn recall_cmd(args: ArgsRecall) -> Result<()> {
         if args.query.is_some() || args.contenido {
             anyhow::bail!("--mapa no se combina con --query ni --content");
         }
-        let cap = exo::state::Seams::desde_env().mapa_cap;
+        let cap = exo::state::Seams::desde_env()
+            .mapa_cap
+            .or_else(|| exo::config::uso_efectivo().0.mapa_cap)
+            .unwrap_or(exo::mapa::MAPA_CAP_DEFECTO);
         let Some(m) = exo::mapa::genera_mapa(&kb, cap)? else {
             anyhow::bail!(
                 "mapa vacío: ninguna nota `tier: core|stable` en {}",

@@ -13,6 +13,12 @@ use std::path::Path;
 
 pub const ENCABEZADO: &str = "## Mapa de la KB";
 
+/// Default de `mapa_cap` (B): precedencia `EXO_MAPA_CAP` > `[uso].mapa_cap` > este.
+pub const MAPA_CAP_DEFECTO: usize = 6500;
+
+const NOTA_RUTA: &str =
+    "Ruta = `<carpeta>/<título>.md` salvo que se indique otra; ábrela con Read.";
+
 /// Largo máximo del gancho antes de aplicar el cap.
 const GANCHO_MAX: usize = 90;
 
@@ -30,6 +36,14 @@ struct Entrada {
     titulo: String,
     gancho: String,
     ruta: String,
+}
+
+impl Entrada {
+    /// La ruta es exactamente `<carpeta del grupo>/<título>.md`: se omite en la línea.
+    fn ruta_implicita(&self) -> bool {
+        let carpeta = self.carpeta.strip_prefix("./").unwrap_or(&self.carpeta);
+        self.ruta == format!("{carpeta}{}.md", self.titulo)
+    }
 }
 
 /// `Ok(None)` si la KB no tiene ninguna nota elegible (no se emite bloque vacío).
@@ -116,14 +130,23 @@ fn render(entradas: &[Entrada], gancho_max: usize, total: usize) -> String {
     }
     let mut out = String::from(ENCABEZADO);
     out.push('\n');
+    if entradas.iter().any(Entrada::ruta_implicita) {
+        out.push_str(NOTA_RUTA);
+        out.push('\n');
+    }
     for (carpeta, es) in por_carpeta {
         out.push_str(&format!("\n### {carpeta}\n"));
         for e in es {
             let g = recorta(&e.gancho, gancho_max);
-            if g.is_empty() {
-                out.push_str(&format!("- {} · {}\n", e.titulo, e.ruta));
+            let ruta = if e.ruta_implicita() {
+                String::new()
             } else {
-                out.push_str(&format!("- {} — {g} · {}\n", e.titulo, e.ruta));
+                format!(" · {}", e.ruta)
+            };
+            if g.is_empty() {
+                out.push_str(&format!("- {}{ruta}\n", e.titulo));
+            } else {
+                out.push_str(&format!("- {} — {g}{ruta}\n", e.titulo));
             }
         }
     }

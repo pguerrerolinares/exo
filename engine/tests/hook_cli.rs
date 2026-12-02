@@ -1805,3 +1805,52 @@ fn mapa_respeta_su_cap_aparte_del_contrato() {
     assert!(mapa.contains("notas más: exo targets"), "{c}");
     assert!(payloads(&m.reflex(), "mapa-emitted")[0].ends_with("truncado=1"));
 }
+
+#[test]
+fn uso_mal_tipado_registra_evento_y_mantiene_defaults() {
+    let m = Mundo::nuevo();
+    let cfg = uso_config(&m, "[uso]\nmapa = \"si\"\n");
+    let o = m.corre(
+        &["claude", "SessionStart"],
+        &inicio("su", &m.kb, "startup"),
+        &[("EXO_CONFIG", &cfg)],
+    );
+    let c = ctx(&salida(&o));
+    assert!(c.contains("## Mapa de la KB"), "defaults: mapa activo");
+    let rs = m.reflex();
+    assert_eq!(
+        payloads(&rs, "kb-piezas"),
+        ["mapa=1 compromiso=0 bloqueo=0"]
+    );
+    let inv = payloads(&rs, "uso-config-invalida");
+    assert_eq!(inv.len(), 1, "{inv:?}");
+    assert!(
+        inv[0].starts_with("[uso]:") && inv[0].len() <= 200,
+        "{}",
+        inv[0]
+    );
+}
+
+#[test]
+fn mapa_cap_precedencia_env_config_default() {
+    let m = Mundo::nuevo();
+    let mapa_de = |cfg: &str, extra: &[(&str, &str)]| {
+        let mut env = vec![("EXO_CONFIG", cfg)];
+        env.extend_from_slice(extra);
+        let o = m.corre(
+            &["claude", "SessionStart"],
+            &inicio("sp", &m.kb, "startup"),
+            &env,
+        );
+        ctx(&salida(&o))
+    };
+    let con_cap = uso_config(&m, "[uso]\nmapa_cap = 100\n");
+    assert!(
+        mapa_de(&con_cap, &[]).contains("notas más"),
+        "config manda sobre default"
+    );
+    assert!(
+        !mapa_de(&con_cap, &[("EXO_MAPA_CAP", "6500")]).contains("notas más"),
+        "env manda sobre config"
+    );
+}

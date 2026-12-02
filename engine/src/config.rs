@@ -36,6 +36,8 @@ pub struct Uso {
     pub mapa: bool,
     pub compromiso: bool,
     pub bloqueo: bool,
+    /// Cap en bytes del mapa; `None` = `mapa::MAPA_CAP_DEFECTO`. `EXO_MAPA_CAP` manda.
+    pub mapa_cap: Option<usize>,
 }
 
 impl Default for Uso {
@@ -44,6 +46,7 @@ impl Default for Uso {
             mapa: true,
             compromiso: false,
             bloqueo: false,
+            mapa_cap: None,
         }
     }
 }
@@ -53,17 +56,30 @@ impl Default for Uso {
 /// ilegible = defaults (el hook nunca falla por esto; `exo config` sí
 /// reporta el error real).
 pub fn uso_desde(ruta: &Path) -> Uso {
-    std::fs::read_to_string(ruta)
-        .ok()
-        .and_then(|c| toml::from_str::<toml::Value>(&c).ok())
-        .and_then(|v| v.get("uso").cloned())
-        .and_then(|u| u.try_into().ok())
-        .unwrap_or_default()
+    uso_con_error(ruta).0
+}
+
+/// Como `uso_desde`, más el error si el fichero existe pero su `[uso]` (o el
+/// TOML) no se puede leer: el hook mantiene los defaults pero lo registra.
+/// Fichero ausente o sin `[uso]` no es error.
+pub fn uso_con_error(ruta: &Path) -> (Uso, Option<String>) {
+    let Ok(contenido) = std::fs::read_to_string(ruta) else {
+        return (Uso::default(), None);
+    };
+    let valor = match toml::from_str::<toml::Value>(&contenido) {
+        Ok(v) => v,
+        Err(e) => return (Uso::default(), Some(format!("toml: {e}"))),
+    };
+    match valor.get("uso").cloned().map(|u| u.try_into::<Uso>()) {
+        Some(Err(e)) => (Uso::default(), Some(format!("[uso]: {e}"))),
+        Some(Ok(u)) => (u, None),
+        None => (Uso::default(), None),
+    }
 }
 
 /// `[uso]` de la config por defecto (`$EXO_CONFIG` o `~/.exo/config.toml`).
-pub fn uso_efectivo() -> Uso {
-    ruta_config().map(|r| uso_desde(&r)).unwrap_or_default()
+pub fn uso_efectivo() -> (Uso, Option<String>) {
+    ruta_config().map(|r| uso_con_error(&r)).unwrap_or_default()
 }
 
 #[derive(Debug, Deserialize, PartialEq)]

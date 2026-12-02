@@ -157,7 +157,8 @@ fn uso_ausente_da_los_defaults_de_la_spec() {
         exo::config::Uso {
             mapa: true,
             compromiso: false,
-            bloqueo: false
+            bloqueo: false,
+            mapa_cap: None
         }
     );
     assert_eq!(exo::config::uso_desde(&ruta), cfg.uso);
@@ -198,4 +199,34 @@ mapa = false
 ",
     );
     assert!(!exo::config::uso_desde(&ruta).mapa);
+}
+
+#[test]
+fn uso_mapa_cap_se_lee_y_por_defecto_es_none() {
+    let (_dir, ruta) = config_temporal("[uso]\nmapa_cap = 7000\n");
+    assert_eq!(exo::config::uso_desde(&ruta).mapa_cap, Some(7000));
+    let (_dir, ruta) = config_temporal(COMPLETO);
+    assert_eq!(exo::config::uso_desde(&ruta).mapa_cap, None);
+}
+
+#[test]
+fn uso_mal_tipado_da_defaults_y_error() {
+    let (_dir, ruta) = config_temporal("[uso]\nmapa = \"si\"\n");
+    let (u, e) = exo::config::uso_con_error(&ruta);
+    assert_eq!(u, exo::config::Uso::default());
+    assert!(e.unwrap().starts_with("[uso]:"));
+    let (_dir, ruta) = config_temporal("[uso\n");
+    assert!(
+        exo::config::uso_con_error(&ruta)
+            .1
+            .unwrap()
+            .starts_with("toml:")
+    );
+    // Ausente o sin [uso] no es error.
+    assert_eq!(
+        exo::config::uso_con_error(&ruta.with_file_name("no.toml")).1,
+        None
+    );
+    let (_dir, ruta) = config_temporal(COMPLETO);
+    assert_eq!(exo::config::uso_con_error(&ruta).1, None);
 }

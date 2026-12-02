@@ -280,7 +280,14 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
     }
     guarda("migracion", ev, en, || migra(en, ev), ());
 
-    let uso = en.seams.uso.unwrap_or_else(crate::config::uso_efectivo);
+    let (uso, uso_err) = match en.seams.uso {
+        Some(u) => (u, None),
+        None => crate::config::uso_efectivo(),
+    };
+    if let Some(e) = uso_err {
+        let e: String = e.chars().take(200).collect();
+        registra(en, "uso-config-invalida", ev, &e.replace('\n', " "));
+    }
     registra(
         en,
         "kb-piezas",
@@ -317,9 +324,15 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
             ev,
             en,
             || {
-                crate::mapa::genera_mapa(kb, en.seams.mapa_cap)
-                    .ok()
-                    .flatten()
+                crate::mapa::genera_mapa(
+                    kb,
+                    en.seams
+                        .mapa_cap
+                        .or(uso.mapa_cap)
+                        .unwrap_or(crate::mapa::MAPA_CAP_DEFECTO),
+                )
+                .ok()
+                .flatten()
             },
             None,
         )
