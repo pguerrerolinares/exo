@@ -1847,7 +1847,7 @@ fn mapa_respeta_su_cap_aparte_del_contrato() {
     let o = m.corre(
         &["claude", "SessionStart"],
         &inicio("sc2", &m.kb, "startup"),
-        &[("EXO_CONFIG", &cfg), ("EXO_MAPA_CAP", "100")],
+        &[("EXO_CONFIG", &cfg), ("EXO_MAPA_CAP", "200")],
     );
     let c = ctx(&salida(&o));
     let mapa = c
@@ -1895,7 +1895,7 @@ fn mapa_cap_precedencia_env_config_default() {
         );
         ctx(&salida(&o))
     };
-    let con_cap = uso_config(&m, "[uso]\nmapa_cap = 100\n");
+    let con_cap = uso_config(&m, "[uso]\nmapa_cap = 200\n");
     assert!(
         mapa_de(&con_cap, &[]).contains("notas más"),
         "config manda sobre default"
@@ -1996,7 +1996,7 @@ fn exo_mapa_cap_ilegible_se_registra_y_cae_al_siguiente_escalon() {
     let cfg = uso_config(
         &m,
         "[uso]
-mapa_cap = 100
+mapa_cap = 200
 ",
     );
     let o = m.corre(

@@ -65,6 +65,7 @@ fn orden_por_carpeta_y_ruta_con_gancho_de_description_o_cuerpo() {
     let m = genera_mapa(kb.path(), 4000).unwrap().unwrap();
     let esperado = "\
 ## Mapa de la KB
+Es un índice, no el contenido: antes de afirmar algo de una nota, ábrela o lanza `exo search`.
 Ruta = `<carpeta>/<título>.md` salvo que se indique otra; ábrela con Read.
 
 ### core/

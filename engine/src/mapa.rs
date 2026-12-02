@@ -23,6 +23,9 @@ pub fn cap_efectivo(env: Option<usize>, uso: &crate::config::Uso) -> usize {
     env.or(uso.mapa_cap).unwrap_or(MAPA_CAP_DEFECTO)
 }
 
+/// Siempre bajo el encabezado: el gancho resume, no sustituye a la nota.
+pub const AVISO_INDICE: &str = "Es un índice, no el contenido: antes de afirmar algo de una nota, ábrela o lanza `exo search`.";
+
 const NOTA_RUTA: &str =
     "Ruta = `<carpeta>/<título>.md` salvo que se indique otra; ábrela con Read.";
 
@@ -233,6 +236,8 @@ fn render(entradas: &[&Entrada], gancho_max: usize, total: usize) -> String {
         por_carpeta.entry(&e.carpeta).or_default().push(e);
     }
     let mut out = String::from(ENCABEZADO);
+    out.push('\n');
+    out.push_str(AVISO_INDICE);
     out.push('\n');
     if entradas.iter().any(|e| e.ruta_implicita()) {
         out.push_str(NOTA_RUTA);

@@ -104,6 +104,7 @@ Script `scripts/kb-uso.py` (solo lectura) que reproduce la tabla de §1 por `ent
 - **`KB: no` automático** → el log de 3.5 lo distingue; criterio de retirada en §3.5.
 - **Presupuesto de arranque**: el mapa suma ~3,5 KB fijos; se recorta por `mapa_cap`, no compite con el cap del contrato.
 - **Sesiones de solo preguntas** no pasan por PreToolUse: las cubre solo el mapa + compromiso.
+- **El mapa sustituye a la consulta en vez de provocarla.** En la prueba real (2026-12-02) el agente respondió solo con títulos y ganchos, sin abrir ninguna nota. Un gancho de 90 caracteres no es el contenido. Mitigación: línea fija bajo el encabezado ("Es un índice, no el contenido: antes de afirmar algo de una nota, ábrela o lanza `exo search`"). `kb-uso.py` no detecta este caso (no lee la respuesta del modelo). **Revisión manual en fase 1:** al cerrar la semana, leer ≥10 transcripts y contar cuántas afirmaciones sobre la KB salen solo del mapa; si es habitual, el mapa debe llevar solo títulos y rutas (sin gancho) o la fase 2 adelanta el bloqueo.
 
 ## 6. Verificación
 
