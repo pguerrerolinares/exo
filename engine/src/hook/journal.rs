@@ -52,6 +52,23 @@ pub fn ruta(en: &Entorno, h: Harness, session_id: &str) -> PathBuf {
         .join(format!("{}-{limpio}.jsonl", h.nombre()))
 }
 
+/// Centinela por sesión y código: un fichero vacío junto al journal que permite saber
+/// «ya avisé» sin leer ni parsear el journal (hasta 2 MB) en cada evento.
+fn ruta_centinela(en: &Entorno, h: Harness, session_id: &str, code: &str) -> PathBuf {
+    let mut p = ruta(en, h, session_id).into_os_string();
+    p.push(format!(".{code}.ok"));
+    PathBuf::from(p)
+}
+
+pub fn centinela_existe(en: &Entorno, h: Harness, session_id: &str, code: &str) -> bool {
+    ruta_centinela(en, h, session_id, code).exists()
+}
+
+/// Mejor esfuerzo: sin centinela el journal sigue siendo la fuente de verdad.
+pub fn escribe_centinela(en: &Entorno, h: Harness, session_id: &str, code: &str) {
+    let _ = File::create(ruta_centinela(en, h, session_id, code));
+}
+
 pub fn registra_tool(en: &Entorno, ev: &Evento, ok: Option<bool>) -> std::io::Result<()> {
     escribe(en, ev, "tool", ok, "")
 }

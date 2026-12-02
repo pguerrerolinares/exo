@@ -269,3 +269,84 @@ fn search_first_bloqueo_con_journal_ilegible_no_deniega() {
     // El warn no se puede registrar: denegar bloquearía en bucle.
     assert!(matches!(search_first(&edit(""), &en), Decision::Steer(_)));
 }
+
+fn evento_cwd(cwd: &str, input: serde_json::Value) -> Evento {
+    let mut e = evento("", "Edit", input);
+    e.cwd = cwd.into();
+    e
+}
+
+#[test]
+fn search_first_read_relativo_se_resuelve_contra_el_cwd() {
+    let d = tempfile::tempdir().unwrap();
+    let en = entorno(d.path());
+    // El Read se registra con su cwd de origen: la ruta relativa cuenta si el cwd es la KB.
+    registra_tool(&en, &read("projects/a.md"), Some(true)).unwrap();
+    let ev = evento_cwd("C:/proyectos/kb", json!({}));
+    assert_eq!(search_first(&ev, &en), Decision::Allow);
+}
+
+#[test]
+fn search_first_read_con_puntos_fuera_de_kb_no_cuenta() {
+    let d = tempfile::tempdir().unwrap();
+    let en = entorno(d.path());
+    registra_tool(&en, &read("C:/proyectos/kb/../otra/a.md"), Some(true)).unwrap();
+    assert!(matches!(search_first(&edit(""), &en), Decision::Steer(_)));
+}
+
+#[test]
+fn search_first_journal_no_escribible_degrada_a_aviso() {
+    let d = tempfile::tempdir().unwrap();
+    let en = entorno_con(d.path(), true);
+    // Journal legible pero de solo lectura: el warn no se puede registrar.
+    registra_tool(&en, &bash("ls"), Some(true)).unwrap();
+    let p = ruta(&en, Harness::Claude, "s");
+    let mut perm = std::fs::metadata(&p).unwrap().permissions();
+    perm.set_readonly(true);
+    std::fs::set_permissions(&p, perm).unwrap();
+    if std::fs::OpenOptions::new().append(true).open(&p).is_ok() {
+        return; // root o FS sin permisos: no se puede provocar el fallo
+    }
+    for _ in 0..2 {
+        assert_eq!(search_first(&edit(""), &en), Decision::Steer(AVISO.into()));
+    }
+    assert_eq!(
+        log(&en)[0],
+        ("search-first".into(), "motivo=journal-no-escribible".into())
+    );
+}
+
+#[test]
+fn search_first_centinela_evita_leer_el_journal() {
+    let d = tempfile::tempdir().unwrap();
+    let en = entorno(d.path());
+    assert!(matches!(search_first(&edit(""), &en), Decision::Steer(_)));
+    // Con la marca escrita, ni un journal ilegible se consulta.
+    std::fs::remove_file(ruta(&en, Harness::Claude, "s")).unwrap();
+    std::fs::create_dir_all(ruta(&en, Harness::Claude, "s")).unwrap();
+    assert_eq!(search_first(&edit(""), &en), Decision::Allow);
+}
+
+#[test]
+fn search_first_patron_igual_al_de_kb_uso_py() {
+    let rs = std::fs::read_to_string(format!(
+        "{}/src/hook/guards/search_first.rs",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let py = std::fs::read_to_string(format!(
+        "{}/../scripts/kb-uso.py",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let literal = |s: &str, ancla: &str| -> String {
+        let l = s.lines().find(|l| l.contains(ancla)).expect(ancla);
+        let ini = l.find("r\"").unwrap() + 2;
+        let fin = l.rfind('"').unwrap();
+        l[ini..fin].to_string()
+    };
+    let r = literal(&rs, "r\"(^|");
+    let p = literal(&py, "BUSQUEDA_PATRON = r\"");
+    assert_eq!(r, p);
+    assert_eq!(r, exo::hook::guards::search_first::BUSQUEDA_PATRON);
+}

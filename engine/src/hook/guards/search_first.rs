@@ -4,6 +4,7 @@ use crate::hook::evento::{Decision, Entorno, Evento};
 use crate::hook::journal::Registro;
 use crate::hook::matriz::Guard;
 use crate::hook::{journal, reflex};
+use crate::rutas;
 use regex::Regex;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -13,50 +14,27 @@ const DENY: &str = "Bloqueado una vez: aún no has consultado la KB en esta sesi
 const CODE: &str = "search-first";
 const CODE_DENY: &str = "search-first-deny";
 
+/// Fuente de verdad del patrón de consulta; `scripts/kb-uso.py` (`BUSQUEDA_PATRON`) lo copia
+/// y el test `search_first_patron_igual_al_de_kb_uso_py` falla si divergen.
+pub const BUSQUEDA_PATRON: &str =
+    r"(^|[;&|/\s])exo(\.exe)?\s+(search|targets|recall\s[^;&|]*--query)(\s|=|$)";
+
 fn busqueda() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"(^|[;&|/\s])exo(\.exe)?\s+(search|targets|recall\s[^;&|]*--query)(\s|=|$)")
-            .expect("regex literal")
-    })
-}
-
-/// Ruta comparable entre formas Windows (`C:\`, `C:/`, `/c/`, `/mnt/c/`): barras
-/// hacia delante, sin barra final, y en minúsculas si lleva unidad (NTFS no distingue).
-fn normaliza(p: &str) -> String {
-    let mut s = p.replace('\\', "/");
-    // `/mnt/c/x` y `/c/x` -> `c:/x`; en Linux ambos lados se tuercen igual, así que no daña.
-    let resto = s.strip_prefix("/mnt/").or_else(|| s.strip_prefix('/'));
-    if let Some(r) = resto
-        && let [d, rest @ ..] = r.as_bytes()
-        && d.is_ascii_alphabetic()
-        && (rest.is_empty() || rest[0] == b'/')
-    {
-        s = format!("{}:{}", *d as char, &r[1..]);
-    }
-    if s.as_bytes().get(1) == Some(&b':') {
-        s = s.to_lowercase();
-    }
-    while s.len() > 1 && s.ends_with('/') {
-        s.pop();
-    }
-    s
-}
-
-fn bajo_kb(ruta: &str, kb: &str) -> bool {
-    let (r, k) = (normaliza(ruta), normaliza(kb));
-    r == k || r.strip_prefix(&k).is_some_and(|x| x.starts_with('/'))
+    RE.get_or_init(|| Regex::new(BUSQUEDA_PATRON).expect("regex literal"))
 }
 
 /// Forma de consulta que registra el journal, si `r` es una.
-fn via(r: &Registro, kb: Option<&str>) -> Option<&'static str> {
+fn via(r: &Registro, kb: Option<&str>, cwd: &str) -> Option<&'static str> {
     if r.kind != "tool" {
         return None;
     }
     match r.tool.as_str() {
         "Bash" if busqueda().is_match(&r.cmd) => Some("bash"),
         "PowerShell" if busqueda().is_match(&r.cmd) => Some("powershell"),
-        "Read" if kb.is_some_and(|k| r.paths.iter().any(|p| bajo_kb(p, k))) => Some("read"),
+        "Read" if kb.is_some_and(|k| r.paths.iter().any(|p| rutas::bajo(k, p, cwd))) => {
+            Some("read")
+        }
         _ => None,
     }
 }
@@ -79,6 +57,9 @@ pub fn search_first(ev: &Evento, en: &Entorno) -> Decision {
         return Decision::Allow;
     }
 
+    if journal::centinela_existe(en, ev.harness, &ev.session_id, CODE) {
+        return Decision::Allow;
+    }
     let lectura = journal::lee(en, ev.harness, &ev.session_id, "");
     if let Ok(Some(l)) = &lectura
         && l.registros
@@ -88,22 +69,30 @@ pub fn search_first(ev: &Evento, en: &Entorno) -> Decision {
         return Decision::Allow;
     }
     // Antes de decidir: como mucho un intento por sesión, haya veredicto o no.
-    let _ = journal::registra_warn(en, ev, CODE);
+    let escrito = journal::registra_warn(en, ev, CODE).is_ok();
+    if escrito {
+        journal::escribe_centinela(en, ev.harness, &ev.session_id, CODE);
+    }
 
     let motivo = match &lectura {
         Err(_) => Some("motivo=journal-ilegible"),
+        Ok(None) if !escrito => Some("motivo=journal-no-escribible"),
         Ok(None) => None,
         Ok(Some(l)) => {
             let kb = raiz_kb(en);
             let kb = kb.as_ref().map(|k| k.to_string_lossy());
-            if let Some(v) = l.registros.iter().find_map(|r| via(r, kb.as_deref())) {
+            if let Some(v) = l
+                .registros
+                .iter()
+                .find_map(|r| via(r, kb.as_deref(), &ev.cwd))
+            {
                 reflex::registra(en, "search-first-ok", ev, &format!("via={v}"));
                 return Decision::Allow;
             }
-            None
+            (!escrito).then_some("motivo=journal-no-escribible")
         }
     };
-    // Con el journal ilegible el warn no queda registrado: denegar bloquearía en bucle.
+    // Sin warn registrado la 2ª llamada volvería a denegar: en bucle. Se degrada a aviso.
     if en.uso().bloqueo && motivo.is_none() {
         reflex::registra(en, CODE_DENY, ev, "");
         return Decision::Deny(DENY.into());

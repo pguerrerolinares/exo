@@ -26,6 +26,7 @@ pub mod presupuesto;
 pub mod recall;
 pub mod reglas;
 pub mod rotacion;
+pub mod rutas;
 pub mod schema;
 pub mod setup_codex;
 pub mod state;
