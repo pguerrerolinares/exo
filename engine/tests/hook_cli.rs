@@ -1812,7 +1812,7 @@ fn kb_piezas_y_mapa_por_defecto() {
     let emitido = payloads(&rs, "mapa-emitted");
     assert_eq!(emitido.len(), 1, "{emitido:?}");
     assert!(
-        emitido[0].ends_with(" notas=3 truncado=0") && emitido[0].starts_with("bytes="),
+        emitido[0].ends_with(" notas=3 truncado=0 saltadas=0") && emitido[0].starts_with("bytes="),
         "{}",
         emitido[0]
     );
@@ -1854,7 +1854,7 @@ fn mapa_respeta_su_cap_aparte_del_contrato() {
         .split_once("\n\n## Mapa de la KB\n")
         .map_or("", |(_, r)| r);
     assert!(mapa.contains("notas más: exo targets"), "{c}");
-    assert!(payloads(&m.reflex(), "mapa-emitted")[0].ends_with("truncado=1"));
+    assert!(payloads(&m.reflex(), "mapa-emitted")[0].ends_with("truncado=1 saltadas=0"));
 }
 
 #[test]
@@ -1969,4 +1969,117 @@ fn compromiso_con_panic_degrada_a_vacio_y_exit_0() {
     assert_eq!(o.status.code(), Some(0));
     assert!(o.stdout.is_empty());
     assert_eq!(payloads(&m.reflex(), "hook-panic"), ["compromiso"]);
+}
+
+#[test]
+fn mapa_sin_cabida_registra_mapa_omitido_con_motivo() {
+    let m = Mundo::nuevo();
+    let cfg = m.dir.path().join("no-existe.toml").display().to_string();
+    let o = m.corre(
+        &["claude", "SessionStart"],
+        &inicio("so", &m.kb, "startup"),
+        &[("EXO_CONFIG", &cfg), ("EXO_MAPA_CAP", "10")],
+    );
+    let c = ctx(&salida(&o));
+    assert!(!c.contains("## Mapa de la KB"), "{c}");
+    let rs = m.reflex();
+    assert!(payloads(&rs, "mapa-emitted").is_empty());
+    assert_eq!(
+        payloads(&rs, "mapa-omitido"),
+        ["motivo=cap-diminuto cap=10"]
+    );
+}
+
+#[test]
+fn exo_mapa_cap_ilegible_se_registra_y_cae_al_siguiente_escalon() {
+    let m = Mundo::nuevo();
+    let cfg = uso_config(
+        &m,
+        "[uso]
+mapa_cap = 100
+",
+    );
+    let o = m.corre(
+        &["claude", "SessionStart"],
+        &inicio("si", &m.kb, "startup"),
+        &[("EXO_CONFIG", &cfg), ("EXO_MAPA_CAP", "6k")],
+    );
+    let c = ctx(&salida(&o));
+    assert!(c.contains("notas más"), "manda [uso].mapa_cap: {c}");
+    assert_eq!(
+        payloads(&m.reflex(), "mapa-cap-invalido"),
+        ["EXO_MAPA_CAP=6k"]
+    );
+}
+
+#[test]
+fn uso_con_clave_desconocida_registra_evento_y_mantiene_defaults() {
+    let m = Mundo::nuevo();
+    let cfg = uso_config(
+        &m,
+        "[uso]
+compromiso = true
+bloquea = true
+",
+    );
+    let o = m.corre(
+        &["claude", "SessionStart"],
+        &inicio("sd", &m.kb, "startup"),
+        &[("EXO_CONFIG", &cfg)],
+    );
+    salida(&o);
+    let rs = m.reflex();
+    assert_eq!(
+        payloads(&rs, "kb-piezas"),
+        ["mapa=1 compromiso=0 bloqueo=0"]
+    );
+    assert!(payloads(&rs, "uso-config-invalida")[0].contains("bloquea"));
+}
+
+#[test]
+fn codex_ajusta_el_mapa_al_limite_de_derrame_y_claude_no() {
+    let m = Mundo::nuevo();
+    for i in 0..90 {
+        m.nota(
+            &format!("projects/p{i:03}.md"),
+            &format!(
+                "---
+title: Proyecto {i:03}
+tier: stable
+description: {}
+---
+cuerpo
+",
+                "g".repeat(85)
+            ),
+        );
+    }
+    let cfg = m.dir.path().join("no-existe.toml").display().to_string();
+    let env = [("EXO_CONFIG", cfg.as_str()), ("EXO_MAPA_CAP", "30000")];
+    let claude = ctx(&salida(&m.corre(
+        &["claude", "SessionStart"],
+        &inicio("cl", &m.kb, "startup"),
+        &env,
+    )));
+    assert!(
+        claude.len() > 10_000,
+        "el mapa entero pasa de 10 KB: {}",
+        claude.len()
+    );
+    let codex = ctx(&salida(&m.corre(
+        &["codex", "SessionStart"],
+        &inicio("cx", &m.kb, "startup"),
+        &env,
+    )));
+    assert!(codex.len() <= 10_000, "{}", codex.len());
+    assert!(codex.contains("## Mapa de la KB"), "{codex}");
+    let rs = m.reflex();
+    assert!(
+        payloads(&rs, "mapa-emitted")
+            .iter()
+            .any(|p| p.contains("truncado=1")),
+        "{:?}",
+        payloads(&rs, "mapa-emitted")
+    );
+    assert!(payloads(&rs, "context-spill-risk").is_empty());
 }

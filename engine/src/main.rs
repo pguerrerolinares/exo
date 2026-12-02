@@ -338,7 +338,7 @@ struct ArgsRecall {
     contenido: bool,
     /// Imprime el `## Mapa de la KB` que el hook inyecta al arrancar (una
     /// línea por nota `tier: core|stable`), con su cap `EXO_MAPA_CAP`
-    /// (default 4000 B). No usa el índice. Incompatible con `--query` y
+    /// (default 6500 B). No usa el índice. Incompatible con `--query` y
     /// `--content`.
     #[arg(long)]
     mapa: bool,
@@ -834,6 +834,7 @@ fn config_cmd(args: ArgsConfig) -> Result<()> {
     };
     let kb = exo::config::expande_tilde(&cfg.kb.path);
     let db = exo::config::expande_tilde(&cfg.index.db);
+    let mapa_cap_invalido = exo::state::Seams::desde_env().mapa_cap_invalido;
     let data = serde_json::json!({
         "kb": { "path": exo::ruta_shell(&kb), "name": cfg.kb.name },
         "index": { "db": exo::ruta_shell(&db) },
@@ -847,6 +848,8 @@ fn config_cmd(args: ArgsConfig) -> Result<()> {
             "compromiso": cfg.uso.compromiso,
             "bloqueo": cfg.uso.bloqueo,
             "mapa_cap": cfg.uso.mapa_cap.unwrap_or(exo::mapa::MAPA_CAP_DEFECTO),
+            "error": cfg.uso_error,
+            "mapa_cap_env_invalido": mapa_cap_invalido,
         },
         "state": state,
     });
@@ -864,6 +867,14 @@ fn config_cmd(args: ArgsConfig) -> Result<()> {
             "uso.mapa_cap    {}",
             cfg.uso.mapa_cap.unwrap_or(exo::mapa::MAPA_CAP_DEFECTO)
         );
+        if let Some(e) = &cfg.uso_error {
+            println!("uso.error       {e} (los hooks usan los defaults de [uso])");
+            eprintln!("aviso: [uso] inválido, se aplican los defaults: {e}");
+        }
+        if let Some(v) = &mapa_cap_invalido {
+            println!("uso.mapa_cap    EXO_MAPA_CAP=`{v}` no es un entero: se ignora");
+            eprintln!("aviso: EXO_MAPA_CAP=`{v}` no es un entero: se ignora");
+        }
     }
     Ok(())
 }
@@ -1054,17 +1065,21 @@ fn recall_cmd(args: ArgsRecall) -> Result<()> {
         if args.query.is_some() || args.contenido {
             anyhow::bail!("--mapa no se combina con --query ni --content");
         }
-        let cap = exo::state::Seams::desde_env()
-            .mapa_cap
-            .or_else(|| exo::config::uso_efectivo().0.mapa_cap)
-            .unwrap_or(exo::mapa::MAPA_CAP_DEFECTO);
-        let Some(m) = exo::mapa::genera_mapa(&kb, cap)? else {
-            anyhow::bail!(
+        let seams = exo::state::Seams::desde_env();
+        if let Some(v) = &seams.mapa_cap_invalido {
+            eprintln!("aviso: EXO_MAPA_CAP=`{v}` no es un entero: se ignora");
+        }
+        let cap = exo::mapa::cap_efectivo(seams.mapa_cap, &exo::config::uso_efectivo().0);
+        match exo::mapa::genera_mapa_o_motivo(&kb, cap)? {
+            Ok(m) => print!("{}", m.bloque),
+            Err(exo::mapa::Omitido::SinNotas) => anyhow::bail!(
                 "mapa vacío: ninguna nota `tier: core|stable` en {}",
                 kb.display()
-            );
-        };
-        print!("{}", m.bloque);
+            ),
+            Err(exo::mapa::Omitido::CapDiminuto) => {
+                anyhow::bail!("mapa omitido: el cap de {cap} B no admite ni una nota")
+            }
+        }
         return Ok(());
     }
     let db = resuelve_db(args.db)?;

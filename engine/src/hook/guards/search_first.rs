@@ -104,13 +104,7 @@ pub fn search_first(ev: &Evento, en: &Entorno) -> Decision {
         }
     };
     // Con el journal ilegible el warn no queda registrado: denegar bloquearía en bucle.
-    if en
-        .seams
-        .uso
-        .unwrap_or_else(|| crate::config::uso_efectivo().0)
-        .bloqueo
-        && motivo.is_none()
-    {
+    if en.uso().bloqueo && motivo.is_none() {
         reflex::registra(en, CODE_DENY, ev, "");
         return Decision::Deny(DENY.into());
     }

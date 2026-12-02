@@ -30,11 +30,7 @@ fn motivo_omision(prompt: &str) -> Option<&'static str> {
 /// de una línea por prompt sin información (`kb-piezas` ya dice `compromiso=0`).
 /// Nunca devuelve Deny/Block: en `UserPromptSubmit` borraría el prompt del usuario.
 pub fn compromiso(ev: &Evento, en: &Entorno) -> Decision {
-    let uso = en
-        .seams
-        .uso
-        .unwrap_or_else(|| crate::config::uso_efectivo().0);
-    if !uso.compromiso {
+    if !en.uso().compromiso {
         return Decision::Allow;
     }
     if let Some(m) = motivo_omision(&ev.prompt) {

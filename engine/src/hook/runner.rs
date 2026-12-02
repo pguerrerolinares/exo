@@ -281,13 +281,14 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
     }
     guarda("migracion", ev, en, || migra(en, ev), ());
 
-    let (uso, uso_err) = match en.seams.uso {
-        Some(u) => (u, None),
-        None => crate::config::uso_efectivo(),
-    };
+    let (uso, uso_err) = en.uso_con_error();
     if let Some(e) = uso_err {
         let e: String = e.chars().take(200).collect();
         registra(en, "uso-config-invalida", ev, &e.replace('\n', " "));
+    }
+    if let Some(v) = &en.seams.mapa_cap_invalido {
+        let v: String = v.chars().take(40).collect();
+        registra(en, "mapa-cap-invalido", ev, &format!("EXO_MAPA_CAP={v}"));
     }
     registra(
         en,
@@ -317,39 +318,6 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
             registra(en, "recall-fallback", ev, &format!("reason={r}"));
         }
         fr.contrato = contrato;
-    }
-    if uso.mapa
-        && let Some(kb) = &kb
-        && let Some(m) = guarda(
-            "mapa",
-            ev,
-            en,
-            || {
-                crate::mapa::genera_mapa(
-                    kb,
-                    en.seams
-                        .mapa_cap
-                        .or(uso.mapa_cap)
-                        .unwrap_or(crate::mapa::MAPA_CAP_DEFECTO),
-                )
-                .ok()
-                .flatten()
-            },
-            None,
-        )
-    {
-        registra(
-            en,
-            "mapa-emitted",
-            ev,
-            &format!(
-                "bytes={} notas={} truncado={}",
-                m.bloque.len(),
-                m.notas,
-                m.truncado as u8
-            ),
-        );
-        fr.mapa = m.bloque.trim_end().to_string();
     }
     if activo(Guard::RecallCompact, h, ev) {
         if !ev.session_id.is_empty() {
@@ -436,6 +404,56 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
 
     if h == Harness::Codex {
         fr.avisos.extend(visibles.iter().cloned());
+    }
+    // Último, para que en Codex el mapa se ajuste a lo que queda antes del derrame (`SPILL_BYTES`).
+    if uso.mapa
+        && let Some(kb) = &kb
+    {
+        let mut cap = crate::mapa::cap_efectivo(en.seams.mapa_cap, &uso);
+        if h == Harness::Codex {
+            let base = ensambla(h, &fr, en.seams.bloque_cap).0.len();
+            let separador = if base > 0 { 2 } else { 0 };
+            cap = cap.min(SPILL_BYTES.saturating_sub(base + separador));
+        }
+        let r = guarda(
+            "mapa",
+            ev,
+            en,
+            || crate::mapa::genera_mapa_o_motivo(kb, cap).map_err(|e| format!("{e:#}")),
+            Err("panic".into()),
+        );
+        match r {
+            Ok(Ok(m)) => {
+                registra(
+                    en,
+                    "mapa-emitted",
+                    ev,
+                    &format!(
+                        "bytes={} notas={} truncado={} saltadas={}",
+                        m.bloque.len(),
+                        m.notas,
+                        m.truncado as u8,
+                        m.saltadas
+                    ),
+                );
+                fr.mapa = m.bloque.trim_end().to_string();
+            }
+            Ok(Err(o)) => registra(
+                en,
+                "mapa-omitido",
+                ev,
+                &format!("motivo={} cap={cap}", o.motivo()),
+            ),
+            Err(e) => {
+                let e: String = e.chars().take(200).collect();
+                registra(
+                    en,
+                    "mapa-omitido",
+                    ev,
+                    &format!("motivo=error {}", e.replace('\n', " ")),
+                );
+            }
+        }
     }
     let (texto, recortado) = ensambla(h, &fr, en.seams.bloque_cap);
     if let Some(antes) = recortado {

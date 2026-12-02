@@ -20,8 +20,13 @@ pub struct Config {
     pub kb: Kb,
     pub index: Index,
     pub embeddings: Embeddings,
-    #[serde(default)]
+    /// Fuera del parseo estricto: un `[uso]` con errata no debe romper los
+    /// comandos (solo afecta a los hooks). Lo rellena `carga_desde`.
+    #[serde(skip)]
     pub uso: Uso,
+    /// Por qué `[uso]` cayó a los defaults; `exo config` y `exo doctor` lo muestran.
+    #[serde(skip)]
+    pub uso_error: Option<String>,
 }
 
 /// Piezas de "uso forzado de la KB" (`[uso]`), conmutables una a una para
@@ -31,7 +36,7 @@ pub struct Config {
 /// `mapa=true`, `compromiso=false`, `bloqueo=false` (fase 1 del despliegue
 /// escalonado). El dueño sube de fase editando `~/.exo/config.toml`.
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Copy)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Uso {
     pub mapa: bool,
     pub compromiso: bool,
@@ -66,10 +71,13 @@ pub fn uso_con_error(ruta: &Path) -> (Uso, Option<String>) {
     let Ok(contenido) = std::fs::read_to_string(ruta) else {
         return (Uso::default(), None);
     };
-    let valor = match toml::from_str::<toml::Value>(&contenido) {
-        Ok(v) => v,
-        Err(e) => return (Uso::default(), Some(format!("toml: {e}"))),
-    };
+    match toml::from_str::<toml::Value>(&contenido) {
+        Ok(v) => uso_de_valor(&v),
+        Err(e) => (Uso::default(), Some(format!("toml: {e}"))),
+    }
+}
+
+fn uso_de_valor(valor: &toml::Value) -> (Uso, Option<String>) {
     match valor.get("uso").cloned().map(|u| u.try_into::<Uso>()) {
         Some(Err(e)) => (Uso::default(), Some(format!("[uso]: {e}"))),
         Some(Ok(u)) => (u, None),
@@ -152,9 +160,12 @@ pub fn carga_desde(ruta: &Path) -> Result<Config> {
     // donde no es.
     let valor: toml::Value = toml::from_str(&contenido)
         .with_context(|| format!("{} no es TOML válido", ruta.display()))?;
-    let cfg: Config = valor.try_into().map_err(|e| {
+    let (uso, uso_error) = uso_de_valor(&valor);
+    let mut cfg: Config = valor.try_into().map_err(|e| {
         anyhow::anyhow!("config incompleta o mal tipada en {}: {e}", ruta.display())
     })?;
+    cfg.uso = uso;
+    cfg.uso_error = uso_error;
     Ok(cfg)
 }
 

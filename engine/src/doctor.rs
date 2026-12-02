@@ -193,6 +193,7 @@ pub fn analiza(entorno: &Entorno) -> InformeDoctor {
         check_state_residuo(entorno),
         check_codex_rol_modelo(entorno),
         check_rules_coverage(entorno, cfg.as_ref()),
+        check_uso_config(entorno, cfg.as_ref()),
     ])
 }
 
@@ -1191,6 +1192,33 @@ fn check_config(entorno: &Entorno) -> Check {
         ),
         Err(e) => Check::nuevo("config", Estado::Fail, ruta, format!("{e:#}")),
     }
+}
+
+/// `[uso]` con errata cae a defaults sin romper nada, que es justo lo que lo hace
+/// invisible: el compromiso o el bloqueo que el dueño cree activos no lo están.
+/// `fail` para que se vea; un `EXO_MAPA_CAP` ilegible solo degrada el mapa: `warn`.
+fn check_uso_config(entorno: &Entorno, cfg: Option<&crate::config::Config>) -> Check {
+    let ruta = entorno.config.display().to_string();
+    let Some(cfg) = cfg else {
+        return Check::nuevo("uso_config", Estado::Na, ruta, "sin config legible");
+    };
+    if let Some(e) = &cfg.uso_error {
+        return Check::nuevo(
+            "uso_config",
+            Estado::Fail,
+            ruta,
+            format!("{e} — los hooks usan los defaults de [uso]"),
+        );
+    }
+    if let Some(v) = crate::state::Seams::desde_env().mapa_cap_invalido {
+        return Check::nuevo(
+            "uso_config",
+            Estado::Warn,
+            "EXO_MAPA_CAP",
+            format!("`{v}` no es un entero: se ignora y manda [uso].mapa_cap o el default"),
+        );
+    }
+    Check::nuevo("uso_config", Estado::Ok, ruta, "[uso] válido")
 }
 
 /// superpowers y exo cubren el mismo terreno (skills y hooks de proceso): con

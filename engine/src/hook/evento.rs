@@ -17,6 +17,19 @@ pub struct Entorno {
 }
 
 impl Entorno {
+    /// Piezas `[uso]` y, si la config no se pudo leer, por qué cayó a defaults.
+    /// `seams.uso` (tests) manda sobre el fichero.
+    pub fn uso_con_error(&self) -> (crate::config::Uso, Option<String>) {
+        match self.seams.uso {
+            Some(u) => (u, None),
+            None => crate::config::uso_efectivo(),
+        }
+    }
+
+    pub fn uso(&self) -> crate::config::Uso {
+        self.uso_con_error().0
+    }
+
     pub fn desde_env() -> Entorno {
         let rutas = Rutas::desde_env();
         Entorno {

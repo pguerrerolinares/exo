@@ -161,6 +161,9 @@ fn la_lista_de_checks_es_contrato_y_no_puede_encoger() {
             // Añadido 2026-11-04 (#255): fichas de `projects/` sin `slug`/`repos:`
             // o sin `## Reglas duras` (informativo, nunca `fail`).
             "rules_coverage",
+            // Añadido 2026-12-02 (kb-uso-forzado): `[uso]` con errata cae a
+            // defaults sin ruido; este check lo hace visible.
+            "uso_config",
         ]
     );
 }
