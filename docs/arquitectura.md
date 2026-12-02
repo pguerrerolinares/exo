@@ -674,7 +674,7 @@ recoge los `Ruling:` del ledger para el cierre.
 ### 4.5 Compatibilidad binario↔plugin
 
 `plugins/exo/ENGINE_MIN` declara el engine mínimo que el plugin necesita (hoy
-`0.15.0`). Se vigila en dos sitios: la entrada de `SessionStart` de los dos
+`0.18.0`). Se vigila en dos sitios: la entrada de `SessionStart` de los dos
 harness es `exo hook <h> SessionStart --min <ENGINE_MIN>` (`scripts/test-versiones.sh`
 exige que coincida con `ENGINE_MIN`), y `exo doctor` lo compara en el check
 `plugin_compat`. Un engine que no conoce `--min` falla en clap con rc=2, que
@@ -778,7 +778,7 @@ resultados, no un benchmark reproducible por un tercero tal cual.
 Solo lo abierto; el detalle y el siguiente paso de cada uno viven en
 `docs/backlog.md`.
 
-- **`ENGINE_MIN` solo se comprueba en `SessionStart`.** Vale `0.15.0`, que
+- **`ENGINE_MIN` solo se comprueba en `SessionStart`.** Vale `0.18.0`, que
   cubre todo lo que el plugin invoca (el adapter de Codex y `--min` desde 0.15,
   `exo hook` desde 0.14, `rules --coverage` 0.13, `repos:` 0.12,
   `lint --baseline` 0.11, `rules` global y `--check` 0.10). Un `exo` que no

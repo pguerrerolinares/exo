@@ -181,7 +181,7 @@ roto antes de reiniciar):
 
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
-echo '{"session_id":"t","source":"startup","cwd":"'"$PWD"'"}' | exo hook claude SessionStart --min 0.15.0 | jq -r '.hookSpecificOutput.additionalContext' | grep -c 'Contrato de memoria'
+echo '{"session_id":"t","source":"startup","cwd":"'"$PWD"'"}' | exo hook claude SessionStart --min 0.18.0 | jq -r '.hookSpecificOutput.additionalContext' | grep -c 'Contrato de memoria'
 ```
 
 `1` = el arranque sirve la KB real. `0` = mira la última línea de

@@ -11,7 +11,7 @@
 | **Desde release** (recomendado) | `git` y `jq`. **Ni Rust ni toolchain C.** |
 | **Desde fuente** | Rust estable (ver mínimo abajo) + toolchain C. En Windows, MSVC. |
 | **Primera indexación** | Red para descargar el modelo de embeddings (~0,6 GB); en frío tarda unos minutos. |
-| **Capa thin (plugin de Claude Code)** | Engine ≥ 0.15.0 (`plugins/exo/ENGINE_MIN`). `git` y `jq` ejecutables desde bash para los hooks que siguen siendo `.sh`; los guards de `exo hook` no necesitan ni bash ni `jq`. En Windows, Git Bash (Claude Code lo usa para los `.sh`; no hacen falta wrappers `.cmd`). |
+| **Capa thin (plugin de Claude Code)** | Engine ≥ 0.18.0 (`plugins/exo/ENGINE_MIN`). `git` y `jq` ejecutables desde bash para los hooks que siguen siendo `.sh`; los guards de `exo hook` no necesitan ni bash ni `jq`. En Windows, Git Bash (Claude Code lo usa para los `.sh`; no hacen falta wrappers `.cmd`). |
 
 - **Toolchain C obligatorio**: `rusqlite` (SQLite bundled) y `sqlite-vec`
   compilan C durante el build. Sin compilador C, `cargo build` falla — está
@@ -260,9 +260,9 @@ degrada a fallbacks embebidos y lo deja anotado en `~/.exo/state/reflex-log.json
 **`exo hook` (plugin ≥ 1.33).** Los guards de Bash (`git -C`, `git add -A`,
 verify), search-first, el recall de arranque y el reindexado ya no son scripts: `hooks.json` los cablea como `exo
 hook claude <evento> || exit 0` con `timeout` 5, así que necesitan el binario
-en el `PATH` del harness y un engine ≥ 0.15.0. El comando siempre sale con 0;
+en el `PATH` del harness y un engine ≥ 0.18.0. El comando siempre sale con 0;
 el `|| exit 0` hace que un `exo` ausente no bloquee la herramienta. La entrada
-de `SessionStart` es `exo hook claude SessionStart --min 0.15.0` y no lleva
+de `SessionStart` es `exo hook claude SessionStart --min 0.18.0` y no lleva
 `|| exit 0`: un engine que no conoce `--min` falla en clap (rc=2), que Claude
 Code registra como error una vez por sesión, y uno que lo conoce pero es más
 viejo avisa y cae al fallback embebido (también lo marca `exo doctor`, check

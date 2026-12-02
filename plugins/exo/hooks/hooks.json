@@ -62,7 +62,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "exo hook claude SessionStart --min 0.15.0",
+            "command": "exo hook claude SessionStart --min 0.18.0",
             "timeout": 10
           }
         ]

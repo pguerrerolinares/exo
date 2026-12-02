@@ -42,7 +42,7 @@ if [ "$N_HOOKS" -eq 0 ]; then
 fi
 
 FALLOS=0
-EVENTOS_VALIDOS="PreToolUse PostToolUse PostToolUseFailure SessionStart Stop SubagentStart SubagentStop"
+EVENTOS_VALIDOS="PreToolUse PostToolUse PostToolUseFailure SessionStart UserPromptSubmit Stop SubagentStart SubagentStop"
 
 for evento in $(jq -r '.hooks | keys[]' "$HOOKS" | tr -d '\r'); do
   if ! printf '%s\n' "$EVENTOS_VALIDOS" | tr ' ' '\n' | grep -qx "$evento"; then
@@ -50,13 +50,6 @@ for evento in $(jq -r '.hooks | keys[]' "$HOOKS" | tr -d '\r'); do
     FALLOS=1
   fi
 done
-
-# El recall por prompt se borró (campaña K): ningún hook debe volver a colgarse
-# de UserPromptSubmit sin decisión explícita.
-if [ "$(jq '.hooks | has("UserPromptSubmit")' "$HOOKS" | tr -d '\r')" != "false" ]; then
-  echo "[FAIL] $HOOKS: sobrevive la clave UserPromptSubmit (hook de recall por prompt borrado)" >&2
-  FALLOS=1
-fi
 
 while IFS= read -r tipo; do
   if [ "$tipo" != "command" ]; then
@@ -83,7 +76,7 @@ while IFS=$'\t' read -r cmd timeout; do
       fi
       continue
     fi
-    if ! printf '%s' "$cmd" | grep -qE '^exo hook claude (PreToolUse|PostToolUse|PostToolUseFailure|Stop) \|\| exit 0$'; then
+    if ! printf '%s' "$cmd" | grep -qE '^exo hook claude (PreToolUse|PostToolUse|PostToolUseFailure|UserPromptSubmit|Stop) \|\| exit 0$'; then
       echo "[FAIL] $HOOKS: command exo hook no casa con 'exo hook claude <evento> || exit 0': $cmd" >&2
       FALLOS=1
     fi
@@ -113,8 +106,9 @@ while IFS=$'\t' read -r cmd timeout; do
 done < <(jq -r '.hooks[][].hooks[] | [.command, (.timeout // "" | tostring)] | @tsv' "$HOOKS" | tr -d '\r')
 
 # Cutover de recall/index: SessionStart y Stop tienen que estar cableados al
-# núcleo, no a los scripts borrados.
-for ev in SessionStart Stop; do
+# núcleo, no a los scripts borrados. UserPromptSubmit lleva el compromiso por
+# prompt (spec kb-uso-forzado §3.2), también del núcleo.
+for ev in SessionStart UserPromptSubmit Stop; do
   n="$(jq -r --arg e "$ev" '[.hooks[$e][]?.hooks[]? | select(.command | startswith("exo hook claude " + $e))] | length' "$HOOKS" | tr -d '\r')"
   if [ "$n" != "1" ]; then
     echo "[FAIL] $HOOKS: $ev debe llevar exactamente un 'exo hook claude $ev' (hay $n)" >&2
@@ -123,6 +117,6 @@ for ev in SessionStart Stop; do
 done
 
 if [ "$FALLOS" -eq 0 ]; then
-  echo "[OK] test-hooks-json: eventos, sin UserPromptSubmit, type=command, exo hook (SessionStart --min sin || exit 0 y timeout 10; resto || exit 0 y timeout 5), scripts referenciados 100755"
+  echo "[OK] test-hooks-json: eventos, type=command, exo hook (SessionStart --min sin || exit 0 y timeout 10; resto || exit 0 y timeout 5), scripts referenciados 100755"
 fi
 exit "$FALLOS"
