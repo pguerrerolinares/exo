@@ -311,7 +311,7 @@ fi
 # progress.md ledgers); overwriting it would revert that on every run.
 [ -e "$base/.gitignore" ] || printf '*\n' > "$base/.gitignore"
 
-# En Windows (Git Bash, MSYS2, Cygwin) imprime C:/Users/... y no /c/Users/...:
+# En Windows (Git Bash, MSYS2, Cygwin) imprime C:/ruta/... y no /c/ruta/...:
 # quien llama puede ser PowerShell u otra herramienta nativa que no resuelve
 # rutas MSYS, y bash acepta esta forma también. Solo cambia lo impreso; los
 # marcadores de plan de arriba conservan la grafía de pwd -P.
