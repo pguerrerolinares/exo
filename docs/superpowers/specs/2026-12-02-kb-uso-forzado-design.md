@@ -79,7 +79,16 @@ Eventos nuevos en `reflex-log`:
 - `kb-compromiso` (`omitido=<motivo>` cuando no se inyecta),
 - `search-first-deny` (sustituye a `search-first` como steer), `search-first-ok` con `via=bash|powershell|read`.
 
-Script `scripts/kb-uso.py` (solo lectura) que reproduce la tabla de §1 por `entrypoint` y por fecha de corte.
+Script `scripts/kb-uso.py` (solo lectura) que reproduce la tabla de §1 por `entrypoint`, por fecha de corte **y por combinación de piezas activas**.
+
+**Atribución por pieza.** Cuatro cambios a la vez no permiten saber cuál mueve la cifra ni cuál quitar si alguna estorba. Por eso:
+- Cada pieza con efecto conductual es conmutable en `~/.exo/config.toml`, sección `[uso]`: `mapa`, `compromiso`, `bloqueo` (bool). Ausente = default de la fase en curso. Los textos directivos (3.4) son redacción, no pieza: van con todas.
+- El arranque registra `kb-piezas` con `mapa=0|1 compromiso=0|1 bloqueo=0|1` por sesión; `kb-uso.py` agrupa por esa clave.
+- Despliegue escalonado contra la línea base (5/67 sesiones):
+  - **Fase 1** (1 semana): solo `mapa` (+ fix PowerShell, que no cambia conducta, solo la medida).
+  - **Fase 2** (1 semana): `mapa` + `bloqueo`.
+  - **Fase 3** (1 semana): las tres.
+  Defaults del engine: `mapa=true`, `compromiso=false`, `bloqueo=false`; el dueño sube de fase editando la config.
 
 **Criterio de éxito** (2 semanas de uso real tras instalar): ≥ 50 % de sesiones con consulta antes del primer Agent/Edit/Write **sin contar las que pasan por el deny**, frente al 7 % actual. Si el compromiso (3.2) no mueve la cifra respecto a mapa + deny solos, se retira 3.2 (es la pieza con más coste por turno).
 
