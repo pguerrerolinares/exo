@@ -35,7 +35,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "^(Bash|PowerShell|Edit|Write|NotebookEdit)$",
+        "matcher": "^(Bash|PowerShell|Read|Edit|Write|NotebookEdit)$",
         "hooks": [
           {
             "type": "command",

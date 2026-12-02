@@ -1569,6 +1569,57 @@ fn search_first_dispara_en_codex() {
     assert_eq!(v, json!({}));
 }
 
+#[test]
+fn search_first_bloquea_una_vez_y_un_read_de_la_kb_cuenta() {
+    let e = Entorno::nuevo();
+    let kb = e.dir.path().join("kb");
+    std::fs::create_dir_all(kb.join("core")).unwrap();
+    let cfg = e.dir.path().join("bloqueo.toml");
+    std::fs::write(&cfg, "[uso]\nmapa = false\nbloqueo = true\n").unwrap();
+    let extra = [
+        ("EXO_CONFIG", cfg.to_str().unwrap()),
+        ("EXO_KB", kb.to_str().unwrap()),
+    ];
+    let pre = |sid: &str| {
+        json!({"session_id": sid, "cwd": "/x", "hook_event_name": "PreToolUse",
+               "tool_name": "Edit", "tool_input": {"file_path": "a.rs"}})
+        .to_string()
+        .into_bytes()
+    };
+    // Sesión sin consulta: deny una vez, el reintento pasa.
+    let v = salida(&e.corre(&["claude", "PreToolUse"], &pre("a"), &extra));
+    let h = &v["hookSpecificOutput"];
+    assert_eq!(h["permissionDecision"], "deny");
+    assert!(
+        h["permissionDecisionReason"]
+            .as_str()
+            .unwrap()
+            .starts_with("Bloqueado una vez: aún no has consultado la KB")
+    );
+    assert_eq!(payloads(&e.reflex(), "search-first-deny"), [""]);
+    let o = e.corre(&["claude", "PreToolUse"], &pre("a"), &extra);
+    assert!(
+        o.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&o.stdout)
+    );
+
+    // Sesión con un Read bajo la KB (PostToolUse de Read): no bloquea.
+    let nota = kb.join("core").join("n.md");
+    let post = json!({"session_id": "b", "cwd": "/x", "hook_event_name": "PostToolUse",
+        "tool_name": "Read", "tool_input": {"file_path": nota.to_str().unwrap()}})
+    .to_string()
+    .into_bytes();
+    e.corre(&["claude", "PostToolUse"], &post, &extra);
+    let o = e.corre(&["claude", "PreToolUse"], &pre("b"), &extra);
+    assert!(
+        o.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&o.stdout)
+    );
+    assert_eq!(payloads(&e.reflex(), "search-first-ok"), ["via=read"]);
+}
+
 /// `Rutas` (incl. `home`) de tempdir: el runner no toca el home real.
 #[test]
 fn runner_usa_el_home_de_rutas() {
