@@ -156,6 +156,11 @@ pub fn clasifica(nombre: &str, input: &Value) -> (Clase, Option<String>, Vec<Str
                 None => (Clase::Other, None, vec![]),
             }
         }
+        // Solo el journal lo usa (search-first cuenta un Read bajo la KB como consulta).
+        "Read" => match campo("file_path") {
+            Some(p) => (Clase::Other, None, vec![p]),
+            None => (Clase::Other, None, vec![]),
+        },
         "Agent" | "Task" => (Clase::Agent, None, vec![]),
         "WebFetch" | "WebSearch" => (Clase::Web, None, vec![]),
         n if n.starts_with("mcp__") => (Clase::Mcp, None, vec![]),

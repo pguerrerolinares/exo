@@ -4,17 +4,32 @@ use exo::hook::journal::{registra_tool, ruta};
 use exo::hook::reflex::lee_cola;
 use serde_json::json;
 
-const AVISO: &str = "Reflejo search-first: primer trabajo sustantivo de la sesión sin `exo search`/`exo targets` previo. Si el tema puede tener historia en la KB, busca antes (`exo search --type hybrid \"<tema>\"`); si no, dilo en una línea y sigue.";
+const AVISO: &str = "Reflejo search-first: aún no has consultado la KB en esta sesión. Mira el `Mapa de la KB` y lanza `exo search \"<tema>\"` o abre la nota por su ruta. Si de verdad no aplica, dilo en una línea y sigue.";
+const DENY: &str = "Bloqueado una vez: aún no has consultado la KB en esta sesión. Mira el `Mapa de la KB` y lanza `exo search \"<tema>\"` o abre la nota por su ruta. Si de verdad no aplica, dilo en una línea y repite la acción: pasará.";
+const KB: &str = "C:/proyectos/kb";
 
-fn entorno(dir: &std::path::Path) -> Entorno {
+fn entorno_con(dir: &std::path::Path, bloqueo: bool) -> Entorno {
+    let mut seams = exo::state::Seams::resuelve(|_| None);
+    seams.exo_kb = Some(KB.into());
+    seams.uso = Some(exo::config::Uso {
+        mapa: true,
+        compromiso: false,
+        bloqueo,
+        mapa_cap: None,
+    });
     Entorno {
         state_dir: dir.to_path_buf(),
         reflex_log: dir.join("reflex.jsonl"),
         rutas: exo::state::Rutas::resuelve(std::path::Path::new("."), |_| None),
-        seams: exo::state::Seams::resuelve(|_| None),
+        seams,
         cdpath_definido: false,
         panic_guard: None,
     }
+}
+
+/// Modo aviso (`bloqueo=false`): el comportamiento previo, con texto directivo.
+fn entorno(dir: &std::path::Path) -> Entorno {
+    entorno_con(dir, false)
 }
 
 fn evento(agent: &str, nombre: &str, input: serde_json::Value) -> Evento {
@@ -80,7 +95,10 @@ fn search_first_ok_con_busqueda_previa() {
     let en = entorno(d.path());
     registra_tool(&en, &bash("exo search --type hybrid x"), Some(true)).unwrap();
     assert_eq!(search_first(&edit(""), &en), Decision::Allow);
-    assert_eq!(log(&en), vec![("search-first-ok".into(), String::new())]);
+    assert_eq!(
+        log(&en),
+        vec![("search-first-ok".into(), "via=bash".into())]
+    );
 }
 
 #[test]
@@ -143,12 +161,111 @@ fn search_first_regex_literal() {
     assert!(!casa("noexo search"));
 }
 
+fn powershell(cmd: &str) -> Evento {
+    evento("", "PowerShell", json!({ "command": cmd }))
+}
+
+fn read(p: &str) -> Evento {
+    evento("", "Read", json!({ "file_path": p }))
+}
+
 #[test]
-fn search_first_solo_cuenta_bash_tool() {
+fn search_first_solo_cuenta_shell_y_read() {
     let d = tempfile::tempdir().unwrap();
     let en = entorno(d.path());
-    let ps = evento("", "PowerShell", json!({ "command": "exo search x" }));
-    registra_tool(&en, &ps, Some(true)).unwrap();
+    // Un warn de otro código con `exo search` no cuenta, ni un Edit con ese comando.
     exo::hook::journal::registra_warn(&en, &bash("exo search x"), "otro").unwrap();
+    assert!(matches!(search_first(&edit(""), &en), Decision::Steer(_)));
+}
+
+#[test]
+fn search_first_powershell_cuenta() {
+    let d = tempfile::tempdir().unwrap();
+    let en = entorno(d.path());
+    registra_tool(&en, &powershell("exo search x"), Some(true)).unwrap();
+    assert_eq!(search_first(&edit(""), &en), Decision::Allow);
+    assert_eq!(
+        log(&en),
+        vec![("search-first-ok".into(), "via=powershell".into())]
+    );
+}
+
+#[test]
+fn search_first_recall_query_cuenta() {
+    let casa = |cmd: &str| {
+        let d = tempfile::tempdir().unwrap();
+        let en = entorno(d.path());
+        registra_tool(&en, &powershell(cmd), Some(true)).unwrap();
+        search_first(&edit(""), &en) == Decision::Allow
+    };
+    assert!(casa("exo recall --query x"));
+    assert!(casa("exo.exe recall --limit 3 --query=x"));
+    assert!(!casa("exo recall"));
+    assert!(!casa("exo recall --queryx"));
+}
+
+#[test]
+fn search_first_read_bajo_kb_cuenta_en_variantes_de_ruta() {
+    for ruta in [
+        r"C:\proyectos\kb\core\doctrina.md",
+        "C:/proyectos/kb/core/doctrina.md",
+        "/c/proyectos/kb/core/doctrina.md",
+        r"c:\Proyectos\KB\core\doctrina.md",
+        "/mnt/c/proyectos/kb/core/doctrina.md",
+    ] {
+        let d = tempfile::tempdir().unwrap();
+        let en = entorno(d.path());
+        registra_tool(&en, &read(ruta), Some(true)).unwrap();
+        assert_eq!(search_first(&edit(""), &en), Decision::Allow, "{ruta}");
+        assert_eq!(
+            log(&en),
+            vec![("search-first-ok".into(), "via=read".into())],
+            "{ruta}"
+        );
+    }
+}
+
+#[test]
+fn search_first_read_fuera_de_kb_no_cuenta() {
+    for ruta in [
+        r"C:\proyectos\kb-otra\a.md",
+        "C:/proyectos/homework/exo/README.md",
+        "/c/proyectos/kbx/a.md",
+        "D:/proyectos/kb/a.md",
+    ] {
+        let d = tempfile::tempdir().unwrap();
+        let en = entorno(d.path());
+        registra_tool(&en, &read(ruta), Some(true)).unwrap();
+        assert!(
+            matches!(search_first(&edit(""), &en), Decision::Steer(_)),
+            "{ruta}"
+        );
+    }
+}
+
+#[test]
+fn search_first_bloqueo_deniega_una_vez_y_el_segundo_intento_pasa() {
+    let d = tempfile::tempdir().unwrap();
+    let en = entorno_con(d.path(), true);
+    assert_eq!(search_first(&edit(""), &en), Decision::Deny(DENY.into()));
+    assert_eq!(log(&en), vec![("search-first-deny".into(), String::new())]);
+    assert_eq!(search_first(&edit(""), &en), Decision::Allow);
+    assert_eq!(log(&en).len(), 1);
+}
+
+#[test]
+fn search_first_bloqueo_con_consulta_previa_no_deniega() {
+    let d = tempfile::tempdir().unwrap();
+    let en = entorno_con(d.path(), true);
+    registra_tool(&en, &read("C:/proyectos/kb/core/a.md"), Some(true)).unwrap();
+    assert_eq!(search_first(&edit(""), &en), Decision::Allow);
+}
+
+#[test]
+fn search_first_bloqueo_con_journal_ilegible_no_deniega() {
+    let d = tempfile::tempdir().unwrap();
+    let en = entorno_con(d.path(), true);
+    std::fs::create_dir_all(ruta(&en, Harness::Claude, "s")).unwrap();
+    // El warn no se puede registrar: denegar bloquearía en bucle.
     assert!(matches!(search_first(&edit(""), &en), Decision::Steer(_)));
 }

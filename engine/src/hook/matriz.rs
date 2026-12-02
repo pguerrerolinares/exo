@@ -123,7 +123,8 @@ impl Guard {
             Guard::GitC => &["Rewrite", "Allow"],
             Guard::ZeroResiduo => &["Deny", "Allow"],
             Guard::Verify => &["Allow"],
-            Guard::SearchFirst | Guard::Compromiso => &["Steer", "Allow"],
+            Guard::SearchFirst => &["Deny", "Steer", "Allow"],
+            Guard::Compromiso => &["Steer", "Allow"],
             Guard::Index | Guard::RecallContrato | Guard::RecallCompact | Guard::MarcaCompact => {
                 &["Allow"]
             }
