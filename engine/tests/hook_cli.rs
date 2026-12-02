@@ -45,6 +45,7 @@ impl Entorno {
             "EXO_DB",
             "EXO_RECALL_NOTA",
             "EXO_RECALL_CAP",
+            "EXO_MAPA_CAP",
             "RECALL_BLOQUE_CAP",
             "EXO_RECALL_LIMITE",
             "EXO_RECALL_COMPACT_LINEAS",
@@ -59,9 +60,18 @@ impl Entorno {
         ] {
             cmd.env_remove(k);
         }
+        // Config sin KB (como "sin config") que apaga el mapa: los tests de contexto exacto
+        // son del contrato; el mapa y `[uso]` se prueban aparte con `uso_config`.
+        let cfg = self.dir.path().join("sin-config.toml");
+        let _ = std::fs::write(
+            &cfg,
+            "[uso]
+mapa = false
+",
+        );
         cmd.env("HOME", self.home())
             .env("USERPROFILE", self.home())
-            .env("EXO_CONFIG", self.dir.path().join("sin-config.toml"))
+            .env("EXO_CONFIG", &cfg)
             .env("EXO_STATE_DIR", self.state())
             .env("REFLEX_LOG_FILE", self.log())
             .stdin(Stdio::piped())
@@ -1714,4 +1724,84 @@ fn cli_red_witness_varias_toma_la_ultima() {
     );
     e.corre(&["claude", "PostToolUseFailure"], &p, &[]);
     assert_eq!(marcas_red(&e), vec![("a6".into(), "red exit=1".into())]);
+}
+
+/// Config con solo `[uso]`: el hook la lee sin exigir `[kb]`/`[index]` (la KB va por seams).
+fn uso_config(m: &Mundo, uso: &str) -> String {
+    let p = m.dir.path().join("uso-config.toml");
+    std::fs::write(&p, uso).unwrap();
+    p.display().to_string()
+}
+
+#[test]
+fn kb_piezas_y_mapa_por_defecto() {
+    let m = Mundo::nuevo();
+    let cfg = m.dir.path().join("no-existe.toml").display().to_string();
+    let o = m.corre(
+        &["claude", "SessionStart"],
+        &inicio("sm", &m.kb, "startup"),
+        &[("EXO_CONFIG", &cfg)],
+    );
+    let c = ctx(&salida(&o));
+    assert!(c.starts_with("## Contrato de memoria"), "{c}");
+    let (contrato, mapa) = c
+        .split_once("\n\n## Mapa de la KB\n")
+        .expect("mapa tras el contrato");
+    assert!(!contrato.contains("Mapa de la KB"));
+    assert!(mapa.contains("### core/"), "{mapa}");
+    assert!(
+        mapa.contains("- Core Index — intro · core/core-index.md"),
+        "{mapa}"
+    );
+    let rs = m.reflex();
+    assert_eq!(
+        payloads(&rs, "kb-piezas"),
+        ["mapa=1 compromiso=0 bloqueo=0"]
+    );
+    let emitido = payloads(&rs, "mapa-emitted");
+    assert_eq!(emitido.len(), 1, "{emitido:?}");
+    assert!(
+        emitido[0].ends_with(" notas=3 truncado=0") && emitido[0].starts_with("bytes="),
+        "{}",
+        emitido[0]
+    );
+}
+
+#[test]
+fn kb_piezas_refleja_la_config_y_mapa_off_no_inyecta() {
+    let m = Mundo::nuevo();
+    let cfg = uso_config(
+        &m,
+        "[uso]\nmapa = false\ncompromiso = true\nbloqueo = true\n",
+    );
+    let o = m.corre(
+        &["claude", "SessionStart"],
+        &inicio("sn", &m.kb, "startup"),
+        &[("EXO_CONFIG", &cfg)],
+    );
+    let c = ctx(&salida(&o));
+    assert!(!c.contains("Mapa de la KB"), "{c}");
+    let rs = m.reflex();
+    assert_eq!(
+        payloads(&rs, "kb-piezas"),
+        ["mapa=0 compromiso=1 bloqueo=1"]
+    );
+    assert!(payloads(&rs, "mapa-emitted").is_empty());
+}
+
+#[test]
+fn mapa_respeta_su_cap_aparte_del_contrato() {
+    let m = Mundo::nuevo();
+    let cfg = m.dir.path().join("no-existe.toml").display().to_string();
+    let o = m.corre(
+        &["claude", "SessionStart"],
+        &inicio("sc2", &m.kb, "startup"),
+        &[("EXO_CONFIG", &cfg), ("EXO_MAPA_CAP", "100")],
+    );
+    let c = ctx(&salida(&o));
+    let mapa = c
+        .split_once("\n\n## Mapa de la KB\n")
+        .map_or("", |(_, r)| r);
+    assert!(mapa.contains("notas más: exo targets"), "{c}");
+    assert!(payloads(&m.reflex(), "mapa-emitted")[0].ends_with("truncado=1"));
 }

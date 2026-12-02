@@ -19,8 +19,10 @@ compacta" importa: a cada subagente solo le llegan sus primeros 550 B.
 
 - Qué va a cada carpeta, dónde va un avance, presupuestos y trinquete:
   [[Contrato de la KB para agentes|AGENTS.md]].
-- Busca antes del primer Agent/Edit/Write (`exo search`, `exo targets`);
-  cierra con `exo:document` (delta al canon + append a la bitácora).
+- ANTES del primer Agent/Edit/Write, consulta la KB: mira el Mapa de la KB y
+  lanza `exo search "<tema>"` o abre la nota por su ruta. La KB guarda decisiones
+  previas que no están en este repo ni en tus pesos.
+- Cierra con `exo:document` (delta al canon + append a la bitácora).
 - Al morder un techo: parte, rota o consolida. Nunca subas el techo ni
   recortes el delta que ibas a escribir.
 

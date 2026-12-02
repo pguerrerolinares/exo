@@ -20,6 +20,50 @@ pub struct Config {
     pub kb: Kb,
     pub index: Index,
     pub embeddings: Embeddings,
+    #[serde(default)]
+    pub uso: Uso,
+}
+
+/// Piezas de "uso forzado de la KB" (`[uso]`), conmutables una a una para
+/// poder atribuir el efecto de cada una (spec kb-uso-forzado §3.5).
+///
+/// Sección o campo ausente = defaults de la spec, NO inventados aquí:
+/// `mapa=true`, `compromiso=false`, `bloqueo=false` (fase 1 del despliegue
+/// escalonado). El dueño sube de fase editando `~/.exo/config.toml`.
+#[derive(Debug, Deserialize, PartialEq, Eq, Clone, Copy)]
+#[serde(default)]
+pub struct Uso {
+    pub mapa: bool,
+    pub compromiso: bool,
+    pub bloqueo: bool,
+}
+
+impl Default for Uso {
+    fn default() -> Self {
+        Uso {
+            mapa: true,
+            compromiso: false,
+            bloqueo: false,
+        }
+    }
+}
+
+/// `[uso]` de la config en `ruta`, sin exigir el resto de secciones: el hook
+/// no debe perder las piezas porque falte `[embeddings]`. Fichero ausente o
+/// ilegible = defaults (el hook nunca falla por esto; `exo config` sí
+/// reporta el error real).
+pub fn uso_desde(ruta: &Path) -> Uso {
+    std::fs::read_to_string(ruta)
+        .ok()
+        .and_then(|c| toml::from_str::<toml::Value>(&c).ok())
+        .and_then(|v| v.get("uso").cloned())
+        .and_then(|u| u.try_into().ok())
+        .unwrap_or_default()
+}
+
+/// `[uso]` de la config por defecto (`$EXO_CONFIG` o `~/.exo/config.toml`).
+pub fn uso_efectivo() -> Uso {
+    ruta_config().map(|r| uso_desde(&r)).unwrap_or_default()
 }
 
 #[derive(Debug, Deserialize, PartialEq)]

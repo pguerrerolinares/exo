@@ -48,6 +48,9 @@ pub struct Seams {
     pub exo_kb_name: Option<String>,
     pub recall_nota: Option<String>,
     pub recall_cap: usize,
+    pub mapa_cap: usize,
+    /// Piezas `[uso]` inyectadas (tests); `None` = leer la config.
+    pub uso: Option<crate::config::Uso>,
     pub bloque_cap: usize,
     pub recall_limite: usize,
     pub compact_lineas: usize,
@@ -72,6 +75,8 @@ impl Seams {
             exo_kb_name: texto("EXO_KB_NAME"),
             recall_nota: texto("EXO_RECALL_NOTA"),
             recall_cap: num(texto("EXO_RECALL_CAP"), 6144),
+            mapa_cap: num(texto("EXO_MAPA_CAP"), 4000),
+            uso: None,
             bloque_cap: num(texto("RECALL_BLOQUE_CAP"), 1500),
             recall_limite: num(texto("EXO_RECALL_LIMITE"), 10),
             compact_lineas: num(texto("EXO_RECALL_COMPACT_LINEAS"), 2000),

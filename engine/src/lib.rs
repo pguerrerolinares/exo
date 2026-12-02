@@ -17,6 +17,7 @@ pub mod hook;
 pub mod indexer;
 pub mod inicia;
 pub mod lint;
+pub mod mapa;
 pub mod nota;
 pub mod objetivos;
 pub mod obsolescencia;

@@ -6,8 +6,8 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-// El texto es literal de exo-recall.sh:26-30 (sin tildes a propósito: el golden lo fija así).
-pub const FALLBACK: &str = "Tu memoria persistente es una KB de notas markdown servida por el engine `exo` (`exo recall`, `exo search --type hybrid`). Antes de empezar trabajo sustantivo, busca ahi contexto relevante. Al cerrar una sesion con decisiones/aprendizajes, documentalos con /document (busca antes de escribir; edita la nota canonica en vez de duplicar).
+// Sin tildes a propósito: el golden lo fija así. Primer párrafo reescrito como orden (spec kb-uso-forzado §3.4).
+pub const FALLBACK: &str = "ANTES de tocar nada, consulta la KB: lanza `exo search <tema>` o `exo recall`. La KB guarda decisiones previas que no estan en este repo ni en tus pesos. Al cerrar una sesion con decisiones/aprendizajes, documentalos con /document (busca antes de escribir; edita la nota canonica en vez de duplicar).
 
 MODO ORQUESTADOR LIMPIO (por defecto): delega investigacion, ejecucion multi-paso y lecturas voluminosas a subagentes. Quedate con la CONCLUSION, no con el material crudo. Context-rot validado: mas contexto en el padre = peor rendimiento. Tu contexto es para sintetizar y decidir, no para acumular fuentes.
 
@@ -19,6 +19,8 @@ const ENCABEZADO: &str = "## Contrato de memoria";
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Fragmentos {
     pub contrato: String,
+    /// `## Mapa de la KB`; fuera del cap del contrato (tiene `mapa_cap`).
+    pub mapa: String,
     pub avisos: Vec<String>,
     pub reafirmacion: String,
     pub reglas: String,
@@ -159,6 +161,14 @@ pub fn compone_claude(fr: &Fragmentos, cap: usize) -> (String, Option<usize>) {
         }
         texto.truncate(fin);
         texto.truncate(texto.trim_end_matches('\n').len());
+    }
+    if !fr.mapa.is_empty() {
+        texto.push_str(
+            "
+
+",
+        );
+        texto.push_str(&fr.mapa);
     }
     texto.push_str(&fr.reafirmacion);
     (texto, recortado.then_some(antes))

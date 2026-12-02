@@ -336,6 +336,12 @@ struct ArgsRecall {
     /// inicio de sesión. Incompatible con `--query`.
     #[arg(long = "content")]
     contenido: bool,
+    /// Imprime el `## Mapa de la KB` que el hook inyecta al arrancar (una
+    /// línea por nota `tier: core|stable`), con su cap `EXO_MAPA_CAP`
+    /// (default 4000 B). No usa el índice. Incompatible con `--query` y
+    /// `--content`.
+    #[arg(long)]
+    mapa: bool,
     /// Permalink de la nota cuyo cuerpo se quiere en `--content` (p.ej.
     /// `core/core-index`). Sin este flag, `--content` vuelca TODAS las
     /// `tier: core` — que en una KB con un core grande agota el presupuesto
@@ -836,6 +842,11 @@ fn config_cmd(args: ArgsConfig) -> Result<()> {
             "dims": cfg.embeddings.dims,
             "min_similarity": cfg.embeddings.min_similarity,
         },
+        "uso": {
+            "mapa": cfg.uso.mapa,
+            "compromiso": cfg.uso.compromiso,
+            "bloqueo": cfg.uso.bloqueo,
+        },
         "state": state,
     });
     if args.json {
@@ -845,6 +856,9 @@ fn config_cmd(args: ArgsConfig) -> Result<()> {
         println!("kb.name   {}", cfg.kb.name);
         println!("index.db  {}", db.display());
         println!("model     {}", cfg.embeddings.model);
+        println!("uso.mapa        {}", cfg.uso.mapa);
+        println!("uso.compromiso  {}", cfg.uso.compromiso);
+        println!("uso.bloqueo     {}", cfg.uso.bloqueo);
     }
     Ok(())
 }
@@ -1031,6 +1045,20 @@ fn emite_escritura(esc: exo::escritor::Escritura, json: bool) {
 /// `bail!` = exit 1, sin tabla de códigos nueva.
 fn recall_cmd(args: ArgsRecall) -> Result<()> {
     let kb = resuelve_kb(args.kb)?;
+    if args.mapa {
+        if args.query.is_some() || args.contenido {
+            anyhow::bail!("--mapa no se combina con --query ni --content");
+        }
+        let cap = exo::state::Seams::desde_env().mapa_cap;
+        let Some(m) = exo::mapa::genera_mapa(&kb, cap)? else {
+            anyhow::bail!(
+                "mapa vacío: ninguna nota `tier: core|stable` en {}",
+                kb.display()
+            );
+        };
+        print!("{}", m.bloque);
+        return Ok(());
+    }
     let db = resuelve_db(args.db)?;
 
     let mut refresh_s = None;

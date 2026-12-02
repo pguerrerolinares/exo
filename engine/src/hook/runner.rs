@@ -233,6 +233,7 @@ pub fn ensambla(h: Harness, f: &Fragmentos, cap: usize) -> (String, Option<usize
         }
         texto.push_str(parte);
     };
+    une(&f.mapa);
     une(&f.reglas);
     une(f.reafirmacion.trim_start_matches('\n'));
     for a in &f.avisos {
@@ -279,6 +280,17 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
     }
     guarda("migracion", ev, en, || migra(en, ev), ());
 
+    let uso = en.seams.uso.unwrap_or_else(crate::config::uso_efectivo);
+    registra(
+        en,
+        "kb-piezas",
+        ev,
+        &format!(
+            "mapa={} compromiso={} bloqueo={}",
+            uso.mapa as u8, uso.compromiso as u8, uso.bloqueo as u8
+        ),
+    );
+
     let compact = ev.source == "compact";
     let kb = kb_de(en);
     let mut fr = Fragmentos::default();
@@ -297,6 +309,33 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
             registra(en, "recall-fallback", ev, &format!("reason={r}"));
         }
         fr.contrato = contrato;
+    }
+    if uso.mapa
+        && let Some(kb) = &kb
+        && let Some(m) = guarda(
+            "mapa",
+            ev,
+            en,
+            || {
+                crate::mapa::genera_mapa(kb, en.seams.mapa_cap)
+                    .ok()
+                    .flatten()
+            },
+            None,
+        )
+    {
+        registra(
+            en,
+            "mapa-emitted",
+            ev,
+            &format!(
+                "bytes={} notas={} truncado={}",
+                m.bloque.len(),
+                m.notas,
+                m.truncado as u8
+            ),
+        );
+        fr.mapa = m.bloque.trim_end().to_string();
     }
     if activo(Guard::RecallCompact, h, ev) {
         if !ev.session_id.is_empty() {
