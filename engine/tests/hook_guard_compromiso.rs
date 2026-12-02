@@ -9,6 +9,7 @@ fn entorno(dir: &std::path::Path, compromiso: bool) -> Entorno {
         mapa: false,
         compromiso,
         bloqueo: false,
+        mapa_cap: None,
     });
     Entorno {
         state_dir: dir.to_path_buf(),
