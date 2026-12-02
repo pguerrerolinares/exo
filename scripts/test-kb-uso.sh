@@ -69,6 +69,9 @@ chk "antes sin deny: A, D, E" 3 "$(q .total.antes_sin_deny)"
 chk "pct 3/6" 50 "$(q .total.pct_antes_sin_deny | sed 's/\.0$//')"
 chk "--desde recorta D y G" 4 "$(run --json --desde 2026-12-01 | jq -r .total.sesiones | tr -d '\r')"
 tabla=$(run)
-printf '%s' "$tabla" | grep -q '^TOTAL' && printf '%s' "$tabla" | grep -q 'objetivo' \
-  && echo "[OK] tabla con TOTAL y criterio" || { echo "[FAIL] tabla sin TOTAL/criterio" >&2; fallos=1; }
+if printf '%s' "$tabla" | grep -q '^TOTAL' && printf '%s' "$tabla" | grep -q 'objetivo'; then
+  echo "[OK] tabla con TOTAL y criterio"
+else
+  echo "[FAIL] tabla sin TOTAL/criterio" >&2; fallos=1
+fi
 exit "$fallos"
