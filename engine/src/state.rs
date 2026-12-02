@@ -48,6 +48,12 @@ pub struct Seams {
     pub exo_kb_name: Option<String>,
     pub recall_nota: Option<String>,
     pub recall_cap: usize,
+    /// `EXO_MAPA_CAP`; `None` = `[uso].mapa_cap` o el default.
+    pub mapa_cap: Option<usize>,
+    /// Valor de `EXO_MAPA_CAP` si no parsea: se ignora y manda el siguiente escalón.
+    pub mapa_cap_invalido: Option<String>,
+    /// Piezas `[uso]` inyectadas (tests); `None` = leer la config.
+    pub uso: Option<crate::config::Uso>,
     pub bloque_cap: usize,
     pub recall_limite: usize,
     pub compact_lineas: usize,
@@ -65,6 +71,11 @@ impl Seams {
         fn num<T: std::str::FromStr>(v: Option<String>, def: T) -> T {
             v.and_then(|s| s.trim().parse().ok()).unwrap_or(def)
         }
+        let mapa_cap_crudo = texto("EXO_MAPA_CAP");
+        let mapa_cap = mapa_cap_crudo
+            .as_deref()
+            .and_then(|s| s.trim().parse().ok());
+        let mapa_cap_invalido = mapa_cap_crudo.filter(|_| mapa_cap.is_none());
         Seams {
             exo_bin: ruta("EXO_BIN"),
             exo_index: ruta("EXO_INDEX"),
@@ -72,6 +83,9 @@ impl Seams {
             exo_kb_name: texto("EXO_KB_NAME"),
             recall_nota: texto("EXO_RECALL_NOTA"),
             recall_cap: num(texto("EXO_RECALL_CAP"), 6144),
+            mapa_cap,
+            mapa_cap_invalido,
+            uso: None,
             bloque_cap: num(texto("RECALL_BLOQUE_CAP"), 1500),
             recall_limite: num(texto("EXO_RECALL_LIMITE"), 10),
             compact_lineas: num(texto("EXO_RECALL_COMPACT_LINEAS"), 2000),

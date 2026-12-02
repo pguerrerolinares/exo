@@ -42,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/pguerrerolinares/exo/main/install.s
 Requisitos: `git` y `jq`; `curl` y `sha256sum` (o `shasum`) para `install.sh`;
 `python3` para el reflejo `delegar-decision` (sin él se abstiene en silencio).
 `jq` y bash los siguen necesitando los hooks que quedan como `.sh`; los guards
-que ya viven en `exo hook` no. El plugin 1.34 exige un engine ≥ 0.15.0. Ni
+que ya viven en `exo hook` no. El plugin 1.36 exige un engine ≥ 0.18.0. Ni
 Rust ni toolchain C. Detalle y camino desde
 fuente: [`docs/instalacion.md`](docs/instalacion.md).
 

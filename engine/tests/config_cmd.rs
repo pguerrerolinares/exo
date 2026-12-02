@@ -155,3 +155,46 @@ fn state_sin_kb() {
     }
     assert!(v["data"]["kb"].is_null());
 }
+
+#[test]
+fn config_muestra_las_piezas_uso_efectivas() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let ruta = dir.path().join("config.toml");
+    std::fs::write(
+        &ruta,
+        r#"schema_version = 1
+[kb]
+path = "C:/kb/demo"
+name = "demo"
+[index]
+db = "~/.exo/index.db"
+[embeddings]
+model = "m/x"
+dims = 768
+min_similarity = 0.35
+[uso]
+compromiso = true
+"#,
+    )
+    .expect("escribir");
+    let out = Command::new(bin())
+        .args(["config", "--json"])
+        .env("EXO_CONFIG", &ruta)
+        .output()
+        .expect("correr");
+    assert!(out.status.success());
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("envelope");
+    assert_eq!(v["data"]["uso"]["mapa"], true);
+    assert_eq!(v["data"]["uso"]["compromiso"], true);
+    assert_eq!(v["data"]["uso"]["bloqueo"], false);
+
+    let txt = Command::new(bin())
+        .arg("config")
+        .env("EXO_CONFIG", &ruta)
+        .output()
+        .expect("correr");
+    let t = String::from_utf8_lossy(&txt.stdout);
+    assert!(t.contains("uso.mapa        true"), "{t}");
+    assert!(t.contains("uso.compromiso  true"), "{t}");
+    assert!(t.contains("uso.bloqueo     false"), "{t}");
+}

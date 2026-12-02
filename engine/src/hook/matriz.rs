@@ -16,6 +16,7 @@ pub enum Guard {
     ReglasTestigo,
     ReglasInyecta,
     MarcaCompact,
+    Compromiso,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,7 +26,7 @@ pub enum Soporte {
     NoSoportado(&'static str),
 }
 
-pub const GUARDS: [Guard; 12] = [
+pub const GUARDS: [Guard; 13] = [
     Guard::GitC,
     Guard::ZeroResiduo,
     Guard::Verify,
@@ -38,6 +39,7 @@ pub const GUARDS: [Guard; 12] = [
     Guard::ReglasTestigo,
     Guard::ReglasInyecta,
     Guard::MarcaCompact,
+    Guard::Compromiso,
 ];
 
 impl Guard {
@@ -56,6 +58,7 @@ impl Guard {
             Guard::ReglasTestigo => "reglas-testigo",
             Guard::ReglasInyecta => "reglas-inyecta",
             Guard::MarcaCompact => "marca-compact",
+            Guard::Compromiso => "compromiso",
         }
     }
 
@@ -72,6 +75,7 @@ impl Guard {
             | Guard::ReglasTestigo
             | Guard::ReglasInyecta => EventoKind::SessionStart,
             Guard::MarcaCompact => EventoKind::PostCompact,
+            Guard::Compromiso => EventoKind::UserPromptSubmit,
         }
     }
 
@@ -106,7 +110,8 @@ impl Guard {
                 | Guard::RecallGatePendiente
                 | Guard::ReglasTestigo
                 | Guard::ReglasInyecta
-                | Guard::MarcaCompact,
+                | Guard::MarcaCompact
+                | Guard::Compromiso,
                 _,
             ) => &[],
         }
@@ -118,7 +123,8 @@ impl Guard {
             Guard::GitC => &["Rewrite", "Allow"],
             Guard::ZeroResiduo => &["Deny", "Allow"],
             Guard::Verify => &["Allow"],
-            Guard::SearchFirst => &["Steer", "Allow"],
+            Guard::SearchFirst => &["Deny", "Steer", "Allow"],
+            Guard::Compromiso => &["Steer", "Allow"],
             Guard::Index | Guard::RecallContrato | Guard::RecallCompact | Guard::MarcaCompact => {
                 &["Allow"]
             }
@@ -160,5 +166,7 @@ pub fn soporte(g: Guard, h: Harness) -> Soporte {
         (Guard::ReglasInyecta, Harness::Codex) => Soporte::Soportado,
         (Guard::MarcaCompact, Harness::Claude) => Soporte::NoSoportado("no hace falta"),
         (Guard::MarcaCompact, Harness::Codex) => Soporte::Soportado,
+        // Codex trae UserPromptSubmit con additionalContext (golden 0.166.0 y codex.json).
+        (Guard::Compromiso, _) => Soporte::Soportado,
     }
 }

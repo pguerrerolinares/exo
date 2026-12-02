@@ -45,6 +45,7 @@ impl Entorno {
             "EXO_DB",
             "EXO_RECALL_NOTA",
             "EXO_RECALL_CAP",
+            "EXO_MAPA_CAP",
             "RECALL_BLOQUE_CAP",
             "EXO_RECALL_LIMITE",
             "EXO_RECALL_COMPACT_LINEAS",
@@ -59,9 +60,18 @@ impl Entorno {
         ] {
             cmd.env_remove(k);
         }
+        // Config sin KB (como "sin config") que apaga el mapa: los tests de contexto exacto
+        // son del contrato; el mapa y `[uso]` se prueban aparte con `uso_config`.
+        let cfg = self.dir.path().join("sin-config.toml");
+        let _ = std::fs::write(
+            &cfg,
+            "[uso]
+mapa = false
+",
+        );
         cmd.env("HOME", self.home())
             .env("USERPROFILE", self.home())
-            .env("EXO_CONFIG", self.dir.path().join("sin-config.toml"))
+            .env("EXO_CONFIG", &cfg)
             .env("EXO_STATE_DIR", self.state())
             .env("REFLEX_LOG_FILE", self.log())
             .stdin(Stdio::piped())
@@ -1559,6 +1569,57 @@ fn search_first_dispara_en_codex() {
     assert_eq!(v, json!({}));
 }
 
+#[test]
+fn search_first_bloquea_una_vez_y_un_read_de_la_kb_cuenta() {
+    let e = Entorno::nuevo();
+    let kb = e.dir.path().join("kb");
+    std::fs::create_dir_all(kb.join("core")).unwrap();
+    let cfg = e.dir.path().join("bloqueo.toml");
+    std::fs::write(&cfg, "[uso]\nmapa = false\nbloqueo = true\n").unwrap();
+    let extra = [
+        ("EXO_CONFIG", cfg.to_str().unwrap()),
+        ("EXO_KB", kb.to_str().unwrap()),
+    ];
+    let pre = |sid: &str| {
+        json!({"session_id": sid, "cwd": "/x", "hook_event_name": "PreToolUse",
+               "tool_name": "Edit", "tool_input": {"file_path": "a.rs"}})
+        .to_string()
+        .into_bytes()
+    };
+    // Sesión sin consulta: deny una vez, el reintento pasa.
+    let v = salida(&e.corre(&["claude", "PreToolUse"], &pre("a"), &extra));
+    let h = &v["hookSpecificOutput"];
+    assert_eq!(h["permissionDecision"], "deny");
+    assert!(
+        h["permissionDecisionReason"]
+            .as_str()
+            .unwrap()
+            .starts_with("Bloqueado una vez: aún no has consultado la KB")
+    );
+    assert_eq!(payloads(&e.reflex(), "search-first-deny"), [""]);
+    let o = e.corre(&["claude", "PreToolUse"], &pre("a"), &extra);
+    assert!(
+        o.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&o.stdout)
+    );
+
+    // Sesión con un Read bajo la KB (PostToolUse de Read): no bloquea.
+    let nota = kb.join("core").join("n.md");
+    let post = json!({"session_id": "b", "cwd": "/x", "hook_event_name": "PostToolUse",
+        "tool_name": "Read", "tool_input": {"file_path": nota.to_str().unwrap()}})
+    .to_string()
+    .into_bytes();
+    e.corre(&["claude", "PostToolUse"], &post, &extra);
+    let o = e.corre(&["claude", "PreToolUse"], &pre("b"), &extra);
+    assert!(
+        o.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&o.stdout)
+    );
+    assert_eq!(payloads(&e.reflex(), "search-first-ok"), ["via=read"]);
+}
+
 /// `Rutas` (incl. `home`) de tempdir: el runner no toca el home real.
 #[test]
 fn runner_usa_el_home_de_rutas() {
@@ -1714,4 +1775,311 @@ fn cli_red_witness_varias_toma_la_ultima() {
     );
     e.corre(&["claude", "PostToolUseFailure"], &p, &[]);
     assert_eq!(marcas_red(&e), vec![("a6".into(), "red exit=1".into())]);
+}
+
+/// Config con solo `[uso]`: el hook la lee sin exigir `[kb]`/`[index]` (la KB va por seams).
+fn uso_config(m: &Mundo, uso: &str) -> String {
+    let p = m.dir.path().join("uso-config.toml");
+    std::fs::write(&p, uso).unwrap();
+    p.display().to_string()
+}
+
+#[test]
+fn kb_piezas_y_mapa_por_defecto() {
+    let m = Mundo::nuevo();
+    let cfg = m.dir.path().join("no-existe.toml").display().to_string();
+    let o = m.corre(
+        &["claude", "SessionStart"],
+        &inicio("sm", &m.kb, "startup"),
+        &[("EXO_CONFIG", &cfg)],
+    );
+    let c = ctx(&salida(&o));
+    assert!(c.starts_with("## Contrato de memoria"), "{c}");
+    let (contrato, mapa) = c
+        .split_once("\n\n## Mapa de la KB\n")
+        .expect("mapa tras el contrato");
+    assert!(!contrato.contains("Mapa de la KB"));
+    assert!(mapa.contains("### core/"), "{mapa}");
+    assert!(
+        mapa.contains("- Core Index — intro · core/core-index.md"),
+        "{mapa}"
+    );
+    let rs = m.reflex();
+    assert_eq!(
+        payloads(&rs, "kb-piezas"),
+        ["mapa=1 compromiso=0 bloqueo=0"]
+    );
+    let emitido = payloads(&rs, "mapa-emitted");
+    assert_eq!(emitido.len(), 1, "{emitido:?}");
+    assert!(
+        emitido[0].ends_with(" notas=3 truncado=0 saltadas=0") && emitido[0].starts_with("bytes="),
+        "{}",
+        emitido[0]
+    );
+}
+
+#[test]
+fn kb_piezas_refleja_la_config_y_mapa_off_no_inyecta() {
+    let m = Mundo::nuevo();
+    let cfg = uso_config(
+        &m,
+        "[uso]\nmapa = false\ncompromiso = true\nbloqueo = true\n",
+    );
+    let o = m.corre(
+        &["claude", "SessionStart"],
+        &inicio("sn", &m.kb, "startup"),
+        &[("EXO_CONFIG", &cfg)],
+    );
+    let c = ctx(&salida(&o));
+    assert!(!c.contains("Mapa de la KB"), "{c}");
+    let rs = m.reflex();
+    assert_eq!(
+        payloads(&rs, "kb-piezas"),
+        ["mapa=0 compromiso=1 bloqueo=1"]
+    );
+    assert!(payloads(&rs, "mapa-emitted").is_empty());
+}
+
+#[test]
+fn mapa_respeta_su_cap_aparte_del_contrato() {
+    let m = Mundo::nuevo();
+    let cfg = m.dir.path().join("no-existe.toml").display().to_string();
+    let o = m.corre(
+        &["claude", "SessionStart"],
+        &inicio("sc2", &m.kb, "startup"),
+        &[("EXO_CONFIG", &cfg), ("EXO_MAPA_CAP", "200")],
+    );
+    let c = ctx(&salida(&o));
+    let mapa = c
+        .split_once("\n\n## Mapa de la KB\n")
+        .map_or("", |(_, r)| r);
+    assert!(mapa.contains("notas más: exo targets"), "{c}");
+    assert!(payloads(&m.reflex(), "mapa-emitted")[0].ends_with("truncado=1 saltadas=0"));
+}
+
+#[test]
+fn uso_mal_tipado_registra_evento_y_mantiene_defaults() {
+    let m = Mundo::nuevo();
+    let cfg = uso_config(&m, "[uso]\nmapa = \"si\"\n");
+    let o = m.corre(
+        &["claude", "SessionStart"],
+        &inicio("su", &m.kb, "startup"),
+        &[("EXO_CONFIG", &cfg)],
+    );
+    let c = ctx(&salida(&o));
+    assert!(c.contains("## Mapa de la KB"), "defaults: mapa activo");
+    let rs = m.reflex();
+    assert_eq!(
+        payloads(&rs, "kb-piezas"),
+        ["mapa=1 compromiso=0 bloqueo=0"]
+    );
+    let inv = payloads(&rs, "uso-config-invalida");
+    assert_eq!(inv.len(), 1, "{inv:?}");
+    assert!(
+        inv[0].starts_with("[uso]:") && inv[0].len() <= 200,
+        "{}",
+        inv[0]
+    );
+}
+
+#[test]
+fn mapa_cap_precedencia_env_config_default() {
+    let m = Mundo::nuevo();
+    let mapa_de = |cfg: &str, extra: &[(&str, &str)]| {
+        let mut env = vec![("EXO_CONFIG", cfg)];
+        env.extend_from_slice(extra);
+        let o = m.corre(
+            &["claude", "SessionStart"],
+            &inicio("sp", &m.kb, "startup"),
+            &env,
+        );
+        ctx(&salida(&o))
+    };
+    let con_cap = uso_config(&m, "[uso]\nmapa_cap = 200\n");
+    assert!(
+        mapa_de(&con_cap, &[]).contains("notas más"),
+        "config manda sobre default"
+    );
+    assert!(
+        !mapa_de(&con_cap, &[("EXO_MAPA_CAP", "6500")]).contains("notas más"),
+        "env manda sobre config"
+    );
+}
+
+fn ups_compromiso(m: &Mundo, harness: &str, sid: &str, prompt: &str, cfg: &str) -> Output {
+    m.corre(
+        &[harness, "UserPromptSubmit"],
+        &evt("UserPromptSubmit", sid, &m.kb, json!({"prompt": prompt})),
+        &[("EXO_CONFIG", cfg)],
+    )
+}
+
+#[test]
+fn compromiso_inyecta_el_texto_fijo_y_siempre_sale_0() {
+    let m = Mundo::nuevo();
+    let cfg = uso_config(&m, "[uso]\ncompromiso = true\n");
+    for h in ["claude", "codex"] {
+        let o = ups_compromiso(&m, h, "sq", "implementa la cola de reintentos", &cfg);
+        let v = salida(&o);
+        assert_eq!(v["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit");
+        let t = ctx(&v);
+        assert!(t.starts_with("Antes de actuar, primera línea"), "{t}");
+        assert!(t.len() <= 300, "{}", t.len());
+    }
+    assert_eq!(payloads(&m.reflex(), "kb-compromiso"), ["", ""]);
+}
+
+#[test]
+fn compromiso_omite_con_exit_0_y_sin_salida() {
+    let m = Mundo::nuevo();
+    let cfg = uso_config(&m, "[uso]\ncompromiso = true\n");
+    for p in ["/clear", "", "<task-notification>fin</task-notification>"] {
+        let o = ups_compromiso(&m, "claude", "sr", p, &cfg);
+        assert_eq!(o.status.code(), Some(0), "{p:?}");
+        assert!(o.stdout.is_empty() && o.stderr.is_empty(), "{p:?}");
+    }
+    assert_eq!(
+        payloads(&m.reflex(), "kb-compromiso"),
+        ["omitido=slash", "omitido=vacio", "omitido=no-usuario"]
+    );
+}
+
+#[test]
+fn compromiso_apagado_por_defecto_no_inyecta() {
+    let m = Mundo::nuevo();
+    let cfg = m.dir.path().join("no-existe.toml").display().to_string();
+    let o = ups_compromiso(&m, "claude", "ss", "hola", &cfg);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(o.stdout.is_empty());
+    assert!(payloads(&m.reflex(), "kb-compromiso").is_empty());
+}
+
+#[test]
+fn compromiso_con_panic_degrada_a_vacio_y_exit_0() {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    let m = Mundo::nuevo();
+    let cfg = uso_config(&m, "[uso]\ncompromiso = true\n");
+    let o = m.corre(
+        &["claude", "UserPromptSubmit"],
+        &evt("UserPromptSubmit", "st", &m.kb, json!({"prompt": "x"})),
+        &[("EXO_CONFIG", &cfg), ("EXO_HOOK_PANIC", "compromiso")],
+    );
+    assert_eq!(o.status.code(), Some(0));
+    assert!(o.stdout.is_empty());
+    assert_eq!(payloads(&m.reflex(), "hook-panic"), ["compromiso"]);
+}
+
+#[test]
+fn mapa_sin_cabida_registra_mapa_omitido_con_motivo() {
+    let m = Mundo::nuevo();
+    let cfg = m.dir.path().join("no-existe.toml").display().to_string();
+    let o = m.corre(
+        &["claude", "SessionStart"],
+        &inicio("so", &m.kb, "startup"),
+        &[("EXO_CONFIG", &cfg), ("EXO_MAPA_CAP", "10")],
+    );
+    let c = ctx(&salida(&o));
+    assert!(!c.contains("## Mapa de la KB"), "{c}");
+    let rs = m.reflex();
+    assert!(payloads(&rs, "mapa-emitted").is_empty());
+    assert_eq!(
+        payloads(&rs, "mapa-omitido"),
+        ["motivo=cap-diminuto cap=10"]
+    );
+}
+
+#[test]
+fn exo_mapa_cap_ilegible_se_registra_y_cae_al_siguiente_escalon() {
+    let m = Mundo::nuevo();
+    let cfg = uso_config(
+        &m,
+        "[uso]
+mapa_cap = 200
+",
+    );
+    let o = m.corre(
+        &["claude", "SessionStart"],
+        &inicio("si", &m.kb, "startup"),
+        &[("EXO_CONFIG", &cfg), ("EXO_MAPA_CAP", "6k")],
+    );
+    let c = ctx(&salida(&o));
+    assert!(c.contains("notas más"), "manda [uso].mapa_cap: {c}");
+    assert_eq!(
+        payloads(&m.reflex(), "mapa-cap-invalido"),
+        ["EXO_MAPA_CAP=6k"]
+    );
+}
+
+#[test]
+fn uso_con_clave_desconocida_registra_evento_y_mantiene_defaults() {
+    let m = Mundo::nuevo();
+    let cfg = uso_config(
+        &m,
+        "[uso]
+compromiso = true
+bloquea = true
+",
+    );
+    let o = m.corre(
+        &["claude", "SessionStart"],
+        &inicio("sd", &m.kb, "startup"),
+        &[("EXO_CONFIG", &cfg)],
+    );
+    salida(&o);
+    let rs = m.reflex();
+    assert_eq!(
+        payloads(&rs, "kb-piezas"),
+        ["mapa=1 compromiso=0 bloqueo=0"]
+    );
+    assert!(payloads(&rs, "uso-config-invalida")[0].contains("bloquea"));
+}
+
+#[test]
+fn codex_ajusta_el_mapa_al_limite_de_derrame_y_claude_no() {
+    let m = Mundo::nuevo();
+    for i in 0..90 {
+        m.nota(
+            &format!("projects/p{i:03}.md"),
+            &format!(
+                "---
+title: Proyecto {i:03}
+tier: stable
+description: {}
+---
+cuerpo
+",
+                "g".repeat(85)
+            ),
+        );
+    }
+    let cfg = m.dir.path().join("no-existe.toml").display().to_string();
+    let env = [("EXO_CONFIG", cfg.as_str()), ("EXO_MAPA_CAP", "30000")];
+    let claude = ctx(&salida(&m.corre(
+        &["claude", "SessionStart"],
+        &inicio("cl", &m.kb, "startup"),
+        &env,
+    )));
+    assert!(
+        claude.len() > 10_000,
+        "el mapa entero pasa de 10 KB: {}",
+        claude.len()
+    );
+    let codex = ctx(&salida(&m.corre(
+        &["codex", "SessionStart"],
+        &inicio("cx", &m.kb, "startup"),
+        &env,
+    )));
+    assert!(codex.len() <= 10_000, "{}", codex.len());
+    assert!(codex.contains("## Mapa de la KB"), "{codex}");
+    let rs = m.reflex();
+    assert!(
+        payloads(&rs, "mapa-emitted")
+            .iter()
+            .any(|p| p.contains("truncado=1")),
+        "{:?}",
+        payloads(&rs, "mapa-emitted")
+    );
+    assert!(payloads(&rs, "context-spill-risk").is_empty());
 }

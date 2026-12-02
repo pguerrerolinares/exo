@@ -20,6 +20,74 @@ pub struct Config {
     pub kb: Kb,
     pub index: Index,
     pub embeddings: Embeddings,
+    /// Fuera del parseo estricto: un `[uso]` con errata no debe romper los
+    /// comandos (solo afecta a los hooks). Lo rellena `carga_desde`.
+    #[serde(skip)]
+    pub uso: Uso,
+    /// Por qué `[uso]` cayó a los defaults; `exo config` y `exo doctor` lo muestran.
+    #[serde(skip)]
+    pub uso_error: Option<String>,
+}
+
+/// Piezas de "uso forzado de la KB" (`[uso]`), conmutables una a una para
+/// poder atribuir el efecto de cada una (spec kb-uso-forzado §3.5).
+///
+/// Sección o campo ausente = defaults de la spec, NO inventados aquí:
+/// `mapa=true`, `compromiso=false`, `bloqueo=false` (fase 1 del despliegue
+/// escalonado). El dueño sube de fase editando `~/.exo/config.toml`.
+#[derive(Debug, Deserialize, PartialEq, Eq, Clone, Copy)]
+#[serde(default, deny_unknown_fields)]
+pub struct Uso {
+    pub mapa: bool,
+    pub compromiso: bool,
+    pub bloqueo: bool,
+    /// Cap en bytes del mapa; `None` = `mapa::MAPA_CAP_DEFECTO`. `EXO_MAPA_CAP` manda.
+    pub mapa_cap: Option<usize>,
+}
+
+impl Default for Uso {
+    fn default() -> Self {
+        Uso {
+            mapa: true,
+            compromiso: false,
+            bloqueo: false,
+            mapa_cap: None,
+        }
+    }
+}
+
+/// `[uso]` de la config en `ruta`, sin exigir el resto de secciones: el hook
+/// no debe perder las piezas porque falte `[embeddings]`. Fichero ausente o
+/// ilegible = defaults (el hook nunca falla por esto; `exo config` sí
+/// reporta el error real).
+pub fn uso_desde(ruta: &Path) -> Uso {
+    uso_con_error(ruta).0
+}
+
+/// Como `uso_desde`, más el error si el fichero existe pero su `[uso]` (o el
+/// TOML) no se puede leer: el hook mantiene los defaults pero lo registra.
+/// Fichero ausente o sin `[uso]` no es error.
+pub fn uso_con_error(ruta: &Path) -> (Uso, Option<String>) {
+    let Ok(contenido) = std::fs::read_to_string(ruta) else {
+        return (Uso::default(), None);
+    };
+    match toml::from_str::<toml::Value>(&contenido) {
+        Ok(v) => uso_de_valor(&v),
+        Err(e) => (Uso::default(), Some(format!("toml: {e}"))),
+    }
+}
+
+fn uso_de_valor(valor: &toml::Value) -> (Uso, Option<String>) {
+    match valor.get("uso").cloned().map(|u| u.try_into::<Uso>()) {
+        Some(Err(e)) => (Uso::default(), Some(format!("[uso]: {e}"))),
+        Some(Ok(u)) => (u, None),
+        None => (Uso::default(), None),
+    }
+}
+
+/// `[uso]` de la config por defecto (`$EXO_CONFIG` o `~/.exo/config.toml`).
+pub fn uso_efectivo() -> (Uso, Option<String>) {
+    ruta_config().map(|r| uso_con_error(&r)).unwrap_or_default()
 }
 
 #[derive(Debug, Deserialize, PartialEq)]
@@ -92,9 +160,12 @@ pub fn carga_desde(ruta: &Path) -> Result<Config> {
     // donde no es.
     let valor: toml::Value = toml::from_str(&contenido)
         .with_context(|| format!("{} no es TOML válido", ruta.display()))?;
-    let cfg: Config = valor.try_into().map_err(|e| {
+    let (uso, uso_error) = uso_de_valor(&valor);
+    let mut cfg: Config = valor.try_into().map_err(|e| {
         anyhow::anyhow!("config incompleta o mal tipada en {}: {e}", ruta.display())
     })?;
+    cfg.uso = uso;
+    cfg.uso_error = uso_error;
     Ok(cfg)
 }
 

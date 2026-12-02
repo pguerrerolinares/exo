@@ -17,6 +17,19 @@ pub struct Entorno {
 }
 
 impl Entorno {
+    /// Piezas `[uso]` y, si la config no se pudo leer, por qué cayó a defaults.
+    /// `seams.uso` (tests) manda sobre el fichero.
+    pub fn uso_con_error(&self) -> (crate::config::Uso, Option<String>) {
+        match self.seams.uso {
+            Some(u) => (u, None),
+            None => crate::config::uso_efectivo(),
+        }
+    }
+
+    pub fn uso(&self) -> crate::config::Uso {
+        self.uso_con_error().0
+    }
+
     pub fn desde_env() -> Entorno {
         let rutas = Rutas::desde_env();
         Entorno {
@@ -156,6 +169,11 @@ pub fn clasifica(nombre: &str, input: &Value) -> (Clase, Option<String>, Vec<Str
                 None => (Clase::Other, None, vec![]),
             }
         }
+        // Solo el journal lo usa (search-first cuenta un Read bajo la KB como consulta).
+        "Read" => match campo("file_path") {
+            Some(p) => (Clase::Other, None, vec![p]),
+            None => (Clase::Other, None, vec![]),
+        },
         "Agent" | "Task" => (Clase::Agent, None, vec![]),
         "WebFetch" | "WebSearch" => (Clase::Web, None, vec![]),
         n if n.starts_with("mcp__") => (Clase::Mcp, None, vec![]),

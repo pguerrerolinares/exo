@@ -3,6 +3,7 @@
 
 use super::evento::{Decision, Entorno, Evento, EventoKind, Harness, combinar};
 use super::guards::{
+    compromiso::compromiso,
     git_c::git_c,
     index::index,
     recall::{FALLBACK, Fragmentos, compone_claude, reafirmacion, recall_contrato},
@@ -233,6 +234,7 @@ pub fn ensambla(h: Harness, f: &Fragmentos, cap: usize) -> (String, Option<usize
         }
         texto.push_str(parte);
     };
+    une(&f.mapa);
     une(&f.reglas);
     une(f.reafirmacion.trim_start_matches('\n'));
     for a in &f.avisos {
@@ -278,6 +280,25 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
         }
     }
     guarda("migracion", ev, en, || migra(en, ev), ());
+
+    let (uso, uso_err) = en.uso_con_error();
+    if let Some(e) = uso_err {
+        let e: String = e.chars().take(200).collect();
+        registra(en, "uso-config-invalida", ev, &e.replace('\n', " "));
+    }
+    if let Some(v) = &en.seams.mapa_cap_invalido {
+        let v: String = v.chars().take(40).collect();
+        registra(en, "mapa-cap-invalido", ev, &format!("EXO_MAPA_CAP={v}"));
+    }
+    registra(
+        en,
+        "kb-piezas",
+        ev,
+        &format!(
+            "mapa={} compromiso={} bloqueo={}",
+            uso.mapa as u8, uso.compromiso as u8, uso.bloqueo as u8
+        ),
+    );
 
     let compact = ev.source == "compact";
     let kb = kb_de(en);
@@ -384,6 +405,56 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
     if h == Harness::Codex {
         fr.avisos.extend(visibles.iter().cloned());
     }
+    // Último, para que en Codex el mapa se ajuste a lo que queda antes del derrame (`SPILL_BYTES`).
+    if uso.mapa
+        && let Some(kb) = &kb
+    {
+        let mut cap = crate::mapa::cap_efectivo(en.seams.mapa_cap, &uso);
+        if h == Harness::Codex {
+            let base = ensambla(h, &fr, en.seams.bloque_cap).0.len();
+            let separador = if base > 0 { 2 } else { 0 };
+            cap = cap.min(SPILL_BYTES.saturating_sub(base + separador));
+        }
+        let r = guarda(
+            "mapa",
+            ev,
+            en,
+            || crate::mapa::genera_mapa_o_motivo(kb, cap).map_err(|e| format!("{e:#}")),
+            Err("panic".into()),
+        );
+        match r {
+            Ok(Ok(m)) => {
+                registra(
+                    en,
+                    "mapa-emitted",
+                    ev,
+                    &format!(
+                        "bytes={} notas={} truncado={} saltadas={}",
+                        m.bloque.len(),
+                        m.notas,
+                        m.truncado as u8,
+                        m.saltadas
+                    ),
+                );
+                fr.mapa = m.bloque.trim_end().to_string();
+            }
+            Ok(Err(o)) => registra(
+                en,
+                "mapa-omitido",
+                ev,
+                &format!("motivo={} cap={cap}", o.motivo()),
+            ),
+            Err(e) => {
+                let e: String = e.chars().take(200).collect();
+                registra(
+                    en,
+                    "mapa-omitido",
+                    ev,
+                    &format!("motivo=error {}", e.replace('\n', " ")),
+                );
+            }
+        }
+    }
     let (texto, recortado) = ensambla(h, &fr, en.seams.bloque_cap);
     if let Some(antes) = recortado {
         registra(
@@ -452,12 +523,44 @@ fn engine_obsoleto(en: &Entorno, h: Harness, ev: &Evento, min: &str) -> String {
     salida_contexto(h, ev, &texto, &visibles)
 }
 
-/// Codex: la primera `UserPromptSubmit` tras un `PostCompact` inyecta reglas + reafirmación una vez.
+/// `UserPromptSubmit`: compromiso con la KB (ambos harness) y, en Codex, la primera tras un
+/// `PostCompact` inyecta reglas + reafirmación una vez.
 fn user_prompt_submit(en: &Entorno, h: Harness, ev: &Evento) -> String {
     let _ = registra_evento(en, ev);
-    let vacio = render(h, &Decision::Allow, ev);
+    let compromiso = match guarda(
+        Guard::Compromiso.nombre(),
+        ev,
+        en,
+        || compromiso(ev, en),
+        Decision::Allow,
+    ) {
+        Decision::Steer(t) => t,
+        _ => String::new(),
+    };
+    let (reglas, avisos) = ups_reglas(en, h, ev);
+    let texto = [reglas, compromiso]
+        .into_iter()
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    if texto.is_empty() {
+        return render(h, &Decision::Allow, ev);
+    }
+    if h == Harness::Codex && texto.len() > SPILL_BYTES {
+        registra(
+            en,
+            "context-spill-risk",
+            ev,
+            &format!("bytes={}", texto.len()),
+        );
+    }
+    salida_contexto(h, ev, &texto, &avisos)
+}
+
+/// Reglas + reafirmación pendientes tras un `PostCompact` (solo Codex); vacío si no toca.
+fn ups_reglas(en: &Entorno, h: Harness, ev: &Evento) -> (String, Vec<String>) {
     if !activo(Guard::ReglasInyecta, h, ev) || !marca_pendiente(en, ev) {
-        return vacio;
+        return (String::new(), vec![]);
     }
     // Consumir antes de resolver: si algo tarda o falla, el siguiente UPS no repite.
     let _ = registra_marca(en, ev, "post-compact-consumed");
@@ -481,19 +584,7 @@ fn user_prompt_submit(en: &Entorno, h: Harness, ev: &Evento) -> String {
         avisos: avisos.clone(),
         ..Fragmentos::default()
     };
-    let (texto, _) = ensambla(h, &fr, en.seams.bloque_cap);
-    if texto.is_empty() {
-        return vacio;
-    }
-    if h == Harness::Codex && texto.len() > SPILL_BYTES {
-        registra(
-            en,
-            "context-spill-risk",
-            ev,
-            &format!("bytes={}", texto.len()),
-        );
-    }
-    salida_contexto(h, ev, &texto, &avisos)
+    (ensambla(h, &fr, en.seams.bloque_cap).0, avisos)
 }
 
 /// Marca `red exit=N` con el `agent_id` cuando la salida trae la línea testigo de

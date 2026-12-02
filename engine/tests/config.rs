@@ -147,3 +147,86 @@ fn ruta_config_respeta_la_variable_de_entorno() {
     unsafe { std::env::remove_var("EXO_CONFIG") };
     assert_eq!(r_vacia, exo::home_dir().unwrap().join(".exo/config.toml"));
 }
+
+#[test]
+fn uso_ausente_da_los_defaults_de_la_spec() {
+    let (_dir, ruta) = config_temporal(COMPLETO);
+    let cfg = exo::config::carga_desde(&ruta).expect("carga");
+    assert_eq!(
+        cfg.uso,
+        exo::config::Uso {
+            mapa: true,
+            compromiso: false,
+            bloqueo: false,
+            mapa_cap: None
+        }
+    );
+    assert_eq!(exo::config::uso_desde(&ruta), cfg.uso);
+}
+
+#[test]
+fn uso_parcial_solo_pisa_lo_declarado() {
+    let (_dir, ruta) = config_temporal(&format!(
+        "{COMPLETO}
+[uso]
+bloqueo = true
+"
+    ));
+    let u = exo::config::carga_desde(&ruta).expect("carga").uso;
+    assert!(u.mapa && !u.compromiso && u.bloqueo, "{u:?}");
+    assert_eq!(exo::config::uso_desde(&ruta), u);
+}
+
+#[test]
+fn uso_completo() {
+    let (_dir, ruta) = config_temporal(&format!(
+        "{COMPLETO}
+[uso]
+mapa = false
+compromiso = true
+bloqueo = true
+"
+    ));
+    let u = exo::config::carga_desde(&ruta).expect("carga").uso;
+    assert!(!u.mapa && u.compromiso && u.bloqueo, "{u:?}");
+}
+
+#[test]
+fn uso_desde_no_exige_el_resto_de_secciones() {
+    let (_dir, ruta) = config_temporal(
+        "[uso]
+mapa = false
+",
+    );
+    assert!(!exo::config::uso_desde(&ruta).mapa);
+}
+
+#[test]
+fn uso_mapa_cap_se_lee_y_por_defecto_es_none() {
+    let (_dir, ruta) = config_temporal("[uso]\nmapa_cap = 7000\n");
+    assert_eq!(exo::config::uso_desde(&ruta).mapa_cap, Some(7000));
+    let (_dir, ruta) = config_temporal(COMPLETO);
+    assert_eq!(exo::config::uso_desde(&ruta).mapa_cap, None);
+}
+
+#[test]
+fn uso_mal_tipado_da_defaults_y_error() {
+    let (_dir, ruta) = config_temporal("[uso]\nmapa = \"si\"\n");
+    let (u, e) = exo::config::uso_con_error(&ruta);
+    assert_eq!(u, exo::config::Uso::default());
+    assert!(e.unwrap().starts_with("[uso]:"));
+    let (_dir, ruta) = config_temporal("[uso\n");
+    assert!(
+        exo::config::uso_con_error(&ruta)
+            .1
+            .unwrap()
+            .starts_with("toml:")
+    );
+    // Ausente o sin [uso] no es error.
+    assert_eq!(
+        exo::config::uso_con_error(&ruta.with_file_name("no.toml")).1,
+        None
+    );
+    let (_dir, ruta) = config_temporal(COMPLETO);
+    assert_eq!(exo::config::uso_con_error(&ruta).1, None);
+}

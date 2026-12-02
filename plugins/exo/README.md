@@ -42,7 +42,7 @@ Solo `document` y `distill` escriben en la KB; el resto no la tocan.
 
 ## Capa de reflejos
 
-Trece comandos cableados en `hooks/hooks.json`, más el mod `hooks/register.ts`
+Catorce comandos cableados en `hooks/hooks.json`, más el mod `hooks/register.ts`
 (ver «Canal de reglas duras»). Agrupados por efecto:
 
 - **Solo log**: miden, no tocan al agente.
@@ -75,12 +75,13 @@ Tabla exacta al cableado vivo (una fila por comando de `hooks.json`):
 |---|---|---|---|---|
 | red-gate | `PreToolUse:SubagentHandback` | `scripts/red-gate.sh` | solo log | Registra si un `exo:executor` entrega sin un testigo `red exit=[1-9]` propio (la línea testigo de `red-witness`, que `exo hook` anota en el journal con su `agent_id`; engine ≥ 0.17). Promoción a deny pendiente de medir. |
 | clean-orchestrator | `PreToolUse:WebSearch\|WebFetch\|navegación MCP (chrome, playwright, navegador de la app)` | `scripts/clean-orchestrator-research.sh` | avisa | Recuerda delegar el research a subagentes (parent-only, 1×/sesión, no en apps locales). |
-| exo-recall | `SessionStart` | `exo hook claude SessionStart --min 0.15.0` | avisa (inyecta) | Inyecta la sección `## Contrato de memoria` del `core-index` servido por el engine (tope 1.500 B; sin actividad reciente ni `## Cores`); reafirma reflejos tras `compact`; avisa de un gate de `/document` pendiente y de superpowers habilitado; escribe el testigo `ss-<sid>`. Cae a un fallback embebido si el engine es < `ENGINE_MIN`. |
+| exo-recall | `SessionStart` | `exo hook claude SessionStart --min 0.18.0` | avisa (inyecta) | Inyecta la sección `## Contrato de memoria` del `core-index` servido por el engine (tope 1.500 B; sin actividad reciente ni `## Cores`), el `## Mapa de la KB` (ver `[uso]`) y registra `kb-piezas`; reafirma reflejos tras `compact`; avisa de un gate de `/document` pendiente y de superpowers habilitado; escribe el testigo `ss-<sid>`. Cae a un fallback embebido si el engine es < `ENGINE_MIN`. |
 | estilo-directo | `SessionStart` | `scripts/estilo-directo.sh` | avisa (inyecta) | Inyecta la directiva estática de estilo de `estilo-directo.md`. |
 | document-remind | `Stop` | `scripts/document-remind.sh` | avisa | Recuerda `/document` al cerrar (1×/sesión, con umbral de transcript) y hace de testigo de entrega de reglas (`ss-` vs `hb-`). |
 | subagent-inject | `SubagentStart` | `scripts/subagent-inject.sh` | avisa (inyecta) | Inyecta doctrina por perfil y, según el perfil, las reglas duras (ver abajo). |
 | exo-index | `Stop` | `exo hook claude Stop \|\| exit 0` | mantenimiento | Reindexa la KB al cerrar la sesión; best-effort. |
-| exo-hook guards | `PreToolUse:Bash\|PowerShell\|Agent\|Task\|Edit\|Write\|NotebookEdit` | `exo hook claude PreToolUse \|\| exit 0` | reescribe / deniega / avisa | Un solo comando del engine (`engine/src/hook/`) con cuatro guards. **git -C**: reescribe `cd <path> && git <lectura>` a `git -C` (en PowerShell también `Set-Location`, y no si la ruta lleva `~`). **zero-residuo**: deniega `git add -A`/`--all`/`.` sin pathspec. **verify**: registra `git commit` sin test verde reciente (sin avisar). **search-first**: avisa si el primer `Agent`/`Task`/`Edit`/`Write` de la sesión no fue precedido de `exo search`/`exo targets` (1×/sesión, no en subagentes). |
+| exo-hook guards | `PreToolUse:Bash\|PowerShell\|Agent\|Task\|Edit\|Write\|NotebookEdit` | `exo hook claude PreToolUse \|\| exit 0` | reescribe / deniega / avisa | Un solo comando del engine (`engine/src/hook/`) con cuatro guards. **git -C**: reescribe `cd <path> && git <lectura>` a `git -C` (en PowerShell también `Set-Location`, y no si la ruta lleva `~`). **zero-residuo**: deniega `git add -A`/`--all`/`.` sin pathspec. **verify**: registra `git commit` sin test verde reciente (sin avisar). **search-first**: si el primer `Agent`/`Task`/`Edit`/`Write` de la sesión no fue precedido de una consulta (`exo search`/`targets`/`recall --query` por Bash o PowerShell, o un `Read` bajo la KB), con `[uso] bloqueo=true` lo deniega una vez (`search-first-deny`; el reintento pasa) y sin él avisa (1×/sesión, no en subagentes). |
+| exo-compromiso | `UserPromptSubmit` | `exo hook claude UserPromptSubmit \|\| exit 0` | avisa (inyecta) | Con `[uso] compromiso=true`, texto fijo (≤ 300 B) que pide `KB: <ruta del mapa>` o `KB: no` como primera línea y consultar antes de actuar. No busca ni carga embeddings (coste = spawn, ~50 ms). Omite slash commands, mensajes no escritos por el usuario y prompts vacíos (`kb-compromiso omitido=`). Engine ≥ 0.18. |
 | exo-hook journal | `PostToolUse:Bash\|PowerShell\|Edit\|Write\|NotebookEdit` | `exo hook claude PostToolUse \|\| exit 0` | solo log | Anota cada tool_use en el journal de sesión que leen verify y search-first. |
 | exo-hook journal (fallo) | `PostToolUseFailure:Bash\|PowerShell\|Edit\|Write\|NotebookEdit` | `exo hook claude PostToolUseFailure \|\| exit 0` | solo log | Igual que el anterior para herramientas que fallan (el test rojo no cuenta como verde). |
 | sdd-wake-guard | `Stop` | `scripts/sdd-wake-guard.sh` | bloquea | Con un ledger SDD activo y tareas de fondo vivas sin cron, pide un `CronCreate` que siga `skills/orchestrate/despertar.md`. |
@@ -90,7 +91,7 @@ Tabla exacta al cableado vivo (una fila por comando de `hooks.json`):
 Los guards de Bash y search-first viven en el engine (`exo hook claude`,
 matriz guard×harness en `engine/src/hook/matriz.rs`). El `|| exit 0` hace que un
 `exo` ausente no bloquee la herramienta; hasta que el engine sea ≥ `ENGINE_MIN`
-(0.15.0) un `exo` viejo en el `PATH` los deja sin efecto. Sus suites de regresión
+(0.18.0) un `exo` viejo en el `PATH` los deja sin efecto. Sus suites de regresión
 viven en `engine/tests/paridad/` y `engine/scripts/paridad-hook.sh`.
 
 ### Codex
@@ -101,6 +102,23 @@ El plugin también se instala en Codex (`.codex-plugin/plugin.json` apunta a
 `exo setup codex`, `PATH` de la sesión, verify solo log, sin detección de
 superpowers ni testigo) en `docs/instalacion.md` §5.1 y `docs/arquitectura.md`
 §4.3.1. Los `.sh` de arriba no corren en Codex.
+
+## Uso de la KB: `[uso]`
+
+Cuatro piezas para que el agente consulte la KB (spec `docs/superpowers/specs/2026-12-02-kb-uso-forzado-design.md`), conmutables en `~/.exo/config.toml`:
+
+```toml
+[uso]
+mapa = true         # `## Mapa de la KB` tras el contrato en SessionStart
+mapa_cap = 6500     # bytes del mapa; si no cabe, recorta el gancho antes que la línea
+compromiso = false  # UserPromptSubmit: `KB: <ruta>` o `KB: no` antes de actuar
+bloqueo = false     # search-first deniega una vez en vez de avisar
+```
+
+- **Defaults** (los de arriba): `mapa=true`, `compromiso=false`, `bloqueo=false`. Una clave ausente toma el default; una config inválida cae a ellos y deja `uso-config-invalida` en el reflex-log.
+- **Mapa**: una línea por nota `core`/`stable` fuera de `archive/` (`título — gancho · ruta`), alfabético y por carpeta; `exo recall --mapa` lo imprime. Sin embeddings ni índice.
+- **Despliegue escalonado**, una semana por fase para atribuir el efecto a cada pieza: fase 1 solo `mapa`; fase 2 `mapa` + `bloqueo`; fase 3 las tres. El dueño sube de fase editando la config.
+- **Medición**: cada arranque anota `kb-piezas mapa=0|1 compromiso=0|1 bloqueo=0|1`, y los guards `mapa-emitted`, `kb-compromiso`, `search-first`, `search-first-deny` y `search-first-ok via=`. `scripts/kb-uso.py [--desde AAAA-MM-DD] [--json]` los cruza con el `entrypoint` de cada sesión y da el % de sesiones que consultaron antes sin pasar por el deny (objetivo ≥ 50 %). Si el compromiso no mueve la cifra frente a mapa + bloqueo, se retira.
 
 ## Canal de reglas duras
 
