@@ -47,7 +47,7 @@ fn escanea(contenido: &str, mut f: impl FnMut(&str, &str) -> bool) {
 /// apertura no matchea nunca, el escaneo devuelve **nada** —ni tier, ni
 /// waivers— y todos los comandos siguen saliendo con exit 0. Es el fallo
 /// silencioso canónico del port (kbx `5c7eb3d`).
-fn es_delimitador(linea: &str) -> bool {
+pub(crate) fn es_delimitador(linea: &str) -> bool {
     linea.trim_end_matches([' ', '\t', '\r']) == "---"
 }
 
@@ -93,6 +93,37 @@ pub fn valor(contenido: &str, clave: &str) -> Option<String> {
     salida
 }
 
+/// Quita los extremos en blanco y un par de comillas simples o dobles envolventes.
+pub fn sin_comillas(s: &str) -> String {
+    let s = s.trim();
+    for q in ['"', '\''] {
+        if let Some(i) = s.strip_prefix(q).and_then(|r| r.strip_suffix(q)) {
+            return i.to_string();
+        }
+    }
+    s.to_string()
+}
+
+/// El cuerpo tras el frontmatter. Sin frontmatter (o con BOM delante, que no lo
+/// abre) es el contenido entero; con el bloque sin cerrar, vacío.
+pub fn cuerpo(contenido: &str) -> &str {
+    let mut trozos = contenido.split_inclusive('\n');
+    let abre = trozos
+        .next()
+        .is_some_and(|l| es_delimitador(l.trim_end_matches('\n')));
+    if !abre {
+        return contenido;
+    }
+    let mut leido = contenido.len() - trozos.clone().map(str::len).sum::<usize>();
+    for l in trozos {
+        leido += l.len();
+        if es_delimitador(l.trim_end_matches('\n')) {
+            return &contenido[leido..];
+        }
+    }
+    ""
+}
+
 /// Los elementos de la lista `clave`, en flow (`[a, b]`) o en bloque (`- a`),
 /// sin comillas. Ausente o con forma de escalar da lista vacía. Escalar suelto
 /// no cuenta: `repos: a/x` no es una lista.
@@ -101,15 +132,6 @@ pub fn lista(contenido: &str, clave: &str) -> Vec<String> {
     if !lineas.next().is_some_and(es_delimitador) {
         return Vec::new();
     }
-    let quita = |s: &str| {
-        let s = s.trim();
-        for q in ['"', '\''] {
-            if let Some(i) = s.strip_prefix(q).and_then(|r| r.strip_suffix(q)) {
-                return i.to_string();
-            }
-        }
-        s.to_string()
-    };
     let mut salida = Vec::new();
     let mut en_bloque = false;
     for linea in lineas {
@@ -118,7 +140,7 @@ pub fn lista(contenido: &str, clave: &str) -> Vec<String> {
         }
         if en_bloque {
             if let Some(item) = linea.trim_start().strip_prefix("- ") {
-                salida.push(quita(item));
+                salida.push(sin_comillas(item));
                 continue;
             }
             if linea.trim().is_empty() {
@@ -136,7 +158,7 @@ pub fn lista(contenido: &str, clave: &str) -> Vec<String> {
         if crudo.is_empty() {
             en_bloque = true;
         } else if let Some(interior) = crudo.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
-            salida = interior.split(',').map(quita).collect();
+            salida = interior.split(',').map(sin_comillas).collect();
             break;
         } else {
             break;
@@ -340,5 +362,30 @@ mod tests {
         assert!(!orphan_ok("---\nkbx_orphan_ok: yes\n---\n"));
         assert!(!orphan_ok("---\nkbx_orphan_ok: 1\n---\n"));
         assert!(!orphan_ok("---\ntier: core\n---\n"));
+    }
+
+    #[test]
+    fn cuerpo_salta_el_frontmatter_con_lf_crlf_y_cr_doble() {
+        assert_eq!(cuerpo("---\na: b\n---\nhola\n"), "hola\n");
+        assert_eq!(cuerpo("---\r\na: b\r\n---\r\nhola\r\n"), "hola\r\n");
+        assert_eq!(cuerpo("---\r\r\na: b\r\r\n---\r\r\nhola"), "hola");
+    }
+
+    #[test]
+    fn cuerpo_sin_frontmatter_es_todo_y_sin_cerrar_es_vacio() {
+        assert_eq!(cuerpo("hola\n"), "hola\n");
+        assert_eq!(
+            cuerpo("\u{feff}---\na: b\n---\nhola"),
+            "\u{feff}---\na: b\n---\nhola"
+        );
+        assert_eq!(cuerpo("---\na: b\nhola"), "");
+    }
+
+    #[test]
+    fn sin_comillas_quita_un_par_envolvente() {
+        assert_eq!(sin_comillas(" \"a b\" "), "a b");
+        assert_eq!(sin_comillas("'a'"), "a");
+        assert_eq!(sin_comillas("\"a'"), "\"a'");
+        assert_eq!(sin_comillas("\""), "\"");
     }
 }
