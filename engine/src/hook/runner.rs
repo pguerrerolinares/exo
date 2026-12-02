@@ -3,6 +3,7 @@
 
 use super::evento::{Decision, Entorno, Evento, EventoKind, Harness, combinar};
 use super::guards::{
+    compromiso::compromiso,
     git_c::git_c,
     index::index,
     recall::{FALLBACK, Fragmentos, compone_claude, reafirmacion, recall_contrato},
@@ -504,12 +505,44 @@ fn engine_obsoleto(en: &Entorno, h: Harness, ev: &Evento, min: &str) -> String {
     salida_contexto(h, ev, &texto, &visibles)
 }
 
-/// Codex: la primera `UserPromptSubmit` tras un `PostCompact` inyecta reglas + reafirmación una vez.
+/// `UserPromptSubmit`: compromiso con la KB (ambos harness) y, en Codex, la primera tras un
+/// `PostCompact` inyecta reglas + reafirmación una vez.
 fn user_prompt_submit(en: &Entorno, h: Harness, ev: &Evento) -> String {
     let _ = registra_evento(en, ev);
-    let vacio = render(h, &Decision::Allow, ev);
+    let compromiso = match guarda(
+        Guard::Compromiso.nombre(),
+        ev,
+        en,
+        || compromiso(ev, en),
+        Decision::Allow,
+    ) {
+        Decision::Steer(t) => t,
+        _ => String::new(),
+    };
+    let (reglas, avisos) = ups_reglas(en, h, ev);
+    let texto = [reglas, compromiso]
+        .into_iter()
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    if texto.is_empty() {
+        return render(h, &Decision::Allow, ev);
+    }
+    if h == Harness::Codex && texto.len() > SPILL_BYTES {
+        registra(
+            en,
+            "context-spill-risk",
+            ev,
+            &format!("bytes={}", texto.len()),
+        );
+    }
+    salida_contexto(h, ev, &texto, &avisos)
+}
+
+/// Reglas + reafirmación pendientes tras un `PostCompact` (solo Codex); vacío si no toca.
+fn ups_reglas(en: &Entorno, h: Harness, ev: &Evento) -> (String, Vec<String>) {
     if !activo(Guard::ReglasInyecta, h, ev) || !marca_pendiente(en, ev) {
-        return vacio;
+        return (String::new(), vec![]);
     }
     // Consumir antes de resolver: si algo tarda o falla, el siguiente UPS no repite.
     let _ = registra_marca(en, ev, "post-compact-consumed");
@@ -533,19 +566,7 @@ fn user_prompt_submit(en: &Entorno, h: Harness, ev: &Evento) -> String {
         avisos: avisos.clone(),
         ..Fragmentos::default()
     };
-    let (texto, _) = ensambla(h, &fr, en.seams.bloque_cap);
-    if texto.is_empty() {
-        return vacio;
-    }
-    if h == Harness::Codex && texto.len() > SPILL_BYTES {
-        registra(
-            en,
-            "context-spill-risk",
-            ev,
-            &format!("bytes={}", texto.len()),
-        );
-    }
-    salida_contexto(h, ev, &texto, &avisos)
+    (ensambla(h, &fr, en.seams.bloque_cap).0, avisos)
 }
 
 /// Marca `red exit=N` con el `agent_id` cuando la salida trae la línea testigo de
