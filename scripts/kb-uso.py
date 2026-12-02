@@ -15,7 +15,10 @@ import os
 import re
 import sys
 
-BUSQUEDA = re.compile(r"(^|[;&|/\s])exo(\.exe)?\s+(search|targets|recall\s[^;&|]*--query)(\s|=|$)")
+# Copia de BUSQUEDA_PATRON (engine/src/hook/guards/search_first.rs, la fuente de verdad);
+# un test del engine falla si divergen.
+BUSQUEDA_PATRON = r"(^|[;&|/\s])exo(\.exe)?\s+(search|targets|recall\s[^;&|]*--query)(\s|=|$)"
+BUSQUEDA = re.compile(BUSQUEDA_PATRON)
 ACTUA = {"Agent", "Task", "Edit", "Write", "NotebookEdit"}
 LINEAS_TRANSCRIPT = 40
 
