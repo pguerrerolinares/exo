@@ -1840,6 +1840,12 @@ fn kb_piezas_refleja_la_config_y_mapa_off_no_inyecta() {
     assert!(payloads(&rs, "mapa-emitted").is_empty());
 }
 
+/// Cap que deja sitio a la cabecera del mapa (con su línea `Raíz:`, que crece con la ruta
+/// del tempdir) y a la línea de omitidas, pero no a las tres notas del mundo.
+fn cap_que_omite(m: &Mundo) -> String {
+    (240 + m.kb.to_string_lossy().len()).to_string()
+}
+
 #[test]
 fn mapa_respeta_su_cap_aparte_del_contrato() {
     let m = Mundo::nuevo();
@@ -1847,7 +1853,7 @@ fn mapa_respeta_su_cap_aparte_del_contrato() {
     let o = m.corre(
         &["claude", "SessionStart"],
         &inicio("sc2", &m.kb, "startup"),
-        &[("EXO_CONFIG", &cfg), ("EXO_MAPA_CAP", "200")],
+        &[("EXO_CONFIG", &cfg), ("EXO_MAPA_CAP", &cap_que_omite(&m))],
     );
     let c = ctx(&salida(&o));
     let mapa = c
@@ -1895,7 +1901,7 @@ fn mapa_cap_precedencia_env_config_default() {
         );
         ctx(&salida(&o))
     };
-    let con_cap = uso_config(&m, "[uso]\nmapa_cap = 200\n");
+    let con_cap = uso_config(&m, &format!("[uso]\nmapa_cap = {}\n", cap_que_omite(&m)));
     assert!(
         mapa_de(&con_cap, &[]).contains("notas más"),
         "config manda sobre default"
@@ -1993,12 +1999,7 @@ fn mapa_sin_cabida_registra_mapa_omitido_con_motivo() {
 #[test]
 fn exo_mapa_cap_ilegible_se_registra_y_cae_al_siguiente_escalon() {
     let m = Mundo::nuevo();
-    let cfg = uso_config(
-        &m,
-        "[uso]
-mapa_cap = 200
-",
-    );
+    let cfg = uso_config(&m, &format!("[uso]\nmapa_cap = {}\n", cap_que_omite(&m)));
     let o = m.corre(
         &["claude", "SessionStart"],
         &inicio("si", &m.kb, "startup"),

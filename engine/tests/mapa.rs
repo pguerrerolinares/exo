@@ -63,9 +63,12 @@ fn kb_base() -> tempfile::TempDir {
 fn orden_por_carpeta_y_ruta_con_gancho_de_description_o_cuerpo() {
     let kb = kb_base();
     let m = genera_mapa(kb.path(), 4000).unwrap().unwrap();
-    let esperado = "\
+    let raiz = kb.path().to_string_lossy().replace('\\', "/");
+    let esperado = format!(
+        "\
 ## Mapa de la KB
 Es un índice, no el contenido: antes de afirmar algo de una nota, ábrela o lanza `exo search`.
+Raíz: `{raiz}`; las rutas de abajo son relativas a ella.
 Ruta = `<carpeta>/<título>.md` salvo que se indique otra; ábrela con Read.
 
 ### core/
@@ -77,7 +80,8 @@ Ruta = `<carpeta>/<título>.md` salvo que se indique otra; ábrela con Read.
 ### projects/
 - Alfa — Primera frase de alfa. · projects/alfa.md
 - Zeta — Gancho de zeta · projects/zeta.md
-";
+"
+    );
     assert_eq!(m.bloque, esperado);
     assert_eq!(m.notas, 4);
     assert!(!m.truncado);
@@ -144,10 +148,13 @@ fn cap_ajustado_omite_notas_y_lo_dice_en_la_ultima_linea() {
             "gancho",
         );
     }
-    let m = genera_mapa(kb.path(), 250).unwrap().unwrap();
+    // 250 B para el resto del mapa, más la línea `Raíz:` (crece con la ruta del tempdir).
+    let raiz = kb.path().to_string_lossy().replace('\\', "/");
+    let cap = 250 + format!("Raíz: `{raiz}`; las rutas de abajo son relativas a ella.\n").len();
+    let m = genera_mapa(kb.path(), cap).unwrap().unwrap();
     assert!(m.truncado);
     assert_eq!(m.notas, 10);
-    assert!(m.bloque.len() <= 250, "{}", m.bloque.len());
+    assert!(m.bloque.len() <= cap, "{}", m.bloque.len());
     let visibles = m.bloque.matches("\n- P").count();
     assert!(visibles < 10 && visibles > 0, "{}", m.bloque);
     let ultima = m.bloque.trim_end().lines().last().unwrap();
@@ -163,4 +170,26 @@ fn kb_sin_notas_elegibles_no_da_mapa() {
     let kb = tempfile::tempdir().unwrap();
     nota(kb.path(), "log/x.md", "tier: log\n", "x");
     assert_eq!(genera_mapa(kb.path(), 4000).unwrap(), None);
+}
+
+/// Sin la raíz, la ruta relativa del mapa no se puede abrir con Read desde el repo de un proyecto.
+#[test]
+fn la_raiz_sale_aunque_el_cap_omita_notas_y_cuenta_para_el_cap() {
+    let kb = tempfile::tempdir().unwrap();
+    for i in 0..20 {
+        nota(
+            kb.path(),
+            &format!("projects/nota-{i:02}.md"),
+            "tier: stable\n",
+            "Un gancho cualquiera para ocupar sitio.",
+        );
+    }
+    let raiz = format!("Raíz: `{}`", kb.path().to_string_lossy().replace('\\', "/"));
+    let completo = genera_mapa(kb.path(), 100_000).unwrap().unwrap().bloque;
+    assert_eq!(completo.matches(&raiz).count(), 1, "{completo}");
+    let cap = completo.len() / 2;
+    let m = genera_mapa(kb.path(), cap).unwrap().unwrap();
+    assert!(m.truncado);
+    assert!(m.bloque.len() <= cap, "{} > {cap}", m.bloque.len());
+    assert!(m.bloque.contains(&raiz), "{}", m.bloque);
 }
