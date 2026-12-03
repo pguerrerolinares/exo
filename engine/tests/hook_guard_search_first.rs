@@ -286,6 +286,35 @@ fn search_first_read_relativo_se_resuelve_contra_el_cwd() {
     assert_eq!(search_first(&ev, &en), Decision::Allow);
 }
 
+/// El caso normal: la sesión corre en el repo de un proyecto y abre la nota por su ruta
+/// absoluta (raíz del mapa + ruta relativa).
+#[test]
+fn search_first_read_absoluto_bajo_la_kb_cuenta_desde_otro_cwd() {
+    let d = tempfile::tempdir().unwrap();
+    let en = entorno(d.path());
+    let mut r = read("C:/proyectos/kb/projects/a.md");
+    r.cwd = "C:/proyectos/repo".into();
+    registra_tool(&en, &r, Some(true)).unwrap();
+    let ev = evento_cwd("C:/proyectos/repo", json!({}));
+    assert_eq!(search_first(&ev, &en), Decision::Allow);
+    assert_eq!(
+        log(&en),
+        vec![("search-first-ok".into(), "via=read".into())]
+    );
+}
+
+/// La ruta del mapa tal cual, sin la raíz, se resuelve contra el repo y no cuenta.
+#[test]
+fn search_first_read_relativo_desde_otro_cwd_no_cuenta() {
+    let d = tempfile::tempdir().unwrap();
+    let en = entorno(d.path());
+    let mut r = read("projects/a.md");
+    r.cwd = "C:/proyectos/repo".into();
+    registra_tool(&en, &r, Some(true)).unwrap();
+    let ev = evento_cwd("C:/proyectos/repo", json!({}));
+    assert!(matches!(search_first(&ev, &en), Decision::Steer(_)));
+}
+
 #[test]
 fn search_first_read_con_puntos_fuera_de_kb_no_cuenta() {
     let d = tempfile::tempdir().unwrap();

@@ -190,14 +190,17 @@ pub fn genera_mapa_o_motivo(kb: &Path, cap: usize) -> Result<std::result::Result
         }))
     };
 
-    let completo = render(&todas, GANCHO_MAX, total);
+    let raiz = crate::walker::ruta_portable(&kb.to_string_lossy());
+    let completo = render(&raiz, &todas, GANCHO_MAX, total);
     if completo.len() <= cap {
         return mapa(completo, false);
     }
     // El gancho más largo que quepa: no se tira presupuesto en recortes más bruscos de lo necesario.
-    if render(&todas, 0, total).len() <= cap {
-        let g = mayor_que_cabe(GANCHO_MAX - 1, |g| render(&todas, g, total).len() <= cap);
-        return mapa(render(&todas, g, total), true);
+    if render(&raiz, &todas, 0, total).len() <= cap {
+        let g = mayor_que_cabe(GANCHO_MAX - 1, |g| {
+            render(&raiz, &todas, g, total).len() <= cap
+        });
+        return mapa(render(&raiz, &todas, g, total), true);
     }
     // Sin ganchos y aun así no cabe: se omiten notas de menor prioridad (core > projects >
     // learnings > resto), conservando el orden de presentación de las que quedan.
@@ -208,12 +211,14 @@ pub fn genera_mapa_o_motivo(kb: &Path, cap: usize) -> Result<std::result::Result
         idx.sort_unstable();
         idx.into_iter().map(|i| &entradas[i]).collect()
     };
-    if render(&seleccion(0), 0, total).len() > cap {
+    if render(&raiz, &seleccion(0), 0, total).len() > cap {
         // Ni el encabezado con la línea de omitidas caben: no se sirve mapa.
         return Ok(Err(Omitido::CapDiminuto));
     }
-    let n = mayor_que_cabe(total - 1, |n| render(&seleccion(n), 0, total).len() <= cap);
-    mapa(render(&seleccion(n), 0, total), true)
+    let n = mayor_que_cabe(total - 1, |n| {
+        render(&raiz, &seleccion(n), 0, total).len() <= cap
+    });
+    mapa(render(&raiz, &seleccion(n), 0, total), true)
 }
 
 /// Mayor `x` en `0..=max` con `cabe(x)`, suponiendo `cabe(0)` y que cabe hasta un punto y no más.
@@ -230,7 +235,7 @@ fn mayor_que_cabe(max: usize, cabe: impl Fn(usize) -> bool) -> usize {
     lo
 }
 
-fn render(entradas: &[&Entrada], gancho_max: usize, total: usize) -> String {
+fn render(raiz: &str, entradas: &[&Entrada], gancho_max: usize, total: usize) -> String {
     let mut por_carpeta: BTreeMap<&str, Vec<&Entrada>> = BTreeMap::new();
     for &e in entradas {
         por_carpeta.entry(&e.carpeta).or_default().push(e);
@@ -239,6 +244,11 @@ fn render(entradas: &[&Entrada], gancho_max: usize, total: usize) -> String {
     out.push('\n');
     out.push_str(AVISO_INDICE);
     out.push('\n');
+    // Una sola vez y dentro del cap: sin ella las rutas (relativas) no se pueden abrir con
+    // Read desde el repo de un proyecto, que es donde corre casi toda sesión.
+    out.push_str(&format!(
+        "Raíz: `{raiz}`; las rutas de abajo son relativas a ella.\n"
+    ));
     if entradas.iter().any(|e| e.ruta_implicita()) {
         out.push_str(NOTA_RUTA);
         out.push('\n');
