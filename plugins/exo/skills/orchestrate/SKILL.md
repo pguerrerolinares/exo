@@ -56,7 +56,8 @@ previas + tu resolución de ambigüedad. Handoffs como FICHEROS
 (`implementer-prompt.md`, `scripts/{task-brief,review-package,
 sdd-workspace,task-dag}`), nunca pegados. Los scripts se invocan por su
 ruta absoluta, desde el working tree en el que ejecutas (workspace y commits
-son de ese repo). Contexto de KB: lo inyecta el hook SubagentStart
+son de ese repo; `-C DIR` antes de los argumentos de `task-brief`, `review-package` y
+`sdd-workspace` actúa como `git -C`, sin prefijo `cd`). Contexto de KB: lo inyecta el hook SubagentStart
 (`scripts/subagent-inject.sh`); en el brief, punteros solo como rutas de
 fichero; sin KB ⇒ aviso visible, nunca bloquear. Brief completeness:
 delta de tácitos + blindspot pass barato si no es trivial. Delegate by
