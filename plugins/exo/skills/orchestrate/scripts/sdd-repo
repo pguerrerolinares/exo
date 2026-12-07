@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Derived from superpowers 7.0.2 (MIT © 2025 Jesse Vincent)
+#
+# Imprime el directorio raíz del working tree git que usan los scripts de orquestación:
+# el del directorio actual, tal como lo elige git. Quien quiera otro working tree lo dice
+# con el -C DIR de los scripts, que hacen cd antes de llamar a este.
+#
+# La ubicación del plan nunca elige el repo: un executor en un worktree enlazado suele
+# tener la ruta absoluta del plan en el checkout principal (el plan queda sin commitear
+# allí), y su workspace y sus commits pertenecen al worktree donde trabaja. Y quien está
+# fuera de cualquier repo (p. ej. el directorio de la skill instalada) está en el sitio
+# equivocado: adivinar el repo desde el plan actuaría en silencio sobre otro checkout.
+#
+# Fuera de un working tree, para. --with-commit también para en un repo sin ningún commit,
+# para quien necesita HEAD como BASE o como rango de review.
+#
+# Fuente única de qué repo usan los scripts de orquestación, para que no discrepen.
+#
+# Usage: sdd-repo [--with-commit]
+set -euo pipefail
+
+with_commit=false
+if [ "${1:-}" = "--with-commit" ]; then
+  with_commit=true
+  shift
+fi
+
+if [ $# -ne 0 ]; then
+  echo "usage: sdd-repo [--with-commit]" >&2
+  exit 2
+fi
+
+if root=$(git rev-parse --show-toplevel 2>/dev/null); then
+  if [ "$with_commit" = false ] || git -C "$root" rev-parse --verify --quiet HEAD >/dev/null; then
+    printf '%s\n' "$root"
+    exit 0
+  fi
+  said=$(git -C "$root" rev-parse --verify HEAD 2>&1 >/dev/null) || true
+else
+  said=$(git rev-parse --show-toplevel 2>&1 >/dev/null) || true
+fi
+
+# La primera línea de git va siempre tras el mensaje común: si git rechaza un working tree
+# donde el caller está (dubious ownership, git fuera del PATH, cwd dentro de .git), el
+# mensaje común solo sería falso y la línea de git nombra el arreglo real.
+echo "Los scripts de orquestación deben correr dentro del working tree git donde ejecutas, con al menos un commit (directorio actual: $PWD). Si es un proyecto nuevo, 'git init' y un primer commit, y repite." >&2
+echo "git said: ${said%%$'\n'*}" >&2
+exit 2
