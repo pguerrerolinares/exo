@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Derived from superpowers 6.4.2 (MIT © 2025 Jesse Vincent)
+# Derived from superpowers 7.0.2 (MIT © 2025 Jesse Vincent)
 #
 # Generate a review package: commit list, stat summary, and the net
 # diff with extended context, written to a file the reviewer reads in one
 # call. Using the recorded per-task BASE (not HEAD~1) keeps multi-commit
 # tasks intact.
 #
-# Usage: review-package PLAN_FILE BASE HEAD [OUTFILE]
+# Usage: review-package [-C DIR] PLAN_FILE BASE HEAD [OUTFILE]
 # Default OUTFILE: <repo-root>/.superpowers/sdd/<plan-basename>/review-<base7>..<head7>.diff
 # (named per range, so a re-review after fixes gets a distinct fresh file).
+# El repo es el que dice sdd-repo (el del directorio actual); -C DIR actúa como si se
+# arrancara en DIR, igual que en sdd-workspace.
 #
 # Al final del package va la sección "## MUTACIÓN": mutation testing solo sobre
 # los ficheros de producción del diff (cargo-mutants / mutmut 2.x / stryker).
@@ -34,8 +36,15 @@
 # mutantes dicen `(muestreo no aplica: <herramienta>)`.
 set -euo pipefail
 
+here=$(cd "$(dirname "$0")" && pwd)
+if [ "${1:-}" = "-C" ]; then
+  [ -d "${2:-}" ] || { echo "bad -C directory: ${2:-}" >&2; exit 2; }
+  cd "$2"
+  shift 2
+fi
+
 if [ $# -lt 3 ] || [ $# -gt 4 ]; then
-  echo "usage: review-package PLAN_FILE BASE HEAD [OUTFILE]" >&2
+  echo "usage: review-package [-C DIR] PLAN_FILE BASE HEAD [OUTFILE]" >&2
   exit 2
 fi
 
@@ -44,19 +53,21 @@ base=$2
 head=$3
 [ -f "$plan" ] || { echo "no such plan file: $plan" >&2; exit 2; }
 
-git rev-parse --verify --quiet "$base" >/dev/null || { echo "bad BASE: $base" >&2; exit 2; }
-git rev-parse --verify --quiet "$head" >/dev/null || { echo "bad HEAD: $head" >&2; exit 2; }
+repo=$("$here/sdd-repo" --with-commit)
+
+git -C "$repo" rev-parse --verify --quiet "$base" >/dev/null || { echo "bad BASE: $base" >&2; exit 2; }
+git -C "$repo" rev-parse --verify --quiet "$head" >/dev/null || { echo "bad HEAD: $head" >&2; exit 2; }
 
 # Guardas de rango (exit 3): un HEAD de otra rama da un rango vacío o que no
 # parte de BASE; ambos producirían un package falso sin avisar.
-git merge-base --is-ancestor "$base" "$head" || { echo "HEAD no desciende de BASE: ${base}..${head}" >&2; exit 3; }
-[ "$(git rev-list --count "${base}..${head}")" -gt 0 ] || { echo "rango de commits vacío: ${base}..${head}" >&2; exit 3; }
+git -C "$repo" merge-base --is-ancestor "$base" "$head" || { echo "HEAD no desciende de BASE: ${base}..${head}" >&2; exit 3; }
+[ "$(git -C "$repo" rev-list --count "${base}..${head}")" -gt 0 ] || { echo "rango de commits vacío: ${base}..${head}" >&2; exit 3; }
 
 if [ $# -eq 4 ]; then
   out=$4
 else
-  dir=$("$(cd "$(dirname "$0")" && pwd)/sdd-workspace" "$plan")
-  out="$dir/review-$(git rev-parse --short "$base")..$(git rev-parse --short "$head").diff"
+  dir=$("$here/sdd-workspace" "$plan")
+  out="$dir/review-$(git -C "$repo" rev-parse --short "$base")..$(git -C "$repo" rev-parse --short "$head").diff"
 fi
 
 # ---------------------------------------------------------------------------
@@ -755,18 +766,18 @@ trap 'exit 130' INT
   [ -z "$EXCL_AVISO" ] || echo "[excluido aviso: ${EXCL_AVISO}]"
   echo
   echo "## Commits"
-  git log --oneline "${base}..${head}"
+  git -C "$repo" log --oneline "${base}..${head}"
   echo
   echo "## Files changed"
-  git diff --stat "${base}..${head}" ${EXCL_SPECS[@]+-- ":(top)" "${EXCL_SPECS[@]}"}
+  git -C "$repo" diff --stat "${base}..${head}" ${EXCL_SPECS[@]+-- ":(top)" "${EXCL_SPECS[@]}"}
   echo
   echo "## Diff"
-  git diff -U10 "${base}..${head}" ${EXCL_SPECS[@]+-- ":(top)" "${EXCL_SPECS[@]}"}
+  git -C "$repo" diff -U10 "${base}..${head}" ${EXCL_SPECS[@]+-- ":(top)" "${EXCL_SPECS[@]}"}
   echo
   echo "## MUTACIÓN"
   mutacion "$head" || echo "MUTACIÓN: no disponible (error interno)"
   if [ -n "${MUT_AVISO:-}" ]; then echo "MUTACIÓN aviso: ${MUT_AVISO}"; fi
 } > "$out"
 
-commits=$(git rev-list --count "${base}..${head}")
+commits=$(git -C "$repo" rev-list --count "${base}..${head}")
 echo "wrote ${out}: ${commits} commit(s), $(wc -c < "$out" | tr -d ' ') bytes"
