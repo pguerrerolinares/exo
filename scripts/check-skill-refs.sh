@@ -13,10 +13,15 @@ if [ "${#FICHEROS[@]}" -eq 0 ]; then
   exit 1
 fi
 
+# `exo:<algo>` que no es skill ni agente. La marca de escape del gate de secretos
+# comparte prefijo (`engine/src/secretos.rs`, MARCA_PERMITE) y los skills la citan.
+NO_SON_REFS=" allow-secret "
+
 ROTAS=0
 # El nombre no termina en guion: `exo:plan-` o `exo:plan.` reconocen `plan`.
 while IFS=: read -r f n ref; do
   nombre="${ref#exo:}"
+  case "$NO_SON_REFS" in *" $nombre "*) continue ;; esac
   if [ ! -f "$DIR/skills/$nombre/SKILL.md" ] && [ ! -f "$DIR/agents/$nombre.md" ]; then
     echo "$f:$n: exo:$nombre no existe"
     ROTAS=$((ROTAS+1))
