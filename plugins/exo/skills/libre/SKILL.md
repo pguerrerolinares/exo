@@ -60,7 +60,7 @@ mal>`. No se consultan: se leen al final.
 Para las cuestiones de gusto, busca primero si el usuario ya dejó escrita su
 preferencia (`exo search "<tema>"`) y cita la ruta de la nota en el Ruling. Es
 una búsqueda de preferencias escritas, no una simulación de lo que diría: sin
-nota, elige lo mínimo y reversible y dilo.
+nota (o si solo salen bitácoras), elige lo mínimo y reversible y dilo.
 
 ## Pide aprobación antes de
 
@@ -97,21 +97,30 @@ Prompts en `agentes.md`.
    qué se construye y por qué, ficheros previstos, el comando que demuestra
    que funciona, veredicto del prior art, los Rulings y `## Aceptación`
    (receta para arrancar el producto y los escenarios, con entradas que
-   deben fallar y, en código existente, regresión). Es tu contrato y la base
-   del PR.
-3. **Deductivo sobre el brief.** Subagente fresco. Aplica los cambios que
-   traigan evidencia. Se salta solo si el cambio no descansa en ninguna
-   premisa de librería, plataforma o código ajeno.
-4. **Implementa tú**, con `exo:tdd`. Si el cambio se parte en dos o tres
+   deben fallar y, en código existente, regresión). `## Aceptación` la lee
+   alguien que no tiene nada más: lleva la ruta absoluta del worktree, cómo
+   se arranca y qué salida se espera. Es tu contrato y la base del PR.
+3. **Deductivo sobre el brief.** Subagente fresco. Mientras corre no esperes
+   parado: escribe los tests en rojo de lo que no dependa de una premisa
+   dudosa. Al volver, aplica los cambios que traigan evidencia y ajusta esos
+   tests. Se salta solo si el cambio no descansa en ninguna premisa de
+   librería, plataforma o código ajeno.
+4. **Implementa tú**, con `exo:tdd`, y commitea en tu rama al acabar: la
+   review se hace sobre un commit. Si el cambio se parte en dos o tres
    piezas con ficheros disjuntos y de verdad independientes, ahí sí: un
    `exo:executor` por pieza, cada uno en su worktree, en un mensaje.
-5. **Review y evaluador, a la vez, ambos frescos.** Un reviewer del diff
-   (`../orchestrate/reviewer-prompt.md`, `model: sonnet`): contra el brief,
-   sin estilo. Y el evaluador con `## Aceptación`. Ninguno recibe tu
-   conversación.
+5. **Review y evaluador, a la vez, ambos frescos.** El reviewer de
+   `agentes.md` (no el de `exo:orchestrate`, que pide un plan, un report y un
+   paquete que aquí no existen) recibe el brief y el diff en un fichero. El
+   evaluador recibe `## Aceptación`. Ninguno recibe tu conversación.
 6. **Arregla tú** los Critical/Important y los escenarios que fallan, y
-   re-corre sus tests. El evaluador repasa después solo lo que falló. Una
-   vuelta más como máximo; lo que quede abierto va al informe como Ruling.
+   re-corre sus tests. De los Minor, los que cuesten una línea; el resto, y
+   lo que el reviewer no pudo juzgar, al informe. Cada punto de la
+   «Impresión» del evaluador se decide: defecto de este cambio (se arregla),
+   defecto que ya estaba (issue) o gusto (informe). Si el fix cambia lógica
+   más allá de lo señalado, el mismo reviewer revisa ese segundo diff; el
+   evaluador repasa solo lo que falló. Una vuelta más como máximo; lo que
+   quede abierto va al informe como Ruling.
 7. **Cierra.** PR y el informe final (abajo).
 
 ## Carril grande
@@ -142,8 +151,9 @@ paso, pero si el usuario está mirando y pregunta, contéstale.
 
 El más capaz solo donde decide: el deductivo y, en el carril grande, la
 review final. Scouts en `haiku` si es una búsqueda simple y `sonnet` si hay
-que leer y juzgar; divergente, reviewer y evaluador en `sonnet` (el
-evaluador sube si tiene que juzgar una interfaz visual). Un subagente con el
+que leer y juzgar; divergente, reviewer y evaluador en `sonnet`. El
+evaluador sube si tiene que juzgar una interfaz visual; el reviewer del
+carril pequeño sube si el diff toca seguridad, concurrencia o datos. Un subagente con el
 mismo modelo que tú no da una respuesta más lista, solo paralelismo o una
 segunda mirada: no delegues para «pensarlo mejor».
 

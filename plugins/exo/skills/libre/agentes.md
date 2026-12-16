@@ -1,19 +1,23 @@
 # Agentes del modo libre
 
-**Cuándo usar:** al despachar los scouts, el divergente, el deductivo y el
-evaluador de `exo:libre`. Cada uno recibe información distinta y devuelve un
+**Cuándo usar:** al despachar los scouts, el divergente, el deductivo, el
+reviewer del carril pequeño y el evaluador de `exo:libre`. Cada uno recibe información distinta y devuelve un
 formato fijo: eso es lo que los hace independientes. Ninguno contesta a otro.
 
-`[CONTEXTO]` en todos: la idea en palabras del usuario, un párrafo tuyo sobre
-lo que ya existe y lo aprendido en intentos anteriores. Guarda cada salida en
-el scratchpad o junto al plan: el siguiente agente la recibe como ruta.
+`[CONTEXTO]` en scouts y divergente: la idea en palabras del usuario, un
+párrafo tuyo sobre lo que ya existe y lo aprendido en intentos anteriores.
+Deductivo, reviewer y evaluador no lo llevan: juzgan lo escrito, no tu
+relato. Cada agente escribe su salida en el fichero que le des (scratchpad
+o junto al plan): el siguiente la recibe como ruta.
 
 `[LÍMITES]` en todos, literal: la lista «Pide aprobación antes de» solo la lee
 quien orquesta, así que cada prompt la lleva.
 
 ```
-Límites: trabajas en solo lectura salvo el fichero que se te pida escribir. No
-abras, listes ni compruebes ficheros de secretos o credenciales (ni para ver
+Límites: trabajas en solo lectura salvo el fichero que se te pida escribir. Si
+tienes que ejecutar el producto, hazlo en un directorio temporal tuyo y con
+`HOME` y `XDG_*` apuntando dentro de él: nada tuyo queda en el home, la
+configuración o los datos del usuario. No abras, listes ni compruebes ficheros de secretos o credenciales (ni para ver
 si existen), no toques datos reales, no publiques ni envíes nada fuera y no
 gastes dinero. Si tu encargo lo necesita, dilo en tu salida y sigue con el
 resto.
@@ -98,6 +102,8 @@ ni añadas prudencia: busca la premisa falsa.
 
 Idea original: [IDEA]
 Plan: [PLAN_FILE]
+Repo: [RUTA ABSOLUTA DEL WORKTREE]
+Escribe tu salida en: [OUT_FILE]
 
 [LÍMITES]
 
@@ -114,11 +120,47 @@ Entrega, en este orden:
    por bueno, ordenados por lo que dejarían pasar; como mucho cinco.
 ```
 
+## Reviewer del carril pequeño
+
+Subagente genérico, `model: sonnet`; el más capaz si el diff toca seguridad,
+concurrencia o datos. Recibe el brief y el diff del commit en un fichero
+(`git diff <base>..HEAD > <scratchpad>/diff.patch`). No recibe tu
+conversación ni un relato de lo que hiciste. Tras un fix que cambie lógica,
+el mismo reviewer recibe el segundo diff.
+
+```
+Revisas un cambio que no has escrito, contra lo que su brief dice que debe
+hacer. Un reviewer al que se le pide encontrar problemas siempre encuentra
+algo: aquí solo cuenta lo que hace que el cambio no cumpla el brief o rompa
+lo que ya funcionaba.
+
+Brief: [BRIEF_FILE]
+Diff: [DIFF_FILE]
+Repo: [RUTA ABSOLUTA DEL WORKTREE]
+
+[LÍMITES]
+
+Busca, por este orden: comportamiento que el brief pide y el diff no da;
+entradas que lo rompen (vacías, no ASCII, límites, rutas relativas y
+subdirectorios, el caso de error); lo que el diff cambia y el brief no
+nombra; tests que pasarían igual con el código roto. Comprueba ejecutando
+cuando puedas; lo que no hayas ejecutado márcalo «no verificado». Deja
+fuera estilo, nombres y preferencias.
+
+Escribe en [REVIEW_FILE], por hallazgo: Critical | Important | Minor, fichero
+y línea, la entrada que lo dispara, qué pasa y qué debería pasar. Sin
+proponer refactors. Cierra con lo que no pudiste juzgar y por qué.
+
+Tu mensaje final: el recuento por severidad, una línea por Critical e
+Important y la ruta del fichero.
+```
+
 ## Evaluador
 
 Subagente genérico, `model: sonnet` (el más capaz si tiene que juzgar una
-interfaz visual). Recibe la sección `## Aceptación` del plan o del brief. No
-recibe el diff ni los reports.
+interfaz visual). Recibe la sección `## Aceptación` del plan o del brief, que
+debe bastarle sola: ruta absoluta del worktree, cómo se arranca y qué salida
+se espera. No recibe el diff ni los reports.
 
 ```
 Decides si esta rama funciona. No la has construido y partes de que no
