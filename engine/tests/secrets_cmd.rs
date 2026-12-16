@@ -283,3 +283,57 @@ fn write_append_create_con_secreto_no_crea_la_bitacora() {
     );
     assert!(!d.path().join("log/proyecto-bitacora.md").exists());
 }
+
+/// Repo con la KB en un subdirectorio: un token staged dentro (`kb/sub/n.md`)
+/// y otro fuera de la KB (`otro/o.md`).
+fn repo_con_kb_anidada() -> tempfile::TempDir {
+    let d = repo();
+    for rel in ["kb/sub/n.md", "otro/o.md", "kb/vacio/v.md"] {
+        let r = d.path().join(rel);
+        fs::create_dir_all(r.parent().unwrap()).unwrap();
+        fs::write(r, "base\n").unwrap();
+    }
+    commitea(d.path());
+    for rel in ["kb/sub/n.md", "otro/o.md"] {
+        fs::write(d.path().join(rel), format!("base\nnuevo {}\n", token())).unwrap();
+        git(d.path(), &["add", rel]);
+    }
+    d
+}
+
+#[test]
+fn secrets_staged_kb_subdirectorio_del_repo_ve_lo_de_dentro() {
+    let d = repo_con_kb_anidada();
+    let o = exo(&["secrets", "--staged"], &d.path().join("kb"));
+    assert_eq!(o.status.code(), Some(3), "{}", out(&o));
+    let s = out(&o);
+    assert!(s.contains("sub/n.md:2 github-token"), "{s}");
+    assert!(!s.contains("o.md"), "escaneó fuera de la KB: {s}");
+}
+
+#[test]
+fn secrets_staged_kb_dos_niveles_dentro_del_repo_sale_3() {
+    let d = repo_con_kb_anidada();
+    let o = exo(&["secrets", "--staged"], &d.path().join("kb/sub"));
+    assert_eq!(o.status.code(), Some(3), "{}", out(&o));
+    assert!(out(&o).contains("n.md:2 github-token"), "{}", out(&o));
+}
+
+#[test]
+fn secrets_staged_kb_es_el_repo_entero_escanea_todo() {
+    let d = repo_con_kb_anidada();
+    let o = exo(&["secrets", "--staged"], d.path());
+    assert_eq!(o.status.code(), Some(3));
+    let s = out(&o);
+    assert!(
+        s.contains("kb/sub/n.md:2") && s.contains("otro/o.md:2"),
+        "{s}"
+    );
+}
+
+#[test]
+fn secrets_staged_kb_anidada_sin_nada_staged_dentro_sale_0() {
+    let d = repo_con_kb_anidada();
+    let o = exo(&["secrets", "--staged"], &d.path().join("kb/vacio"));
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+}

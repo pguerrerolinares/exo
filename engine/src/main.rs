@@ -1016,14 +1016,7 @@ fn write_append_cmd(args: ArgsWriteAppend) -> Result<()> {
             if !kb.join(&rel).exists() {
                 // Antes de crear: si `escribe_append` va a rechazar por secreto,
                 // la bitácora no puede quedar creada y vacía.
-                let hallazgos: Vec<_> = exo::secretos::escanea(&texto)
-                    .hallazgos
-                    .into_iter()
-                    .filter(|h| h.nivel == exo::secretos::Nivel::A)
-                    .collect();
-                if !hallazgos.is_empty() {
-                    return Err(exo::escritor::Rechazo::Secreto { hallazgos }.into());
-                }
+                exo::escritor::gate_secretos(&texto)?;
                 // Walk de confirmación antes de crear. El check de arriba
                 // solo mira la ruta CANÓNICA; con índice rancio, la bitácora
                 // real puede vivir bajo OTRO nombre de fichero con el mismo

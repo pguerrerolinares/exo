@@ -331,7 +331,7 @@ pub fn dup_candidatas(slug_nuevo: &str, permalinks: &[String]) -> Vec<(String, f
 }
 
 /// Rechaza si el texto tiene algún hallazgo de nivel A; el nivel B solo se informa.
-fn gate_secretos(texto: &str) -> Result<()> {
+pub fn gate_secretos(texto: &str) -> Result<()> {
     let hallazgos: Vec<Hallazgo> = escanea(texto)
         .hallazgos
         .into_iter()

@@ -280,6 +280,10 @@ pub fn md_staged(dir: &Path) -> Result<Vec<String>> {
 /// entrecomilla y escapa en octal los nombres no ASCII, y esta KB está llena de
 /// tildes, `ñ` y rayas. No reutiliza `md_staged` por eso (issue 291).
 ///
+/// `--relative`: la KB puede ser un subdirectorio del repo. Sin él git da las
+/// rutas desde la raíz del repo, el pathspec (relativo a `dir`) no casa y el
+/// escaneo sale limpio sin haber mirado nada.
+///
 /// El parche de cada fichero se lee guiado por los contadores del hunk
 /// (`@@ -a,b +c,d @@`: siguen `b` líneas `-` y `d` líneas `+`), no por el
 /// prefijo de cada línea: una línea añadida cuyo texto es `++ b/x.md` o
@@ -312,6 +316,7 @@ pub fn lineas_anadidas_staged(dir: &Path) -> Result<Vec<(String, usize, String)>
         "--name-only",
         "-z",
         "--no-renames",
+        "--relative",
         "--diff-filter=AM",
     ])?;
     let mut res = Vec::new();
@@ -324,6 +329,7 @@ pub fn lineas_anadidas_staged(dir: &Path) -> Result<Vec<(String, usize, String)>
             "diff",
             "--cached",
             "-U0",
+            "--relative",
             "--no-color",
             "--no-ext-diff",
             "--no-textconv",
