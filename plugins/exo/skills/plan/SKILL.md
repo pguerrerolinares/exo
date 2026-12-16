@@ -31,7 +31,10 @@ Header: Goal (1 frase), Architecture (2-3 frases), Tech Stack, `Spec: <ruta>`,
 completa»), `## Mutación` (instrumento o `manual` por stack que no se
 autodetecta), `## Recursos compartidos` y, si hace falta, `## Setup del worktree`
 y Global Constraints con valores exactos copiados verbatim de la spec; toda
-tarea los hereda. Sección "Olas" (abajo). Pointer "For agentic workers": la
+tarea los hereda. Opcional, `## Aceptación`: la receta para arrancar el
+producto y los escenarios que debe cumplir, vistos por quien lo usa; si el
+plan la trae, `exo:orchestrate` cierra con un evaluador que usa el producto
+(su sección «Evaluador»). Sección "Olas" (abajo). Pointer "For agentic workers": la
 skill de ejecución es `exo:orchestrate`.
 
 Cada tarea, con encabezado literal `### Task N: <nombre>` (lo parsea

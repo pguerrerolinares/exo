@@ -189,5 +189,6 @@ un usuario notaría y ningún escenario recoge.
 Tu mensaje final: `pasan/total`, una línea por fallo y la ruta del fichero.
 ```
 
-`[EVAL_FILE]` = `<workspace>/evaluacion.md` (`evaluacion-r2.md` en la
-re-evaluación tras el fix).
+`[EVAL_FILE]`: en el carril pequeño, una ruta de tu scratchpad (no hay
+workspace ni ledger); en el grande, `<workspace>/evaluacion.md`. En la
+re-evaluación tras el fix, `evaluacion-r2.md` junto al primero.
