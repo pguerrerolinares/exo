@@ -96,6 +96,16 @@ enum Comando {
     /// deudas informativas no lo rompen. Sin historia de git se abstiene y
     /// sale con 0.
     Ratchet(ArgsRatchet),
+    /// Busca secretos en las notas `.md` de la KB: tokens de GitHub, GitLab,
+    /// Slack, AWS y `sk-`, claves privadas PEM y números de tarjeta (nivel A,
+    /// bloquea), más asignaciones tipo `password=` (nivel B, solo aviso). Sale
+    /// con 0 si no hay nivel A (aunque haya avisos), con 3 si hay alguno y con
+    /// 1 ante un error real. Nunca imprime el valor: solo ruta, línea, regla y
+    /// una muestra enmascarada. Una línea con `exo:allow-secret` queda
+    /// permitida y se cuenta en `allowed`. Con `--staged` mira solo las líneas
+    /// añadidas del index de git, no la KB entera; una clave PEM cuya cabecera
+    /// se añade sobre un cuerpo que ya existía no se detecta en ese modo.
+    Secrets(ArgsSecrets),
     /// Divide una bitácora `tier: log` en frío (a `archive/log/`) y
     /// caliente (que se queda). Sin `--apply` es un dry-run: no toca disco.
     /// Solo barre el nivel superior de `log/` — igual que kbx, sin recursión.
@@ -202,7 +212,8 @@ struct ArgsWriteNew {
     /// `tier` del frontmatter (core|stable|log).
     #[arg(long)]
     tier: Option<String>,
-    /// Salta el dup-gate de similitud. JAMÁS salta una colisión de fichero.
+    /// Salta el dup-gate de similitud. JAMÁS salta una colisión de fichero ni
+    /// el gate de secretos (un secreto se marca con `exo:allow-secret`).
     #[arg(long)]
     force: bool,
     /// Emite el resultado como envelope JSON en stdout.
@@ -227,7 +238,8 @@ struct ArgsWriteAppend {
     #[arg(long = "create")]
     crea: bool,
     /// Anexa aunque el destino no sea `tier: log`. Queda registrado en el
-    /// envelope (`forced: true`) para que la excepción sea auditable.
+    /// envelope (`forced: true`) para que la excepción sea auditable. No salta
+    /// el gate de secretos (un secreto se marca con `exo:allow-secret`).
     #[arg(long)]
     force: bool,
     /// Emite el resultado como envelope JSON en stdout.
@@ -499,6 +511,20 @@ struct ArgsRatchet {
 }
 
 #[derive(clap::Args)]
+struct ArgsSecrets {
+    /// Raíz de la KB. Precedencia: flag > $EXO_KB > config.
+    #[arg(long)]
+    kb: Option<PathBuf>,
+    /// Escanea solo las líneas añadidas del index de git (para el pre-commit)
+    /// en vez de todas las notas del árbol de trabajo.
+    #[arg(long)]
+    staged: bool,
+    /// Emite el resultado como envelope JSON en stdout.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(clap::Args)]
 struct ArgsRotate {
     /// Raíz de la KB. Precedencia: flag > $EXO_KB > config.
     #[arg(long)]
@@ -577,6 +603,7 @@ fn quiere_json(c: &Comando) -> bool {
         Comando::Budget(a) => a.json,
         Comando::Lint(a) => a.json,
         Comando::Ratchet(a) => a.json,
+        Comando::Secrets(a) => a.json,
         Comando::Rotate(a) => a.json,
         Comando::Doctor(a) => a.json,
         Comando::Stale(a) => a.json,
@@ -604,6 +631,7 @@ fn ejecuta(comando: Comando) -> Result<()> {
         Comando::Budget(args) => budget_cmd(args),
         Comando::Lint(args) => lint_cmd(args),
         Comando::Ratchet(args) => ratchet_cmd(args),
+        Comando::Secrets(args) => secrets_cmd(args),
         Comando::Rotate(args) => rotate_cmd(args),
         Comando::Doctor(args) => doctor_cmd(args),
         Comando::Stale(args) => stale_cmd(args),
@@ -987,6 +1015,9 @@ fn write_append_cmd(args: ArgsWriteAppend) -> Result<()> {
             let rel = format!("{dir}/{slug_nota}.md");
 
             if !kb.join(&rel).exists() {
+                // Antes de crear: si `escribe_append` va a rechazar por secreto,
+                // la bitácora no puede quedar creada y vacía.
+                exo::escritor::gate_secretos(&texto)?;
                 // Walk de confirmación antes de crear. El check de arriba
                 // solo mira la ruta CANÓNICA; con índice rancio, la bitácora
                 // real puede vivir bajo OTRO nombre de fichero con el mismo
@@ -1697,6 +1728,104 @@ fn stale_cmd(args: ArgsStale) -> Result<()> {
                 n.score.valor()
             );
         }
+    }
+    Ok(())
+}
+
+/// `exo secrets`: detector de secretos sobre la KB entera o, con `--staged`,
+/// sobre las líneas añadidas del index. Emite el informe ENTERO antes de gatear
+/// (exit 3 si hay algún nivel A), igual que `budget`/`ratchet`. Ninguna salida
+/// lleva el valor: solo `Hallazgo::muestra`, que ya viene enmascarada.
+fn secrets_cmd(args: ArgsSecrets) -> Result<()> {
+    use exo::secretos::{Nivel, escanea};
+    let kb = resuelve_kb(args.kb)?;
+
+    // (ruta, hallazgo) y permitidas, agregados de todos los escaneos.
+    let mut hallazgos: Vec<(String, exo::secretos::Hallazgo)> = Vec::new();
+    let mut permitidas = 0usize;
+    let mut acumula = |ruta: &str, texto: &str, desde: usize| {
+        let e = escanea(texto);
+        permitidas += e.permitidas;
+        for mut h in e.hallazgos {
+            h.linea += desde - 1;
+            hallazgos.push((ruta.to_string(), h));
+        }
+    };
+
+    if args.staged {
+        // Se escanea por bloques de líneas añadidas CONTIGUAS: la clave PEM
+        // exige cabecera y cuerpo en líneas consecutivas, y unir líneas de
+        // hunks lejanos las haría vecinas sin serlo.
+        let anadidas = exo::gitx::lineas_anadidas_staged(&kb)?;
+        let mut i = 0;
+        while i < anadidas.len() {
+            let (ruta, inicio, _) = &anadidas[i];
+            let mut j = i;
+            while j + 1 < anadidas.len()
+                && anadidas[j + 1].0 == *ruta
+                && anadidas[j + 1].1 == anadidas[j].1 + 1
+            {
+                j += 1;
+            }
+            let bloque: Vec<&str> = anadidas[i..=j].iter().map(|a| a.2.as_str()).collect();
+            acumula(ruta, &bloque.join("\n"), *inicio);
+            i = j + 1;
+        }
+    } else {
+        for rel in exo::walker::walk_notas(&kb, &[])? {
+            let texto = exo::walker::lee_nota(&kb.join(&rel))?;
+            acumula(&rel, &texto, 1);
+        }
+    }
+
+    let (a, b): (Vec<_>, Vec<_>) = hallazgos.iter().partition(|(_, h)| h.nivel == Nivel::A);
+    if args.json {
+        let item = |(ruta, h): &&(String, exo::secretos::Hallazgo)| {
+            serde_json::json!({
+                "path": ruta,
+                "line": h.linea,
+                "rule": h.regla,
+                "level": if h.nivel == Nivel::A { "A" } else { "B" },
+                "sample": h.muestra,
+            })
+        };
+        let mut por_regla = std::collections::BTreeMap::<&str, usize>::new();
+        for (_, h) in &hallazgos {
+            *por_regla.entry(h.regla).or_default() += 1;
+        }
+        envelope::emite(
+            "secrets",
+            serde_json::json!({
+                "findings": a.iter().map(item).collect::<Vec<_>>(),
+                "warnings": b.iter().map(item).collect::<Vec<_>>(),
+                "allowed": permitidas,
+                "by_rule": por_regla,
+            }),
+        );
+    } else {
+        for (ruta, h) in &a {
+            println!("{ruta}:{} {} {}", h.linea, h.regla, h.muestra);
+        }
+        for (ruta, h) in &b {
+            println!("aviso: {ruta}:{} {} {}", h.linea, h.regla, h.muestra);
+        }
+        println!(
+            "secrets: {} hallazgos, {} avisos, {permitidas} permitidas",
+            a.len(),
+            b.len()
+        );
+    }
+
+    if !a.is_empty() {
+        return Err(exo::gate::GateFallido {
+            comando: "secrets",
+            detalle: format!(
+                "{} hallazgo(s) de nivel A; marca la línea con `{}` si es intencionado",
+                a.len(),
+                exo::secretos::MARCA_PERMITE
+            ),
+        }
+        .into());
     }
     Ok(())
 }

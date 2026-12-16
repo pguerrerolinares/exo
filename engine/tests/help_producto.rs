@@ -47,6 +47,7 @@ const PANTALLAS: &[&[&str]] = &[
     &["budget"],
     &["lint"],
     &["ratchet"],
+    &["secrets"],
     &["rotate"],
     &["stale"],
     &["doctor"],

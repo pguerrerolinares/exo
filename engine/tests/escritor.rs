@@ -729,3 +729,122 @@ fn nueva_con_from_de_frontmatter_roto_falla_y_no_deja_fichero() {
         .count();
     assert_eq!(ficheros, 0, "no debe quedar ni la nota ni un temporal");
 }
+
+// ------------------------------------------------------- gate de secretos
+
+// Fixtures por concatenación: ningún literal completo con forma de secreto.
+fn token_gh() -> String {
+    format!("gh{}_{}", "p", "aB3dE5".repeat(6))
+}
+
+fn pem(lineas_cuerpo: usize) -> String {
+    let mut s = format!("-----BEGIN {} KEY-----\n", "PRIVATE");
+    for _ in 0..lineas_cuerpo {
+        s.push_str("QUJDREVGR0hJSktMTU5PUFFSU1RVVldY\n");
+    }
+    s.push_str(&format!("-----END {} KEY-----\n", "PRIVATE"));
+    s
+}
+
+const BITACORA: &str =
+    "---\npermalink: kb-test/log/x-bitacora\ntier: log\n---\n# X\n\nentrada vieja\n";
+
+fn kb_con_bitacora() -> (tempfile::TempDir, std::path::PathBuf) {
+    let kb = kb_falsa();
+    let ruta = escribe_nota(&kb, "log/x-bitacora.md", BITACORA);
+    (kb, ruta)
+}
+
+fn es_secreto(e: &anyhow::Error) -> bool {
+    matches!(e.downcast_ref::<Rechazo>(), Some(Rechazo::Secreto { .. }))
+}
+
+fn nueva<'a>(
+    kb: &'a std::path::Path,
+    titulo: &'a str,
+    cuerpo: &'a str,
+    forzado: bool,
+) -> NuevaNota<'a> {
+    NuevaNota {
+        kb,
+        proyecto: "kb-test",
+        dir: "projects",
+        titulo,
+        cuerpo,
+        tier: Some("stable"),
+        dup_candidatas: &[],
+        forzado,
+    }
+}
+
+#[test]
+fn append_con_token_se_rechaza_sin_escribir() {
+    let (kb, ruta) = kb_con_bitacora();
+    let texto = format!("## 2026-12-16 — prueba\n{}\n", token_gh());
+    let e = escribe_append(kb.path(), "log/x-bitacora.md", &texto, false).unwrap_err();
+    assert!(es_secreto(&e), "{e}");
+    assert_eq!(std::fs::read_to_string(ruta).unwrap(), BITACORA);
+}
+
+#[test]
+fn append_con_token_y_force_se_rechaza() {
+    let (kb, ruta) = kb_con_bitacora();
+    let texto = format!("## 2026-12-16 — prueba\n{}\n", token_gh());
+    let e = escribe_append(kb.path(), "log/x-bitacora.md", &texto, true).unwrap_err();
+    assert!(es_secreto(&e), "{e}");
+    assert_eq!(std::fs::read_to_string(ruta).unwrap(), BITACORA);
+}
+
+#[test]
+fn nueva_con_pem_se_rechaza_sin_crear() {
+    for forzado in [false, true] {
+        let kb = kb_falsa();
+        let cuerpo = pem(2);
+        let e = escribe_nueva(&nueva(kb.path(), "Con clave", &cuerpo, forzado)).unwrap_err();
+        assert!(es_secreto(&e), "forzado={forzado}: {e}");
+        assert!(!kb.path().join("projects/Con clave.md").exists());
+    }
+}
+
+#[test]
+fn nueva_con_token_en_el_titulo_se_rechaza() {
+    let kb = kb_falsa();
+    let titulo = format!("AK{}{}", "IA", "ABCDEFGH12345678");
+    let e = escribe_nueva(&nueva(kb.path(), &titulo, "cuerpo limpio\n", false)).unwrap_err();
+    assert!(es_secreto(&e), "{e}");
+    let hay_ficheros = std::fs::read_dir(kb.path().join("projects"))
+        .unwrap()
+        .count();
+    assert_eq!(hay_ficheros, 0);
+}
+
+#[test]
+fn append_con_pem_largo_sale_como_secreto() {
+    let (kb, _) = kb_con_bitacora();
+    let texto = format!("## 2026-12-16 — prueba\n{}", pem(20));
+    let e = escribe_append(kb.path(), "log/x-bitacora.md", &texto, false).unwrap_err();
+    assert!(es_secreto(&e), "debía ser Secreto, no CuerpoLargo: {e}");
+}
+
+#[test]
+fn append_con_marca_pasa() {
+    let (kb, ruta) = kb_con_bitacora();
+    let texto = format!(
+        "## 2026-12-16 — prueba\n{} {}\n",
+        token_gh(),
+        exo::secretos::MARCA_PERMITE
+    );
+    escribe_append(kb.path(), "log/x-bitacora.md", &texto, false).unwrap();
+    assert!(std::fs::read_to_string(ruta).unwrap().ends_with(&texto));
+}
+
+#[test]
+fn append_con_solo_nivel_b_pasa() {
+    let (kb, ruta) = kb_con_bitacora();
+    let texto = format!(
+        "## 2026-12-16 — prueba\npassword={}\n",
+        "a1b2c3d4e5f6g7h8i9j0"
+    );
+    escribe_append(kb.path(), "log/x-bitacora.md", &texto, false).unwrap();
+    assert!(std::fs::read_to_string(ruta).unwrap().ends_with(&texto));
+}

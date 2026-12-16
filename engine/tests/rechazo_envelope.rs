@@ -230,3 +230,84 @@ fn write_new_rechazado_contra_la_kb_real_emite_envelope_y_sale_3() {
         );
     });
 }
+
+fn hallazgo_gh() -> exo::secretos::Hallazgo {
+    exo::secretos::Hallazgo {
+        regla: "github-token",
+        nivel: exo::secretos::Nivel::A,
+        linea: 2,
+        muestra: "ghp_…(40)".into(),
+    }
+}
+
+#[test]
+fn el_data_del_rechazo_secreto() {
+    let r = exo::escritor::Rechazo::Secreto {
+        hallazgos: vec![hallazgo_gh()],
+    };
+    assert_eq!(
+        r.data(),
+        serde_json::json!({
+            "reason": "secret",
+            "findings": [{"rule": "github-token", "line": 2, "sample": "ghp_…(40)"}]
+        })
+    );
+}
+
+#[test]
+fn el_display_del_rechazo_secreto_nombra_regla_linea_y_marca() {
+    let r = exo::escritor::Rechazo::Secreto {
+        hallazgos: vec![hallazgo_gh()],
+    };
+    let txt = format!("{r}");
+    assert!(txt.contains("github-token"), "{txt}");
+    assert!(txt.contains("línea 2"), "{txt}");
+    assert!(txt.contains("exo:allow-secret"), "{txt}");
+    assert!(!txt.contains("--force"), "{txt}");
+}
+
+#[test]
+fn write_append_con_secreto_y_json_sale_3() {
+    let kb = tempfile::tempdir().expect("tempdir kb");
+    std::fs::create_dir_all(kb.path().join("log")).unwrap();
+    std::fs::write(
+        kb.path().join("log/x-bitacora.md"),
+        "---\npermalink: \"rechazo-envelope-kb/log/x-bitacora\"\ntier: log\n---\n",
+    )
+    .unwrap();
+    let dir_db = tempfile::tempdir().expect("tempdir db");
+    let db = dir_db.path().join("index.db");
+    let token = format!("gh{}_{}", "p", "aB3dE5".repeat(6));
+    let cuerpo = tempfile::NamedTempFile::new().expect("tmp");
+    std::fs::write(cuerpo.path(), format!("## 2026-12-16 — prueba\n{token}\n")).unwrap();
+
+    common::con_config(kb.path(), "rechazo-envelope-kb", &db, || {
+        exo::indexer::indexa(kb.path(), &db).expect("indexar");
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_exo"))
+            .args([
+                "write",
+                "append",
+                "--db",
+                db.to_str().unwrap(),
+                "--kb",
+                kb.path().to_str().unwrap(),
+                "--from",
+                cuerpo.path().to_str().unwrap(),
+                "--json",
+                "rechazo-envelope-kb/log/x-bitacora",
+            ])
+            .output()
+            .expect("correr");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(
+            out.status.code(),
+            Some(3),
+            "stdout={stdout} stderr={stderr}"
+        );
+        assert!(!stdout.contains(&token) && !stderr.contains(&token));
+        let v: serde_json::Value = serde_json::from_str(stdout.trim())
+            .unwrap_or_else(|e| panic!("stdout no es envelope ({e}): {stdout}"));
+        assert_eq!(v["data"]["reason"], "secret");
+    });
+}

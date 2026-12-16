@@ -333,9 +333,25 @@ Un gate rechazado no es un error: sale con **exit 3** (frente al 1 de error
 real), con el detalle en el envelope, y `--force` es la vía de excepción, que
 queda registrada (`forced: true`) para ser auditable.
 
+**Gate de secretos.** `write new` y `write append` (también `append --create`)
+rechazan, antes de tocar disco, un cuerpo con un secreto reconocible
+(`engine/src/secretos.rs`, detector determinista sin entropía). Dos niveles:
+el **A** bloquea (`github-token`, `gitlab-token`, `slack-token`,
+`aws-access-key`, `sk-key`, `private-key`, `card-number`: prefijo conocido,
+cabecera PEM o tarjeta con Luhn válido); el **B** (`generic-assignment`, del
+tipo `password=valor`) no bloquea nunca, porque las reglas genéricas dan
+demasiados falsos positivos sobre prosa. Se informa en `exo secrets` (línea
+`aviso:` y recuento) y, con exit 0, el pre-commit lo reenvía a stderr (§3.8);
+`exo write` no lo avisa. Un nivel A sale con **exit 3** y `reason:
+"secret"` en el envelope, con `rule`, `line` y una muestra enmascarada; el
+valor nunca se imprime. El único escape es la marca literal `exo:allow-secret`
+en la propia línea (grepeable en la KB). **`--force` no salta este gate**:
+es un bit que apaga todos los gates sin decir cuál, y un write forzado
+chocaría después con el pre-commit sin salida propia.
+
 ### 3.8 Gates de la KB
 
-Cinco comprobaciones sobre la KB, todas con el mismo contrato: imprimen el
+Seis comprobaciones sobre la KB, todas con el mismo contrato: imprimen el
 informe entero y luego gatean con **exit 3** si hay hallazgos.
 
 | Gate | Qué vigila | Notas |
@@ -344,17 +360,27 @@ informe entero y luego gatean con **exit 3** si hay hallazgos.
 | `exo ratchet` | Que ningún techo de tamaño declarado suba respecto al último commit. Los sellos viven en `.kbx-ratchet.json` en la raíz de la KB | `--seal` los escribe (atómico, `min(sello, declarado)`); `--staged` juzga el índice de git en vez del working tree. Sin historia de git se abstiene con exit 0 |
 | `exo lint` | Salud de la KB: `orphan`, `bad_frontmatter`, `broken_link`, `duplicate_dir`, `budget_exceeded`, `index_stale` | `--baseline <otra-raíz>` compara contra otro árbol (p. ej. el checkout principal) y gatea solo por hallazgos nuevos; construye un índice en memoria, sin embeddings ni `--db` |
 | `exo rules --check` | Que ninguna nota supere el máximo de 10 reglas duras por sección (§4.2) | Ignora `--cwd` y no invoca git. `--coverage` es el informe de cobertura por nota; solo informa, sale 0 |
+| `exo secrets` | Secretos de nivel A/B (§3.7) en la KB (`--kb`) o solo en las líneas añadidas del índice (`--staged`); `--json` para máquinas | Exit 0 limpio (también con solo avisos de nivel B), 3 con algún hallazgo de nivel A, 1 error real. Una línea por hallazgo `<ruta>:<línea> <regla> <muestra>` y un resumen final |
 | `plugins/exo/scripts/kb-precommit.sh` | Compone los anteriores en el pre-commit de la KB | Ver abajo |
 
 `kb-precommit.sh` se instala por symlink en `<kb>/.git/hooks/pre-commit`. Juzga
 el **índice de git**, no el working tree: corre `exo ratchet --staged`, corre
 `exo budget` y `exo rules --check` sobre un snapshot materializado con
 `git checkout-index` (así una nota que otra sesión edita a medias en el disco
-no bloquea este commit) y comprueba el frontmatter de lo staged (`tier`
-siempre; `tags` solo en notas nuevas). Es **fail-closed**: sin un `exo`
+no bloquea este commit), comprueba el frontmatter de lo staged (`tier`
+siempre; `tags` solo en notas nuevas) y corre `exo secrets --staged` sobre la
+KB (necesita el índice, no el snapshot), que mira solo las **líneas añadidas**:
+una deuda vieja no bloquea todos los commits (la cubre `exo secrets --kb` a
+mano); un renombre puro (`git mv`) tampoco añade líneas. Limitación: una clave
+PEM cuya cabecera se añade sobre un cuerpo que ya existía no se detecta, porque
+la regla necesita cabecera y cuerpo como líneas añadidas contiguas. Con exit 0,
+el hook imprime en stderr los avisos de nivel B y el recuento de líneas
+permitidas por la marca; sin ninguno de los dos no imprime nada. El hook no se corta en el primer gate que falla: acumula y muestra
+todos los motivos; un commit bloqueado solo por secretos dice cómo salir
+(marcar la línea con `exo:allow-secret`). Es **fail-closed**: sin un `exo`
 ejecutable, el commit se bloquea; el escape consciente es `git commit
---no-verify`. Si el engine es anterior a `rules --check`, avisa y no bloquea
-por esa parte. `exo doctor` tiene el check `kb_precommit_hook` para saber si
+--no-verify`. Si el engine es anterior a `rules --check` o a `secrets` (exit 2 de clap),
+avisa y no bloquea por esa parte. `exo doctor` tiene el check `kb_precommit_hook` para saber si
 está instalado.
 
 El resto de subcomandos de mantenimiento: `exo rotate` divide una bitácora
@@ -385,6 +411,7 @@ fuente de verdad de los flags.
 | `exo budget` | Gate de presupuesto de bytes por tier (exit 3) | `--kb`, `--json` |
 | `exo lint` | Gate de salud de la KB (exit 3) | `--db`, `--kb`, `--baseline`, `--json` |
 | `exo ratchet` | Gate del trinquete de techos (exit 3) | `--kb`, `--seal`, `--staged`, `--json` |
+| `exo secrets` | Busca secretos en la KB o, con `--staged`, solo en las líneas añadidas del índice | `--kb`, `--staged`, `--json` |
 | `exo rotate` | Rota una bitácora `tier: log` a frío/caliente. Dry-run sin `--apply` | `--hot-bytes` (40960), `--apply`, `--kb`, `--json` |
 | `exo stale` | Urgencia de actualización por nota. Solo lectura | `--now`, `--db`, `--kb`, `--json` |
 | `exo hook <harness> <evento>` | Procesa un evento de herramienta de un agente: lee su JSON por stdin y escribe la respuesta por stdout. Harnesses `claude` y `codex` (eventos como `SessionStart`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`; los de Codex en §4.3.1); cualquier otro valor se ignora. **Siempre sale con 0** | – (sin flags; lo invoca la config de hooks del agente) |
@@ -684,7 +711,7 @@ recoge los `Ruling:` del ledger para el cierre.
 ### 4.5 Compatibilidad binario↔plugin
 
 `plugins/exo/ENGINE_MIN` declara el engine mínimo que el plugin necesita (hoy
-`0.18.0`). Se vigila en dos sitios: la entrada de `SessionStart` de los dos
+`0.19.0`). Se vigila en dos sitios: la entrada de `SessionStart` de los dos
 harness es `exo hook <h> SessionStart --min <ENGINE_MIN>` (`scripts/test-versiones.sh`
 exige que coincida con `ENGINE_MIN`), y `exo doctor` lo compara en el check
 `plugin_compat`. Un engine que no conoce `--min` falla en clap con rc=2, que
@@ -788,8 +815,9 @@ resultados, no un benchmark reproducible por un tercero tal cual.
 Solo lo abierto; el detalle y el siguiente paso de cada uno viven en
 `docs/backlog.md`.
 
-- **`ENGINE_MIN` solo se comprueba en `SessionStart`.** Vale `0.18.0`, que
-  cubre todo lo que el plugin invoca (el adapter de Codex y `--min` desde 0.15,
+- **`ENGINE_MIN` solo se comprueba en `SessionStart`.** Vale `0.19.0`, que
+  cubre todo lo que el plugin invoca (`exo secrets` y el gate de secretos de
+  `write`, 0.19; el adapter de Codex y `--min` desde 0.15,
   `exo hook` desde 0.14, `rules --coverage` 0.13, `repos:` 0.12,
   `lint --baseline` 0.11, `rules` global y `--check` 0.10). Un `exo` que no
   conoce `--min` falla ruidosamente en ese evento (clap, rc=2); uno que lo

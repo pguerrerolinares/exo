@@ -76,7 +76,7 @@ Tabla exacta al cableado vivo (una fila por comando de `hooks.json`):
 |---|---|---|---|---|
 | red-gate | `PreToolUse:SubagentHandback` | `scripts/red-gate.sh` | solo log | Registra si un `exo:executor` entrega sin un testigo `red exit=[1-9]` propio (la línea testigo de `red-witness`, que `exo hook` anota en el journal con su `agent_id`; engine ≥ 0.17). Promoción a deny pendiente de medir. |
 | clean-orchestrator | `PreToolUse:WebSearch\|WebFetch\|navegación MCP (chrome, playwright, navegador de la app)` | `scripts/clean-orchestrator-research.sh` | avisa | Recuerda delegar el research a subagentes (parent-only, 1×/sesión, no en apps locales). |
-| exo-recall | `SessionStart` | `exo hook claude SessionStart --min 0.18.0` | avisa (inyecta) | Inyecta la sección `## Contrato de memoria` del `core-index` servido por el engine (tope 1.500 B; sin actividad reciente ni `## Cores`), el `## Mapa de la KB` (ver `[uso]`) y registra `kb-piezas`; reafirma reflejos tras `compact`; avisa de un gate de `/document` pendiente y de superpowers habilitado; escribe el testigo `ss-<sid>`. Cae a un fallback embebido si el engine es < `ENGINE_MIN`. |
+| exo-recall | `SessionStart` | `exo hook claude SessionStart --min 0.19.0` | avisa (inyecta) | Inyecta la sección `## Contrato de memoria` del `core-index` servido por el engine (tope 1.500 B; sin actividad reciente ni `## Cores`), el `## Mapa de la KB` (ver `[uso]`) y registra `kb-piezas`; reafirma reflejos tras `compact`; avisa de un gate de `/document` pendiente y de superpowers habilitado; escribe el testigo `ss-<sid>`. Cae a un fallback embebido si el engine es < `ENGINE_MIN`. |
 | estilo-directo | `SessionStart` | `scripts/estilo-directo.sh` | avisa (inyecta) | Inyecta la directiva estática de estilo de `estilo-directo.md`. |
 | document-remind | `Stop` | `scripts/document-remind.sh` | avisa | Recuerda `/document` al cerrar (1×/sesión, con umbral de transcript) y hace de testigo de entrega de reglas (`ss-` vs `hb-`). |
 | subagent-inject | `SubagentStart` | `scripts/subagent-inject.sh` | avisa (inyecta) | Inyecta doctrina por perfil y, según el perfil, las reglas duras (ver abajo). |
@@ -92,7 +92,7 @@ Tabla exacta al cableado vivo (una fila por comando de `hooks.json`):
 Los guards de Bash y search-first viven en el engine (`exo hook claude`,
 matriz guard×harness en `engine/src/hook/matriz.rs`). El `|| exit 0` hace que un
 `exo` ausente no bloquee la herramienta; hasta que el engine sea ≥ `ENGINE_MIN`
-(0.18.0) un `exo` viejo en el `PATH` los deja sin efecto. Sus suites de regresión
+(0.19.0) un `exo` viejo en el `PATH` los deja sin efecto. Sus suites de regresión
 viven en `engine/tests/paridad/` y `engine/scripts/paridad-hook.sh`.
 
 ### Codex
