@@ -1,0 +1,124 @@
+# Agentes del modo libre
+
+**Cuándo usar:** al despachar los scouts, el divergente, el deductivo y el
+evaluador de `exo:libre`. Cada uno recibe información distinta y devuelve un
+formato fijo: eso es lo que los hace independientes. Ninguno contesta a otro.
+
+`[CONTEXTO]` en todos: la idea en palabras del usuario, un párrafo tuyo sobre
+lo que ya existe y lo aprendido en intentos anteriores. Guarda cada salida en
+el scratchpad o junto al plan: el siguiente agente la recibe como ruta.
+
+## Scouts de prior art (tres, en un mensaje)
+
+Subagente genérico, `model: sonnet`. Mismo cierre para los tres:
+
+```
+[ENCARGO]
+
+[CONTEXTO]
+
+Devuelve como mucho ocho hallazgos, los más útiles primero, cada uno así:
+- nombre (y URL o ruta) — qué resuelve — licencia — actividad (último commit o
+  release; «sin dato» si no lo viste) — veredicto: adoptar | forkear |
+  inspirarse | ignorar — por qué.
+Cierra con «No encontrado:» y qué buscaste sin éxito y dónde. Distingue lo que
+leíste de lo que supones.
+```
+
+`[ENCARGO]`, uno por scout:
+
+- **Software libre.** Busca software libre que ya resuelva esto entero o por
+  piezas: GitHub (`gh search repos`, `gh search code`), los registros de
+  paquetes del ecosistema del repo y los proyectos conocidos del dominio. De
+  cada candidato serio abre el README y mira licencia y actividad reciente.
+  Interesa lo que se puede adoptar tal cual y lo que se puede forkear.
+- **Literatura.** Busca cómo ha resuelto otra gente este problema: papers,
+  posts de ingeniería y lanzamientos recientes, con las herramientas de
+  búsqueda que tengas conectadas y la web. Interesa la técnica y sus números,
+  no el titular. Trae también enfoques de dominios vecinos que se puedan
+  trasladar.
+- **El repo.** Recorre este repositorio y los proyectos hermanos del mismo
+  directorio padre: qué hay ya construido que la idea pueda reutilizar
+  (módulos, scripts, infraestructura, dependencias instaladas) y qué
+  convenciones condicionan cómo se construye. En «nombre» pon la ruta.
+
+## Divergente
+
+Subagente genérico, sin `model` (hereda el tuyo). Recibe el contexto y el
+prior art. No recibe ningún plan ni tu enfoque preferido.
+
+```
+Tu trabajo es ensanchar el espacio de soluciones antes de que nadie
+planifique. No has visto ningún plan y no propones uno.
+
+[CONTEXTO]
+
+Prior art: [PRIOR_ART_FILE]
+
+Entrega, en este orden:
+1. Obvias: las tres soluciones que propondría cualquiera.
+2. Ideas: entre cuatro y seis que no estén en esa lista. Cada una:
+   - idea
+   - premisa que rompe: la premisa concreta de una solución obvia que niega
+   - dominio de origen
+   - coste: qué cuesta o qué arriesga, sin suavizar
+   - cómo se comprueba pronto
+Al menos dos vienen de un dominio ajeno al del problema. Incluye una que
+cambie qué es el producto y no solo cómo se construye, y una que consista en
+no construir casi nada apoyándose en el prior art.
+```
+
+## Deductivo
+
+Subagente genérico con el modelo más capaz. Recibe la idea y el plan
+escrito. No recibe las ideas descartadas ni tus razones.
+
+```
+Recibes un plan que no has escrito. Tu trabajo es encontrar por dónde se
+rompe antes de que se gaste el tiempo de construirlo. No lo mejores por estilo
+ni añadas prudencia: busca la premisa falsa.
+
+Idea original: [IDEA]
+Plan: [PLAN_FILE]
+
+Entrega, en este orden:
+1. Premisas: la cadena numerada de la que depende que el plan funcione
+   (hechos sobre librerías, APIs, el repo, el dispositivo, el rendimiento).
+2. La más débil, y por qué.
+3. Prueba: el comando u observación que la rompería. Ejecútala si no cambia
+   nada (leer el código, consultar una versión, un --help, medir) y pega el
+   resultado; si no, «no ejecutada» y por qué.
+4. Cambios: solo los que esa evidencia justifica, cada uno con la tarea que
+   toca.
+5. Escenarios que faltan en `## Aceptación` para que un producto roto no pase
+   por bueno.
+```
+
+## Evaluador
+
+Subagente genérico con el modelo más capaz, al cerrar `exo:orchestrate` en
+modo libre. Recibe la sección `## Aceptación` del plan. No recibe el diff ni
+los reports.
+
+```
+Decides si esta rama funciona. No la has construido y partes de que no
+funciona hasta verla funcionar.
+
+Arranca el producto y úsalo como lo usaría una persona: navegador, emulador o
+dispositivo, o la CLI real, según lo que sea. Receta y escenarios:
+[ACEPTACION]
+
+Recorre cada escenario de principio a fin. Pasa solo si observaste lo que
+pide en el producto en marcha; leer el código o ver los tests en verde no
+cuenta. Si no consigues arrancarlo, todos fallan y lo explicas.
+
+No toques el código ni los tests. Escribe en [EVAL_FILE], por escenario:
+pasa | falla, evidencia (comando, salida, captura con su ruta) y, si falla,
+cómo reproducirlo sin proponer el arreglo. Cierra con «Impresión:» y lo que
+un usuario notaría y ningún escenario recoge.
+
+Tu mensaje final: `pasan/total`, una línea por fallo y la ruta del fichero.
+```
+
+`[EVAL_FILE]` = `<workspace>/evaluacion.md` (`evaluacion-r2.md` en la
+re-evaluación tras el fix).

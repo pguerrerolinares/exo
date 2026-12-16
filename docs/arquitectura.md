@@ -524,7 +524,7 @@ rompe lo que instrumenta, para medir falsos positivos a posteriori. No son
 | Reindexado | `Stop` | `exo hook <h> Stop` | **Efecto lateral** (guard `Index`): lanza `exo index` desacoplado (`process_group(0)` en Unix, `DETACHED_PROCESS` en Windows) para sobrevivir al kill del process group; no habla con el agente | – |
 | Testigo y recordatorio | `Stop` | `document-remind.sh` | **Aviso** (`systemMessage`): el testigo de reglas (§4.2) y el recordatorio de `/document` si hubo trabajo real | 1 por sesión cada uno |
 | Despertar de olas SDD | `Stop` | `sdd-wake-guard.sh` | **Block**: con un ledger SDD tocado en las últimas 6 h, tareas de fondo vivas y ningún cron, bloquea el cierre y pide un `CronCreate` one-shot (`skills/orchestrate/despertar.md`). Cubre un hueco del harness: el aviso de fin de una tarea de fondo de un teammate idle no reinvoca a nadie | No en subagentes; no si `stop_hook_active` |
-| Delegar decisión | `Stop` | `delegar-decision.sh` | **Block**: si el último texto del turno es propuesta + «¿te parece?» y no hubo `Agent`/`Task` en el segmento, pide lanzar el consultor o el ejecutor. Si la pregunta es del usuario, el cierre empieza por `[reserva: externo\|irreversible\|re-scope\|hecho-del-usuario\|pedido]` | 1 bloqueo por mensaje humano; sin mensaje humano (`-p`/SDK), el segundo Stop (`stop_hook_active`) pasa |
+| Delegar decisión | `Stop` | `delegar-decision.sh` | **Block**: si el último texto del turno es propuesta + «¿te parece?» y no hubo `Agent`/`Task` en el segmento, pide lanzar el consultor o el ejecutor, o en modo libre decidir y dejar el `Ruling`. Si la pregunta es del usuario, el cierre empieza por `[reserva: externo\|irreversible\|re-scope\|hecho-del-usuario\|pedido]` | 1 bloqueo por mensaje humano; sin mensaje humano (`-p`/SDK), el segundo Stop (`stop_hook_active`) pasa |
 | Fondo propio de subagente | `SubagentStop` | `subagent-bg-guard.sh` | **Block**: un subagente no termina con tareas de fondo propias vivas; la lista le pide `TaskStop` o reportar BLOCKED | No si `stop_hook_active` |
 | Orquestador limpio | `PreToolUse` en `WebSearch`, `WebFetch` y la navegación de los MCP de navegador | `clean-orchestrator-research.sh` | **Aviso**: recuerda delegar la investigación web a un subagente. Navegar a localhost/`file:` no cuenta | 1 por sesión; solo el padre |
 | Guards de `exo hook` | `PreToolUse` en `Bash`, `PowerShell`, `Agent`, `Task`, `Edit`, `Write`, `NotebookEdit` | `exo hook claude PreToolUse` | **Rewrite** (git -C): `cd X && git <solo-lectura>` pasa a `git -C X …`. **Deny** (zero-residuo): `git add -A`/`--all`/`.` sin pathspec, fuera de `/tmp`. **Log** (verify, sin avisar al agente): `git commit` de código sin un test verde reciente. **Aviso** (search-first): recuerda `exo search`/`exo targets` antes del primer trabajo sustantivo si no hay búsqueda previa; sin transcript avisa igual | El deny pasa a log tras 3 seguidos del mismo agente (vuelta atrás); search-first 1 por sesión, solo el padre |
@@ -640,9 +640,14 @@ ejecutarse y dejar el golden sin `PreCompact` ni `SessionStart` con
 ### 4.4 Skills, agentes y scripts de `orchestrate`
 
 **Skills.** Cada una es un `SKILL.md` router con reference files:
-`brainstorm`, `plan`, `orchestrate`, `tdd`, `debug`, `verify`, `document`,
-`distill`. Cubren el ciclo completo de trabajo; `document` y `distill` son las
-que escriben en la KB (vía `exo write`). El catálogo destila
+`brainstorm`, `libre`, `plan`, `orchestrate`, `tdd`, `debug`, `verify`,
+`document`, `distill`. Cubren el ciclo completo de trabajo. Hay dos formas de
+llegar a un plan: el flujo guiado (`brainstorm`: diálogo, spec y aprobación
+del usuario) y el modo libre (`libre`, opt-in: prior art, divergente, plan con
+`**Modo:** libre`, deductivo y evaluador, sin aprobaciones salvo borrar o
+migrar datos, secretos, publicar fuera, gastar o reescribir historial
+compartido); `plan` y `orchestrate` leen esa marca. `document` y `distill` son las que
+escriben en la KB (vía `exo write`). El catálogo destila
 [`obra/superpowers`](https://github.com/obra/superpowers) (MIT) más doctrina
 propia; el reparto exacto está en `plugins/exo/README.md`. La lista de skills
 es la de `ls plugins/exo/skills`.
@@ -660,7 +665,9 @@ es la de `ls plugins/exo/skills`.
 
 **Scripts de `orchestrate`** (`plugins/exo/skills/orchestrate/scripts/`):
 `task-dag` calcula las olas de ejecución de un plan (tareas con `Files`
-disjuntos y sin dependencia transitiva comparten ola); `task-brief` extrae el
+disjuntos y sin dependencia transitiva comparten ola) y con `--lint` comprueba
+el contrato del plan (con `**Modo:** libre`, `## Prior art` y `## Aceptación`
+en lugar de `**Spec:**`); `task-brief` extrae el
 texto de una tarea a un fichero que el ejecutor lee de una vez;
 `review-package` genera el paquete de review (commits, stat y diff neto desde
 el BASE registrado de la tarea); `red-witness` corre un comando, imprime la línea testigo
@@ -668,7 +675,8 @@ el BASE registrado de la tarea); `red-witness` corre un comando, imprime la lín
 con el `agent_id` y `red-gate.sh` la busca por agente) y deja además su RED
 en `.superpowers/sdd/red.log` como evidencia legible, que el gate ya no lee
 (#271: solo crecía y era del repo, no del agente);
-`sdd-workspace` resuelve el directorio de trabajo de un plan; `rulings-collect`
+`sdd-workspace` resuelve el directorio de trabajo de un plan (y `wave-close`
+corre los comandos de `## Cierre de ola` del ledger o, si no los trae, del plan); `rulings-collect`
 recoge los `Ruling:` del ledger para el cierre.
 
 ### 4.5 Compatibilidad binario↔plugin

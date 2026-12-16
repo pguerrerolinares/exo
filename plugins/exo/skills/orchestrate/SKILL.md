@@ -49,6 +49,34 @@ de seguridad; efecto fuera del worktree que las normas mandan preguntar
 (merge, push a rama compartida, publicar); plan tan roto que todo camino es
 adivinar.
 
+## Modo libre
+
+Si el header del plan lleva `**Modo:** libre` (nace de `exo:libre`), el
+usuario no está en el bucle y cambia esto; lo demás de este skill vale igual:
+
+- **Pre-flight:** `task-dag --lint`, `task-dag` y un Ruling por cada `DAG:
+  error` y por cada recurso compartido entre tareas de una misma ola. Sin
+  tabla por tarea ni checker `puede-caer`/`no-cae`. `wave-close` toma los
+  comandos de `## Cierre de ola` del plan si el ledger no los trae.
+- **Narración:** nada por tarea ni por ola. `wave-close` se sigue corriendo
+  (su línea `verde` la exigen `task-brief` y `close`), pero su salida no se
+  reenvía: hay un mensaje, al final.
+- **Fix loop:** dos rondas por tarea. Si quedan findings abiertos, un
+  executor fresco en un modelo mayor rehace la tarea desde el brief, con el
+  report y el review como «lo que falló»; lo que quede tras eso se adjudica
+  como en el breaker (`olas.md`).
+- **Plan-mandated:** Ruling y sigues, sin `PR-pendiente`. Sin `Métricas
+  manuales:`.
+- **Paradas:** solo las de `exo:libre` § «Pide aprobación antes de». Lo que
+  bloqueen queda en `Pendiente humano:` y el resto sigue. Los checkpoints
+  humanos del final de este skill no aplican.
+- **Cierre:** tras la review final whole-branch, despacha el evaluador
+  (`../libre/agentes.md`) con `## Aceptación`. Sus fallos y los findings del
+  final van juntos al único fix dispatch, que re-corre sus tests; después,
+  una re-evaluación. El `pasan/total` va en el mensaje final junto a «Rulings
+  I made» (incluidos los `Ruling:` de `## Decisiones` del plan). Rama: PR, o
+  merge según `exo:libre`; sin PR, `close --no-ci "<motivo>"`.
+
 ## Dispatch y modelo
 
 Una tarea por dispatch: encaje + brief (fuente de verdad) + interfaces
