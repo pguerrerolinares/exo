@@ -122,14 +122,23 @@ done < <(git -C "$KB" diff --cached --name-status -z --diff-filter=AM)
 # lo añadido: un hallazgo viejo no bloquearía todos los commits. exit 2 = engine
 # anterior sin `secrets` (clap), solo avisa; 3 = nivel A; otro exit es fallo del
 # engine. Va el último y no corta el hook: si otro gate ya falló se ven los dos.
+# Con exit 0 se reenvía lo que no bloquea (avisos de nivel B y recuento de
+# permitidas por la marca) para que se vea; sin ninguno de los dos no se imprime
+# nada. Con exit 3 la marca ya la nombra el propio engine.
 fail_previo="$fail"
 out="$("$EXO" secrets --kb "$KB" --staged 2>&1)"; rc=$?
 case "$rc" in
-  0) ;;
+  0)
+    resumen="$(printf '%s\n' "$out" | grep -E '^secrets: ' | tail -n 1)"
+    case "$resumen" in
+      ""|*" 0 avisos, 0 permitidas") ;;
+      *)
+        echo "kb-precommit: secretos que no bloquean:" >&2
+        printf '%s\n' "$out" | grep -E '^(aviso: |secrets: )' >&2 ;;
+    esac ;;
   2) echo "kb-precommit: el engine no conoce «secrets»; secretos sin verificar" >&2 ;;
   3)
     echo "$out" >&2
-    echo "kb-precommit: secretos en lo que añade este commit. Si es falso positivo o es a propósito, marca esa línea con exo:allow-secret." >&2
     fail=1 ;;
   *) echo "$out" >&2; fail=1 ;;
 esac

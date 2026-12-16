@@ -337,3 +337,91 @@ fn secrets_staged_kb_anidada_sin_nada_staged_dentro_sale_0() {
     let o = exo(&["secrets", "--staged"], &d.path().join("kb/vacio"));
     assert_eq!(o.status.code(), Some(0), "{}", out(&o));
 }
+
+/// `exo secrets --staged --kb .` con el cwd en el repo, como lo corre el hook.
+fn exo_aqui(dir: &Path) -> Output {
+    Command::new(bin())
+        .args(["secrets", "--staged", "--kb", "."])
+        .current_dir(dir)
+        .env("EXO_CONFIG", "C:/no-existe-jamas/config.toml")
+        .output()
+        .unwrap()
+}
+
+/// Un `.md` que git trata como binario (NUL, `-diff`, `binary`) no puede salir
+/// limpio sin haberse mirado: el modo árbol sí lo ve.
+fn staged_n_md(setup: impl Fn(&Path) -> Vec<u8>) -> Output {
+    let d = repo();
+    let contenido = setup(d.path());
+    fs::write(d.path().join("n.md"), contenido).unwrap();
+    git(d.path(), &["add", "n.md"]);
+    exo_aqui(d.path())
+}
+
+fn con_token_en_linea_2() -> Vec<u8> {
+    format!("uno\nnuevo {}\n", token()).into_bytes()
+}
+
+fn assert_ve_n2(o: &Output) {
+    assert_eq!(o.status.code(), Some(3), "{}", out(o));
+    assert!(out(o).contains("n.md:2 github-token"), "{}", out(o));
+}
+
+#[test]
+fn secrets_staged_md_con_nul_se_mira() {
+    let o = staged_n_md(|_| {
+        let mut c = con_token_en_linea_2();
+        c.extend_from_slice(b"\0final\n");
+        c
+    });
+    assert_ve_n2(&o);
+}
+
+#[test]
+fn secrets_staged_md_con_gitattributes_sin_diff_se_mira() {
+    let o = staged_n_md(|d| {
+        fs::write(d.join(".gitattributes"), "*.md -diff\n").unwrap();
+        con_token_en_linea_2()
+    });
+    assert_ve_n2(&o);
+}
+
+#[test]
+fn secrets_staged_md_con_gitattributes_binary_se_mira() {
+    let o = staged_n_md(|d| {
+        fs::write(d.join(".gitattributes"), "*.md binary\n").unwrap();
+        con_token_en_linea_2()
+    });
+    assert_ve_n2(&o);
+}
+
+/// Renombre puro de una nota con deuda vieja: no hay líneas añadidas.
+#[test]
+fn secrets_staged_git_mv_puro_no_bloquea() {
+    for (viejo, nuevo) in [("a.md", "b.md"), ("año — vieja.md", "año — nueva.md")] {
+        let d = repo();
+        fs::write(d.path().join(viejo), format!("x\nvieja {}\ny\n", token())).unwrap();
+        commitea(d.path());
+        git(d.path(), &["mv", "--", viejo, nuevo]);
+        let o = exo_aqui(d.path());
+        assert_eq!(o.status.code(), Some(0), "{viejo}: {}", out(&o));
+    }
+}
+
+#[test]
+fn secrets_staged_git_mv_mas_linea_nueva_ve_la_nueva() {
+    for (viejo, nuevo) in [("a.md", "b.md"), ("año — vieja.md", "año — nueva.md")] {
+        let d = repo();
+        fs::write(d.path().join(viejo), format!("x\nvieja {}\ny\n", token())).unwrap();
+        commitea(d.path());
+        git(d.path(), &["mv", "--", viejo, nuevo]);
+        let nueva = format!("x\nvieja {}\ny\nnueva {}\n", token(), token());
+        fs::write(d.path().join(nuevo), nueva).unwrap();
+        git(d.path(), &["add", "--", nuevo]);
+        let o = exo_aqui(d.path());
+        assert_eq!(o.status.code(), Some(3), "{viejo}: {}", out(&o));
+        let s = out(&o);
+        assert!(s.contains(&format!("{nuevo}:4 github-token")), "{s}");
+        assert!(!s.contains(":2 "), "contó la deuda vieja: {s}");
+    }
+}

@@ -103,7 +103,8 @@ enum Comando {
     /// 1 ante un error real. Nunca imprime el valor: solo ruta, línea, regla y
     /// una muestra enmascarada. Una línea con `exo:allow-secret` queda
     /// permitida y se cuenta en `allowed`. Con `--staged` mira solo las líneas
-    /// añadidas del index de git, no la KB entera.
+    /// añadidas del index de git, no la KB entera; una clave PEM cuya cabecera
+    /// se añade sobre un cuerpo que ya existía no se detecta en ese modo.
     Secrets(ArgsSecrets),
     /// Divide una bitácora `tier: log` en frío (a `archive/log/`) y
     /// caliente (que se queda). Sin `--apply` es un dry-run: no toca disco.

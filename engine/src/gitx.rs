@@ -310,32 +310,49 @@ pub fn lineas_anadidas_staged(dir: &Path) -> Result<Vec<(String, usize, String)>
         }
         Ok(salida.stdout)
     };
-    let nombres = git(&[
+    // `-M` explícito (gana a `diff.renames=false`): un renombre puro no añade
+    // líneas, y sin detectarlo el fichero entero contaría como añadido.
+    let estados = git(&[
         "diff",
         "--cached",
-        "--name-only",
+        "--name-status",
         "-z",
-        "--no-renames",
+        "-M",
         "--relative",
-        "--diff-filter=AM",
+        "--diff-filter=AMR",
     ])?;
+    let mut campos = estados
+        .split(|b| *b == 0)
+        .map(|r| String::from_utf8_lossy(r).into_owned());
     let mut res = Vec::new();
-    for ruta in nombres.split(|b| *b == 0).filter(|r| !r.is_empty()) {
-        let ruta = String::from_utf8_lossy(ruta).into_owned();
+    while let Some(estado) = campos.next().filter(|e| !e.is_empty()) {
+        // `R<score>` lleva dos rutas (vieja, nueva); `A` y `M`, una.
+        let vieja = if estado.starts_with('R') {
+            campos.next()
+        } else {
+            None
+        };
+        let Some(ruta) = campos.next() else { break };
         if !ruta.to_ascii_lowercase().ends_with(".md") {
             continue;
         }
-        let parche = git(&[
+        let mut args = vec![
             "diff",
             "--cached",
             "-U0",
+            "-M",
+            "--text",
             "--relative",
             "--no-color",
             "--no-ext-diff",
             "--no-textconv",
             "--",
-            &ruta,
-        ])?;
+        ];
+        if let Some(v) = vieja.as_deref() {
+            args.push(v);
+        }
+        args.push(&ruta);
+        let parche = git(&args)?;
         for (n, texto) in anadidas_de_parche(&String::from_utf8_lossy(&parche)) {
             res.push((ruta.clone(), n, texto));
         }

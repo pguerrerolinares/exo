@@ -339,8 +339,10 @@ rechazan, antes de tocar disco, un cuerpo con un secreto reconocible
 el **A** bloquea (`github-token`, `gitlab-token`, `slack-token`,
 `aws-access-key`, `sk-key`, `private-key`, `card-number`: prefijo conocido,
 cabecera PEM o tarjeta con Luhn válido); el **B** (`generic-assignment`, del
-tipo `password=valor`) solo se informa, porque las reglas genéricas dan
-demasiados falsos positivos sobre prosa. Sale con **exit 3** y `reason:
+tipo `password=valor`) no bloquea nunca, porque las reglas genéricas dan
+demasiados falsos positivos sobre prosa. Se informa en `exo secrets` (línea
+`aviso:` y recuento) y, con exit 0, el pre-commit lo reenvía a stderr (§3.8);
+`exo write` no lo avisa. Un nivel A sale con **exit 3** y `reason:
 "secret"` en el envelope, con `rule`, `line` y una muestra enmascarada; el
 valor nunca se imprime. El único escape es la marca literal `exo:allow-secret`
 en la propia línea (grepeable en la KB). **`--force` no salta este gate**:
@@ -369,7 +371,11 @@ no bloquea este commit), comprueba el frontmatter de lo staged (`tier`
 siempre; `tags` solo en notas nuevas) y corre `exo secrets --staged` sobre la
 KB (necesita el índice, no el snapshot), que mira solo las **líneas añadidas**:
 una deuda vieja no bloquea todos los commits (la cubre `exo secrets --kb` a
-mano). El hook no se corta en el primer gate que falla: acumula y muestra
+mano); un renombre puro (`git mv`) tampoco añade líneas. Limitación: una clave
+PEM cuya cabecera se añade sobre un cuerpo que ya existía no se detecta, porque
+la regla necesita cabecera y cuerpo como líneas añadidas contiguas. Con exit 0,
+el hook imprime en stderr los avisos de nivel B y el recuento de líneas
+permitidas por la marca; sin ninguno de los dos no imprime nada. El hook no se corta en el primer gate que falla: acumula y muestra
 todos los motivos; un commit bloqueado solo por secretos dice cómo salir
 (marcar la línea con `exo:allow-secret`). Es **fail-closed**: sin un `exo`
 ejecutable, el commit se bloquea; el escape consciente es `git commit
@@ -405,6 +411,7 @@ fuente de verdad de los flags.
 | `exo budget` | Gate de presupuesto de bytes por tier (exit 3) | `--kb`, `--json` |
 | `exo lint` | Gate de salud de la KB (exit 3) | `--db`, `--kb`, `--baseline`, `--json` |
 | `exo ratchet` | Gate del trinquete de techos (exit 3) | `--kb`, `--seal`, `--staged`, `--json` |
+| `exo secrets` | Busca secretos en la KB o, con `--staged`, solo en las líneas añadidas del índice | `--kb`, `--staged`, `--json` |
 | `exo rotate` | Rota una bitácora `tier: log` a frío/caliente. Dry-run sin `--apply` | `--hot-bytes` (40960), `--apply`, `--kb`, `--json` |
 | `exo stale` | Urgencia de actualización por nota. Solo lectura | `--now`, `--db`, `--kb`, `--json` |
 | `exo hook <harness> <evento>` | Procesa un evento de herramienta de un agente: lee su JSON por stdin y escribe la respuesta por stdout. Harnesses `claude` y `codex` (eventos como `SessionStart`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`; los de Codex en §4.3.1); cualquier otro valor se ignora. **Siempre sale con 0** | – (sin flags; lo invoca la config de hooks del agente) |
@@ -694,7 +701,7 @@ recoge los `Ruling:` del ledger para el cierre.
 ### 4.5 Compatibilidad binario↔plugin
 
 `plugins/exo/ENGINE_MIN` declara el engine mínimo que el plugin necesita (hoy
-`0.18.0`). Se vigila en dos sitios: la entrada de `SessionStart` de los dos
+`0.19.0`). Se vigila en dos sitios: la entrada de `SessionStart` de los dos
 harness es `exo hook <h> SessionStart --min <ENGINE_MIN>` (`scripts/test-versiones.sh`
 exige que coincida con `ENGINE_MIN`), y `exo doctor` lo compara en el check
 `plugin_compat`. Un engine que no conoce `--min` falla en clap con rc=2, que
@@ -798,8 +805,9 @@ resultados, no un benchmark reproducible por un tercero tal cual.
 Solo lo abierto; el detalle y el siguiente paso de cada uno viven en
 `docs/backlog.md`.
 
-- **`ENGINE_MIN` solo se comprueba en `SessionStart`.** Vale `0.18.0`, que
-  cubre todo lo que el plugin invoca (el adapter de Codex y `--min` desde 0.15,
+- **`ENGINE_MIN` solo se comprueba en `SessionStart`.** Vale `0.19.0`, que
+  cubre todo lo que el plugin invoca (`exo secrets` y el gate de secretos de
+  `write`, 0.19; el adapter de Codex y `--min` desde 0.15,
   `exo hook` desde 0.14, `rules --coverage` 0.13, `repos:` 0.12,
   `lint --baseline` 0.11, `rules` global y `--check` 0.10). Un `exo` que no
   conoce `--min` falla ruidosamente en ese evento (clap, rc=2); uno que lo

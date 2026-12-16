@@ -270,7 +270,11 @@ cat > "$EXO_SEC" <<'EOF'
 case "$1" in
   secrets)
     [ -n "${EXO_FAKE_ARGS:-}" ] && echo "$*" > "$EXO_FAKE_ARGS"
+    # Lo que imprime el engine real: hallazgos y resumen en stdout; con exit 3,
+    # además el rechazo (con la marca) en stderr.
     echo "n.md:3 github-token ghp_…(40)"
+    [ -n "${EXO_FAKE_SALIDA_SECRETS:-}" ] && printf '%s\n' "$EXO_FAKE_SALIDA_SECRETS"
+    [ "${EXO_FAKE_RC_SECRETS:-0}" = 3 ] && echo "rechazado: secrets: 1 hallazgo(s) de nivel A; marca la línea con \`exo:allow-secret\` si es intencionado" >&2
     exit "${EXO_FAKE_RC_SECRETS:-0}" ;;
   ratchet)
     [ -n "${EXO_FAKE_RC_RATCHET:-}" ] && echo "ratchet: techo subido" >&2
@@ -281,9 +285,9 @@ EOF
 chmod +x "$EXO_SEC"
 KS="$TMP/sec"; mkdir -p "$KS"; git -C "$KS" init -q
 git -C "$KS" -c user.email=t@t.local -c user.name=t commit -q --allow-empty -m init
-corre_sec() { # $1=rc de secrets [$2=rc de ratchet]; deja OUT/RC
+corre_sec() { # $1=rc de secrets [$2=rc de ratchet] [$3=salida extra de secrets]; deja OUT/RC
   rm -f "$TMP/args-sec"
-  OUT="$(cd "$KS" && EXO_BIN="$EXO_SEC" EXO_FAKE_ARGS="$TMP/args-sec" EXO_FAKE_RC_SECRETS="$1" EXO_FAKE_RC_RATCHET="${2:-}" "$HOOK" 2>&1)"; RC=$?
+  OUT="$(cd "$KS" && EXO_BIN="$EXO_SEC" EXO_FAKE_ARGS="$TMP/args-sec" EXO_FAKE_RC_SECRETS="$1" EXO_FAKE_RC_RATCHET="${2:-}" EXO_FAKE_SALIDA_SECRETS="${3:-}" "$HOOK" 2>&1)"; RC=$?
 }
 
 corre_sec 3
@@ -331,6 +335,34 @@ if [ "$RC" -ne 0 ] && contains "$OUT" "ratchet: techo subido" && contains "$OUT"
   pass "secretos + otro gate: se muestran los dos motivos"
 else
   fail "secretos + otro gate: se muestran los dos motivos" "rc=$RC out=$OUT"
+fi
+
+corre_sec 3
+if [ "$(printf '%s\n' "$OUT" | grep -c 'exo:allow-secret')" -eq 1 ]; then
+  pass "la marca se nombra una sola vez en el bloqueo"
+else
+  fail "la marca se nombra una sola vez en el bloqueo" "out=$OUT"
+fi
+
+corre_sec 0 "" "$(printf 'aviso: n.md:2 generic-assignment generic-assignment\nsecrets: 0 hallazgos, 1 avisos, 0 permitidas')"
+if [ "$RC" -eq 0 ] && contains "$OUT" "aviso: n.md:2 generic-assignment" && contains "$OUT" "0 hallazgos, 1 avisos, 0 permitidas"; then
+  pass "nivel B con exit 0: el commit pasa y el aviso se ve"
+else
+  fail "nivel B con exit 0: el commit pasa y el aviso se ve" "rc=$RC out=$OUT"
+fi
+
+corre_sec 0 "" "secrets: 0 hallazgos, 0 avisos, 2 permitidas"
+if [ "$RC" -eq 0 ] && contains "$OUT" "0 hallazgos, 0 avisos, 2 permitidas"; then
+  pass "permitidas con exit 0: el commit pasa y el recuento se ve"
+else
+  fail "permitidas con exit 0: el commit pasa y el recuento se ve" "rc=$RC out=$OUT"
+fi
+
+corre_sec 0 "" "secrets: 0 hallazgos, 0 avisos, 0 permitidas"
+if [ "$RC" -eq 0 ] && ! contains "$OUT" "secrets:" && ! contains "$OUT" "kb-precommit"; then
+  pass "sin hallazgos, avisos ni permitidas el hook no imprime nada"
+else
+  fail "sin hallazgos, avisos ni permitidas el hook no imprime nada" "rc=$RC out=$OUT"
 fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
