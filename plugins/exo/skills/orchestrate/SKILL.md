@@ -60,7 +60,9 @@ usuario no está en el bucle y cambia esto; lo demás de este skill vale igual:
   comandos de `## Cierre de ola` del plan si el ledger no los trae.
 - **Narración:** nada por tarea ni por ola. `wave-close` se sigue corriendo
   (su línea `verde` la exigen `task-brief` y `close`), pero su salida no se
-  reenvía: hay un mensaje, al final.
+  reenvía: el informe va al final. Si el usuario está mirando y pregunta, se
+  le contesta; y con tareas de fondo vivas el cron de `despertar.md` sigue
+  haciendo falta (`sdd-wake-guard.sh` lo exige igual).
 - **Fix loop:** dos rondas por tarea. Si quedan findings abiertos, un
   executor fresco en un modelo mayor rehace la tarea desde el brief, con el
   report y el review como «lo que falló»; lo que quede tras eso se adjudica
@@ -75,7 +77,9 @@ usuario no está en el bucle y cambia esto; lo demás de este skill vale igual:
   final van juntos al único fix dispatch, que re-corre sus tests; después,
   una re-evaluación. El `pasan/total` va en el mensaje final junto a «Rulings
   I made» (incluidos los `Ruling:` de `## Decisiones` del plan). Rama: PR, o
-  merge según `exo:libre`; sin PR, `close --no-ci "<motivo>"`.
+  merge según `exo:libre`; sin PR, `close --no-ci "<motivo>"`. La red line de
+  main/master de abajo cede solo en ese caso (repo personal del usuario o
+  merge pedido por él); en cualquier otro repo sigue entera.
 
 ## Dispatch y modelo
 

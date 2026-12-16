@@ -82,8 +82,9 @@ cambia esto (lo demás del contrato es igual):
   veredicto, `- <nombre o URL>: adoptar|forkear|inspirarse|ignorar — <por
   qué>`, o `- ninguno — <qué buscaste y dónde>`. Construir algo que ya existe
   en software libre lleva aquí su razón.
-- `## Aceptación`, obligatoria: la receta para arrancar el producto y entre
-  cinco y doce escenarios de uso de principio a fin, un bullet cada uno
+- `## Aceptación`, obligatoria: la receta para arrancar el producto y al
+  menos cinco escenarios de uso de principio a fin (los que el deductivo
+  añada con evidencia entran sin tope), un bullet cada uno
   (`- <historia>: <pasos> → se cumple si <lo observable en el producto en
   marcha>`), con los caminos feos (sin red, datos vacíos, entrada absurda) y
   al menos uno que solo pase si la apuesta funciona. Sin producto que usar:

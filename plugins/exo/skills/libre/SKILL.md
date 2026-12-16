@@ -88,7 +88,7 @@ Los prompts y formatos de salida de cada agente están en `agentes.md`.
 7. **Evalúa.** Un evaluador que no construyó nada arranca el producto y
    recorre `## Aceptación`. Su `pasan/total` es la señal de que la rama
    sirve; la suite en verde no lo es.
-8. **Cierra.** PR (o merge, según arriba) y un solo mensaje: qué cambió,
+8. **Cierra.** PR (o merge, según arriba) y el informe final: qué cambió,
    `pasan/total`, qué reutilizaste del prior art, los Rulings ordenados por
    lo que cuesta equivocarse, lo aparcado en espera de aprobación y qué has
    visto correr y qué no.

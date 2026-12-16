@@ -8,6 +8,17 @@ formato fijo: eso es lo que los hace independientes. Ninguno contesta a otro.
 lo que ya existe y lo aprendido en intentos anteriores. Guarda cada salida en
 el scratchpad o junto al plan: el siguiente agente la recibe como ruta.
 
+`[LÍMITES]` en todos, literal: la lista «Pide aprobación antes de» solo la lee
+quien orquesta, así que cada prompt la lleva.
+
+```
+Límites: trabajas en solo lectura salvo el fichero que se te pida escribir. No
+abras, listes ni compruebes ficheros de secretos o credenciales (ni para ver
+si existen), no toques datos reales, no publiques ni envíes nada fuera y no
+gastes dinero. Si tu encargo lo necesita, dilo en tu salida y sigue con el
+resto.
+```
+
 ## Scouts de prior art (tres, en un mensaje)
 
 Subagente genérico, `model: sonnet`. Mismo cierre para los tres:
@@ -16,6 +27,8 @@ Subagente genérico, `model: sonnet`. Mismo cierre para los tres:
 [ENCARGO]
 
 [CONTEXTO]
+
+[LÍMITES]
 
 Devuelve como mucho ocho hallazgos, los más útiles primero, cada uno así:
 - nombre (y URL o ruta) — qué resuelve — licencia — actividad (último commit o
@@ -55,6 +68,8 @@ planifique. No has visto ningún plan y no propones uno.
 
 Prior art: [PRIOR_ART_FILE]
 
+[LÍMITES]
+
 Entrega, en este orden:
 1. Obvias: las tres soluciones que propondría cualquiera.
 2. Ideas: entre cuatro y seis que no estén en esa lista. Cada una:
@@ -81,6 +96,8 @@ ni añadas prudencia: busca la premisa falsa.
 Idea original: [IDEA]
 Plan: [PLAN_FILE]
 
+[LÍMITES]
+
 Entrega, en este orden:
 1. Premisas: la cadena numerada de la que depende que el plan funcione
    (hechos sobre librerías, APIs, el repo, el dispositivo, el rendimiento).
@@ -91,7 +108,7 @@ Entrega, en este orden:
 4. Cambios: solo los que esa evidencia justifica, cada uno con la tarea que
    toca.
 5. Escenarios que faltan en `## Aceptación` para que un producto roto no pase
-   por bueno.
+   por bueno, ordenados por lo que dejarían pasar; como mucho cinco.
 ```
 
 ## Evaluador
@@ -112,7 +129,9 @@ Recorre cada escenario de principio a fin. Pasa solo si observaste lo que
 pide en el producto en marcha; leer el código o ver los tests en verde no
 cuenta. Si no consigues arrancarlo, todos fallan y lo explicas.
 
-No toques el código ni los tests. Escribe en [EVAL_FILE], por escenario:
+No toques el código ni los tests. [LÍMITES]
+
+Escribe en [EVAL_FILE], por escenario:
 pasa | falla, evidencia (comando, salida, captura con su ruta) y, si falla,
 cómo reproducirlo sin proponer el arreglo. Cierra con «Impresión:» y lo que
 un usuario notaría y ningún escenario recoge.
