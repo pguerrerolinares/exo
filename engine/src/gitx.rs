@@ -273,6 +273,113 @@ pub fn md_staged(dir: &Path) -> Result<Vec<String>> {
         .collect())
 }
 
+/// Líneas añadidas del index en los `.md` añadidos o modificados:
+/// `(ruta relativa, número en el fichero staged, texto)`.
+///
+/// Las rutas salen de `--name-only -z`, partidas por NUL: sin `-z` git
+/// entrecomilla y escapa en octal los nombres no ASCII, y esta KB está llena de
+/// tildes, `ñ` y rayas. No reutiliza `md_staged` por eso (issue 291).
+///
+/// El parche de cada fichero se lee guiado por los contadores del hunk
+/// (`@@ -a,b +c,d @@`: siguen `b` líneas `-` y `d` líneas `+`), no por el
+/// prefijo de cada línea: una línea añadida cuyo texto es `++ b/x.md` o
+/// `@@ -1 +1 @@` llega al parche como `+++ b/x.md` / `+@@ -1 +1 @@` y por prefijo
+/// se tomaría por cabecera.
+pub fn lineas_anadidas_staged(dir: &Path) -> Result<Vec<(String, usize, String)>> {
+    let git = |args: &[&str]| -> Result<Vec<u8>> {
+        let salida = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .arg("--literal-pathspecs")
+            .args(args)
+            .env("LC_ALL", "C")
+            .env("LANG", "C")
+            .output()
+            .with_context(|| format!("invocar git {} en {}", args[0], dir.display()))?;
+        if !salida.status.success() {
+            bail!(
+                "git {} en {}: {}",
+                args.join(" "),
+                dir.display(),
+                String::from_utf8_lossy(&salida.stderr).trim()
+            );
+        }
+        Ok(salida.stdout)
+    };
+    let nombres = git(&[
+        "diff",
+        "--cached",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        "--diff-filter=AM",
+    ])?;
+    let mut res = Vec::new();
+    for ruta in nombres.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+        let ruta = String::from_utf8_lossy(ruta).into_owned();
+        if !ruta.to_ascii_lowercase().ends_with(".md") {
+            continue;
+        }
+        let parche = git(&[
+            "diff",
+            "--cached",
+            "-U0",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--",
+            &ruta,
+        ])?;
+        for (n, texto) in anadidas_de_parche(&String::from_utf8_lossy(&parche)) {
+            res.push((ruta.clone(), n, texto));
+        }
+    }
+    Ok(res)
+}
+
+/// Líneas `+` de un parche `-U0` con su número en el fichero nuevo.
+fn anadidas_de_parche(parche: &str) -> Vec<(usize, String)> {
+    let mut res = Vec::new();
+    let mut lineas = parche.lines().peekable();
+    while let Some(l) = lineas.next() {
+        let Some((viejas, nuevas, inicio)) = cabecera_hunk(l) else {
+            continue;
+        };
+        let (mut viejas, mut nuevas, mut n) = (viejas, nuevas, inicio);
+        while viejas > 0 || nuevas > 0 {
+            let Some(l) = lineas.next() else { break };
+            // `\ No newline at end of file` no es contenido ni cuenta.
+            if l.starts_with('\\') {
+                continue;
+            }
+            if let Some(t) = l.strip_prefix('+') {
+                res.push((n, t.strip_suffix('\r').unwrap_or(t).to_string()));
+                n += 1;
+                nuevas = nuevas.saturating_sub(1);
+            } else {
+                viejas = viejas.saturating_sub(1);
+            }
+        }
+    }
+    res
+}
+
+/// `@@ -a[,b] +c[,d] @@` → `(b, d, c)`; un contador omitido vale 1.
+fn cabecera_hunk(l: &str) -> Option<(usize, usize, usize)> {
+    let resto = l.strip_prefix("@@ -")?;
+    let (viejo, resto) = resto.split_once(" +")?;
+    let (nuevo, _) = resto.split_once(" @@")?;
+    let cuenta = |s: &str| -> Option<(usize, usize)> {
+        match s.split_once(',') {
+            Some((a, b)) => Some((a.parse().ok()?, b.parse().ok()?)),
+            None => Some((s.parse().ok()?, 1)),
+        }
+    };
+    let (_, b) = cuenta(viejo)?;
+    let (c, d) = cuenta(nuevo)?;
+    Some((b, d, c))
+}
+
 /// Epoch (segundos unix, fecha de COMMITTER `%ct` — mismo campo que
 /// `indexer::git_epoch_de`, nunca `%at` de autor, que puede diferir en un
 /// rebase/amend) del último commit que tocó cada ruta bajo `dir`, en una

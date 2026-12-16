@@ -80,6 +80,10 @@ en la nota viva; concreta el tema, no uses `--force` salvo excepción consciente
 Los bloques `movido del canon: <tema>` del sidecar de distill no tienen tope de
 líneas.
 
+`exo write` también rechaza (exit 3) un token, una clave privada o una tarjeta,
+y `--force` no lo salta: si es intencionado, marca esa línea con
+`exo:allow-secret`. `exo secrets` lista lo que ya hay en la KB.
+
 El cuerpo va **en un fichero** (`--from`), que escribes antes con `Write`.
 Nunca por heredoc: el escaping de comillas, backticks y `$` es la fuente de
 error más tonta y frecuente de este camino.

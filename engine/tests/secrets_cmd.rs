@@ -1,0 +1,285 @@
+//! `exo secrets`: escaneo de la KB entera o de las líneas añadidas del index.
+//! Los secretos de prueba se construyen por concatenación: ningún literal
+//! completo con forma de secreto vive en el fuente.
+use serde_json::Value;
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+
+fn bin() -> &'static str {
+    env!("CARGO_BIN_EXE_exo")
+}
+
+fn token() -> String {
+    format!("gh{}_{}", "p", "aB3".repeat(12))
+}
+
+fn exo(args: &[&str], kb: &Path) -> Output {
+    Command::new(bin())
+        .args(args)
+        .arg("--kb")
+        .arg(kb)
+        .env("EXO_CONFIG", "C:/no-existe-jamas/config.toml")
+        .output()
+        .unwrap()
+}
+
+fn out(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+fn kb(ficheros: &[(&str, &str)]) -> tempfile::TempDir {
+    let d = tempfile::tempdir().unwrap();
+    for (rel, c) in ficheros {
+        let r = d.path().join(rel);
+        fs::create_dir_all(r.parent().unwrap()).unwrap();
+        fs::write(r, c).unwrap();
+    }
+    d
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let s = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(s.status.success(), "git {args:?}");
+}
+
+fn repo() -> tempfile::TempDir {
+    let d = tempfile::tempdir().unwrap();
+    git(d.path(), &["init", "-q"]);
+    git(d.path(), &["config", "user.email", "t@t"]);
+    git(d.path(), &["config", "user.name", "t"]);
+    d
+}
+
+fn commitea(d: &Path) {
+    git(d, &["add", "-A"]);
+    git(d, &["commit", "-q", "-m", "base"]);
+}
+
+fn json(o: &Output) -> Value {
+    serde_json::from_slice::<Value>(&o.stdout).unwrap()["data"].clone()
+}
+
+#[test]
+fn secrets_kb_limpia_sale_0() {
+    let d = kb(&[("a.md", "hola\n"), ("sub/b.md", "adiós\n")]);
+    let o = exo(&["secrets"], d.path());
+    assert_eq!(o.status.code(), Some(0));
+    assert!(out(&o).contains("secrets: 0 hallazgos, 0 avisos, 0 permitidas"));
+}
+
+#[test]
+fn secrets_con_nivel_a_sale_3() {
+    let t = token();
+    let d = kb(&[("a.md", &format!("x\ntoken {t} fin\n"))]);
+    let o = exo(&["secrets"], d.path());
+    assert_eq!(o.status.code(), Some(3));
+    let s = out(&o);
+    assert!(s.contains("a.md:2 github-token ghp_…(40)"), "{s}");
+    assert!(!s.contains(&t));
+    assert!(!String::from_utf8_lossy(&o.stderr).contains(&t));
+}
+
+#[test]
+fn secrets_solo_nivel_b_sale_0() {
+    let d = kb(&[("a.md", &format!("password={}\n", "xK9mQ2vL8nR4tY7wZ3pA"))]);
+    let o = exo(&["secrets"], d.path());
+    assert_eq!(o.status.code(), Some(0));
+    let s = out(&o);
+    assert!(s.contains("aviso: a.md:1 generic-assignment"), "{s}");
+    assert!(
+        s.contains("secrets: 0 hallazgos, 1 avisos, 0 permitidas"),
+        "{s}"
+    );
+}
+
+#[test]
+fn secrets_json_envelope() {
+    let t = token();
+    let d = kb(&[
+        ("a.md", &format!("{t}\n")),
+        ("b.md", &format!("password={}\n", "xK9mQ2vL8nR4tY7wZ3pA")),
+        ("c.md", &format!("{t} exo:allow-secret\n")),
+    ]);
+    let o = exo(&["secrets", "--json"], d.path());
+    assert_eq!(o.status.code(), Some(3));
+    let data = json(&o);
+    let f = &data["findings"][0];
+    assert_eq!(f["path"], "a.md");
+    assert_eq!(f["line"], 1);
+    assert_eq!(f["rule"], "github-token");
+    assert_eq!(f["level"], "A");
+    assert_eq!(f["sample"], "ghp_…(40)");
+    assert_eq!(data["warnings"][0]["rule"], "generic-assignment");
+    assert_eq!(data["warnings"][0]["level"], "B");
+    assert_eq!(data["allowed"], 1);
+    assert_eq!(data["by_rule"]["github-token"], 1);
+    assert_eq!(data["by_rule"]["generic-assignment"], 1);
+    assert!(!out(&o).contains(&t));
+}
+
+#[test]
+fn secrets_ignora_git_y_no_md() {
+    let t = token();
+    let d = kb(&[
+        (".git/x.md", &t),
+        ("foto.png", &t),
+        ("nota.txt", &t),
+        ("ok.md", "limpio\n"),
+    ]);
+    let o = exo(&["secrets"], d.path());
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+}
+
+fn repo_con_a_viejo() -> tempfile::TempDir {
+    let d = repo();
+    fs::write(d.path().join("a.md"), format!("vieja {}\n", token())).unwrap();
+    fs::write(d.path().join("b.md"), "uno\ndos\n").unwrap();
+    commitea(d.path());
+    d
+}
+
+#[test]
+fn secrets_staged_solo_lineas_anadidas() {
+    let d = repo_con_a_viejo();
+    fs::write(d.path().join("b.md"), "uno\ndos\ntres limpia\n").unwrap();
+    git(d.path(), &["add", "b.md"]);
+    let o = exo(&["secrets", "--staged"], d.path());
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+}
+
+#[test]
+fn secrets_staged_token_nuevo_sale_3() {
+    let d = repo_con_a_viejo();
+    let t = token();
+    fs::write(d.path().join("b.md"), format!("uno\ndos\nnuevo {t}\n")).unwrap();
+    git(d.path(), &["add", "b.md"]);
+    let o = exo(&["secrets", "--staged"], d.path());
+    assert_eq!(o.status.code(), Some(3));
+    let s = out(&o);
+    assert!(s.contains("b.md:3 github-token"), "{s}");
+    assert!(!s.contains("a.md"));
+}
+
+#[test]
+fn secrets_staged_nombre_no_ascii() {
+    let d = repo_con_a_viejo();
+    let nombre = "año — prueba.md";
+    fs::write(d.path().join(nombre), format!("a\nb {}\n", token())).unwrap();
+    git(d.path(), &["add", "--", nombre]);
+    let o = exo(&["secrets", "--staged"], d.path());
+    assert_eq!(o.status.code(), Some(3));
+    assert!(
+        out(&o).contains(&format!("{nombre}:2 github-token")),
+        "{}",
+        out(&o)
+    );
+}
+
+fn cabecera() -> String {
+    format!("-----BEGIN {} PRIVATE KEY-----", "RSA")
+}
+
+fn cuerpo() -> String {
+    "QUJD".repeat(15)
+}
+
+#[test]
+fn secrets_staged_pem_contigua_sale_3() {
+    let d = repo();
+    fs::write(d.path().join("k.md"), "uno\n").unwrap();
+    commitea(d.path());
+    fs::write(
+        d.path().join("k.md"),
+        format!("uno\n{}\n{}\n", cabecera(), cuerpo()),
+    )
+    .unwrap();
+    git(d.path(), &["add", "k.md"]);
+    let o = exo(&["secrets", "--staged"], d.path());
+    assert_eq!(o.status.code(), Some(3));
+    assert!(out(&o).contains("k.md:2 private-key"), "{}", out(&o));
+}
+
+#[test]
+fn secrets_staged_pem_en_hunks_lejanos_no_dispara() {
+    let d = repo();
+    fs::write(d.path().join("k.md"), "a\nb\nc\nd\ne\n").unwrap();
+    commitea(d.path());
+    // Cabecera en el hunk de la línea 1 y base64 en el de la 5: no son contiguas.
+    fs::write(
+        d.path().join("k.md"),
+        format!("{}\nb\nc\nd\n{}\n", cabecera(), cuerpo()),
+    )
+    .unwrap();
+    git(d.path(), &["add", "k.md"]);
+    let o = exo(&["secrets", "--staged"], d.path());
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+}
+
+#[test]
+fn secrets_staged_marca_pasa_y_cuenta() {
+    let d = repo_con_a_viejo();
+    fs::write(
+        d.path().join("b.md"),
+        format!("uno\ndos\n{} exo:allow-secret\n", token()),
+    )
+    .unwrap();
+    git(d.path(), &["add", "b.md"]);
+    let o = exo(&["secrets", "--staged", "--json"], d.path());
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(json(&o)["allowed"], 1);
+}
+
+#[test]
+fn secrets_staged_fuera_de_repo_falla_claro() {
+    let d = kb(&[("a.md", "x\n")]);
+    let o = exo(&["secrets", "--staged"], d.path());
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&o.stderr).contains("git"),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+}
+
+#[test]
+fn write_append_create_con_secreto_no_crea_la_bitacora() {
+    let d = kb(&[]);
+    let work = tempfile::tempdir().unwrap();
+    let db = work.path().join("idx.db");
+    let conn = exo::abre_db(&db).unwrap();
+    exo::schema::crea_schema(&conn).unwrap();
+    drop(conn);
+    let fwd = |p: &Path| p.display().to_string().replace('\\', "/");
+    let config = work.path().join("config.toml");
+    fs::write(
+        &config,
+        format!(
+            "schema_version = 1\n[kb]\npath = \"{}\"\nname = \"mi-kb\"\n[index]\ndb = \"{}\"\n[embeddings]\nmodel = \"m\"\ndims = 768\nmin_similarity = 0.35\n",
+            fwd(d.path()),
+            fwd(&db)
+        ),
+    )
+    .unwrap();
+    let from = work.path().join("cuerpo.txt");
+    fs::write(&from, format!("entrada {}\n", token())).unwrap();
+    let o = Command::new(bin())
+        .args(["write", "append", "--create", "--from"])
+        .arg(&from)
+        .arg("mi-kb/log/proyecto-bitacora")
+        .env("EXO_CONFIG", &config)
+        .output()
+        .unwrap();
+    assert_eq!(
+        o.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(!d.path().join("log/proyecto-bitacora.md").exists());
+}
