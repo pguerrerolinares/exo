@@ -93,6 +93,12 @@ cambia esto (lo demás del contrato es igual):
   invalidaría, y un `Ruling: <decisión> — <porqué> — <coste si está mal>` por
   decisión tomada por el usuario (las de gusto, con la ruta de la nota que
   las apoya o «sin nota: lo mínimo y reversible»).
+- `## Mutación` y `## Recursos compartidos` son opcionales: escríbelas solo
+  si el stack no se autodetecta o si dos tareas comparten un recurso real.
+  `## Cierre de ola` sigue siendo obligatoria (la corre `wave-close`).
+- `Consumes: <firma> @Task M` con la firma exacta: es lo que permite
+  construir la tarea en paralelo con la que consume (`task-brief
+  --adelanta`).
 - Lo que exige aprobación (`exo:libre` § «Pide aprobación antes de») va en
   `## Pendiente humano`, fuera de las tareas.
 - Sin self-review ni confirmación del usuario: los sustituyen `task-dag
@@ -124,8 +130,8 @@ de una decisión de diseño sin consultar, consultor (`exo:consultor`) con
 Fix inline. Antes de pedir confirmación corre
 `../orchestrate/scripts/task-dag --lint <plan>`: exit 4 lista `fichero:línea —
 falta X` (header sin `## Cierre de ola` con comando, `## Mutación`,
-`## Recursos compartidos` o `**Spec:**` (en modo libre, `## Prior art` y
-`## Aceptación` en su lugar); tarea sin `**Tests:**` con ítem o
+`## Recursos compartidos` o `**Spec:**` (en modo libre solo `## Cierre de
+ola`, `## Prior art` y `## Aceptación`); tarea sin `**Tests:**` con ítem o
 `n/a — <motivo>`; `TBD`/`TODO`/«handle edge cases»/«add error handling»).
 Corrige hasta exit 0. Tras el self-review, enlaza el plan guardado y pide al usuario que
 lo revise y confirme que recoge lo que quiere; no hay implementación hasta esa

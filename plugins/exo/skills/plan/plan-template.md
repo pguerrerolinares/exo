@@ -116,7 +116,8 @@ que fija la spec. Si no hay, omite el campo.]
 - `task-dag --lint` exige en el header `## Cierre de ola` (≥1 comando entre
   backticks), `## Mutación` (`manual` si no hay instrumento), `## Recursos
   compartidos` y `**Spec:**`; por tarea `**Tests:**` con ítem o `n/a — <motivo>`.
-  Con `**Modo:** libre` en el header no exige `**Spec:**` y sí `## Prior art`
+  Con `**Modo:** libre` en el header no exige `**Spec:**`, `## Mutación` ni
+  `## Recursos compartidos`, y sí `## Prior art`
   (cada bullet con veredicto, o `ninguno — <motivo>`) y `## Aceptación` (algún
   bullet, o `n/a — <motivo>`).
 - Modo libre: la línea `**Modo:** libre` va en el header, como `**Spec:**`

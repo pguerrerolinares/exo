@@ -107,6 +107,12 @@ check_lint relleno_frase "marcador de relleno"
 # Modo libre: sin **Spec:**, con ## Prior art y ## Aceptación
 out=$("$DAG" --lint "$FX/lint_libre_valido.md" 2>&1); rc=$?
 if [ "$rc" = 0 ] && [ -z "$out" ]; then pass lint_libre_valido; else fail lint_libre_valido "rc=$rc salida: $out"; fi
+# en modo libre ## Mutación y ## Recursos compartidos son opcionales
+out=$("$DAG" --lint "$FX/lint_libre_minimo.md" 2>&1); rc=$?
+if [ "$rc" = 0 ] && [ -z "$out" ]; then pass lint_libre_minimo; else fail lint_libre_minimo "rc=$rc salida: $out"; fi
+# --solo-ficheros ignora Consumes: transitivo.md queda en una ola si sus Files son disjuntos
+a=$("$DAG" "$FX/consume.md" | jq -c '.olas | length'); b=$("$DAG" --solo-ficheros "$FX/consume.md" | jq -c '.olas | length')
+if [ "$a" -gt 1 ] && [ "$b" = 1 ]; then pass solo_ficheros_ignora_consumes; else fail solo_ficheros_ignora_consumes "con=$a sin=$b"; fi
 check_lint libre_sin_prior_art "## Prior art"
 check_lint libre_prior_art_vacio "hallazgo con veredicto"
 check_lint libre_sin_veredicto "veredicto \(adoptar"

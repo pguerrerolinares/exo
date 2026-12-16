@@ -51,35 +51,54 @@ adivinar.
 
 ## Modo libre
 
-Si el header del plan lleva `**Modo:** libre` (nace de `exo:libre`), el
-usuario no está en el bucle y cambia esto; lo demás de este skill vale igual:
+Si el header del plan lleva `**Modo:** libre` (carril grande de
+`exo:libre`), nadie firma hasta el PR y cambia esto; lo demás vale igual:
 
 - **Pre-flight:** `task-dag --lint`, `task-dag` y un Ruling por cada `DAG:
   error` y por cada recurso compartido entre tareas de una misma ola. Sin
   tabla por tarea ni checker `puede-caer`/`no-cae`. `wave-close` toma los
   comandos de `## Cierre de ola` del plan si el ledger no los trae.
-- **Narración:** nada por tarea ni por ola. `wave-close` se sigue corriendo
-  (su línea `verde` la exigen `task-brief` y `close`), pero su salida no se
-  reenvía: el informe va al final. Si el usuario está mirando y pregunta, se
-  le contesta; y con tareas de fondo vivas el cron de `despertar.md` sigue
-  haciendo falta (`sdd-wake-guard.sh` lo exige igual).
-- **Fix loop:** dos rondas por tarea. Si quedan findings abiertos, un
-  executor fresco en un modelo mayor rehace la tarea desde el brief, con el
-  report y el review como «lo que falló»; lo que quede tras eso se adjudica
-  como en el breaker (`olas.md`).
+- **En paralelo por defecto:** todas las tareas de la ola en un mensaje, un
+  worktree por tarea. En ese mismo mensaje, adelanta las de olas posteriores
+  que `scripts/task-brief --adelanta PLAN N` acepte (dependen solo de una
+  interfaz ya fijada en el plan y no comparten ficheros con ninguna
+  anterior). Una tarea adelantada se revisa en cuanto da DONE y se mergea
+  tras el cierre verde de la ola de la que depende; si un `Ruling:` cambió
+  la interfaz que consume, va a fix con ese Ruling. Package + reviewer en
+  cuanto cada tarea termina, sin esperar a las demás.
+- **Narración:** nada por tarea ni por ola; el informe va al final. Si el
+  usuario está mirando y pregunta, se le contesta; y con tareas de fondo
+  vivas el cron de `despertar.md` sigue haciendo falta (`sdd-wake-guard.sh`
+  lo exige igual).
+- **Fix loop:** dos rondas sobre los mismos findings; un defecto nuevo y
+  distinto que aparece en la re-review abre su propia cuenta. Toda ronda
+  acaba en re-review del reviewer, no en una comprobación tuya. Sin
+  converger, un executor fresco en un modelo mayor rehace la tarea desde el
+  brief, con el report y el review como «lo que falló»; lo que quede se
+  adjudica como en el breaker (`olas.md`).
 - **Plan-mandated:** Ruling y sigues, sin `PR-pendiente`. Sin `Métricas
-  manuales:`.
+  manuales:`. Sin `## Mutación` en el plan vale lo que `review-package`
+  autodetecte; `no disponible` va al ledger y no se pide tabla manual.
 - **Paradas:** solo las de `exo:libre` § «Pide aprobación antes de». Lo que
   bloqueen queda en `Pendiente humano:` y el resto sigue. Los checkpoints
   humanos del final de este skill no aplican.
-- **Cierre:** tras la review final whole-branch, despacha el evaluador
-  (`../libre/agentes.md`) con `## Aceptación`. Sus fallos y los findings del
-  final van juntos al único fix dispatch, que re-corre sus tests; después,
-  una re-evaluación. El `pasan/total` va en el mensaje final junto a «Rulings
-  I made» (incluidos los `Ruling:` de `## Decisiones` del plan). Rama: PR, o
-  merge según `exo:libre`; sin PR, `close --no-ci "<motivo>"`. La red line de
-  main/master de abajo cede solo en ese caso (repo personal del usuario o
-  merge pedido por él); en cualquier otro repo sigue entera.
+- **Cierre:** la review final whole-branch y el evaluador (abajo) se
+  despachan a la vez. Sus findings y fallos van juntos al único fix
+  dispatch. «Rulings I made» incluye los `Ruling:` de `## Decisiones` del
+  plan. Rama: PR, o merge según `exo:libre`; sin PR, `close --no-ci
+  "<motivo>"`. La red line de main/master de abajo cede solo en ese caso
+  (repo personal del usuario o merge pedido por él); en cualquier otro repo
+  sigue entera.
+
+## Evaluador (con `## Aceptación` en el plan, en cualquier modo)
+
+Un plan que trae `## Aceptación` se cierra con un evaluador que no construyó
+nada (`../libre/agentes.md` § Evaluador): arranca el producto y recorre los
+escenarios. Va tras la review final (en modo libre, a la vez). Los escenarios
+que fallan son findings del final: entran en su único fix dispatch y el
+evaluador repasa después solo esos. Su `pasan/total` va en el mensaje final
+y en el PR. En el flujo guiado va antes de los gates humanos: el humano
+prueba una build ya recorrida.
 
 ## Dispatch y modelo
 

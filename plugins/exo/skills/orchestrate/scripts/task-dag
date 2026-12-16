@@ -17,19 +17,25 @@
 # Paths: se quita el sufijo :N / :N-M; uno que acaba en / solapa con todo lo
 # que empiece por él. Exit 2 solo por error de uso.
 #
+# Usage: task-dag --solo-ficheros PLAN_FILE
+# Las mismas olas ignorando `Consumes`: solo separa tareas que comparten ficheros. Una tarea en
+# la ola 1 de esta vista no pisa ficheros de ninguna anterior; lo usa `task-brief --adelanta`.
+#
 # Usage: task-dag --lint PLAN_FILE
 # Comprueba el contrato del plan (header y campos por tarea). Stdout: una línea
 # `fichero:línea — falta X` por hueco. Exit 4 con huecos, 0 sin ellos. El 4 es
 # distinto del 2 (uso) para que un lint rojo no se esquive "calculando a mano".
 # Con `**Modo:** libre` en el header (planes de exo:libre) no exige `**Spec:**` y sí
 # `## Prior art` (cada bullet con veredicto adoptar|forkear|inspirarse|ignorar, o
-# `ninguno — <motivo>`) y `## Aceptación` (algún bullet, o `n/a — <motivo>`).
+# `ninguno — <motivo>`) y `## Aceptación` (algún bullet, o `n/a — <motivo>`); `## Mutación` y
+# `## Recursos compartidos` pasan a opcionales.
 set -euo pipefail
 
-lint=0
+lint=0; nodeps=0
 if [ "${1:-}" = "--lint" ]; then lint=1; shift; fi
+if [ "${1:-}" = "--solo-ficheros" ]; then nodeps=1; shift; fi
 if [ $# -ne 1 ]; then
-  echo "usage: task-dag [--lint] PLAN_FILE" >&2
+  echo "usage: task-dag [--lint | --solo-ficheros] PLAN_FILE" >&2
   exit 2
 fi
 plan=$1
@@ -92,8 +98,8 @@ if [ "$lint" = 1 ]; then
       cierra_tarea()
       if (!hascierre) hueco(1, "## Cierre de ola")
       else if (!cmd) hueco(cl, "al menos un comando entre backticks en ## Cierre de ola")
-      if (!hasmut) hueco(1, "## Mutación")
-      if (!hasrec) hueco(1, "## Recursos compartidos")
+      if (!hasmut && !libre) hueco(1, "## Mutación")
+      if (!hasrec && !libre) hueco(1, "## Recursos compartidos")
       if (libre) {
         if (!hasprior) hueco(1, "## Prior art (modo libre)")
         else if (!nprior) hueco(pl, "hallazgo con veredicto o `ninguno — <motivo>` en ## Prior art")
@@ -107,7 +113,7 @@ if [ "$lint" = 1 ]; then
   exit $?
 fi
 
-awk '
+awk -v nodeps="$nodeps" '
   /^```/ { infence = !infence; next }
   infence { next }
   /^#+[ \t]+Task[ \t]+[0-9]+/ {
@@ -139,7 +145,7 @@ awk '
     if (!got) badfiles[cur] = 1
     next
   }
-  sec == "Interfaces" && /^[ \t]*[-*][ \t]+(\*\*)?Consumes:/ {
+  sec == "Interfaces" && !nodeps && /^[ \t]*[-*][ \t]+(\*\*)?Consumes:/ {
     l = $0; got = 0
     while (match(l, /@Task[ \t]+[0-9]+/)) {
       m = substr(l, RSTART, RLENGTH); sub(/@Task[ \t]+/, "", m)

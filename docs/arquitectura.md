@@ -667,7 +667,9 @@ es la de `ls plugins/exo/skills`.
 `task-dag` calcula las olas de ejecución de un plan (tareas con `Files`
 disjuntos y sin dependencia transitiva comparten ola) y con `--lint` comprueba
 el contrato del plan (con `**Modo:** libre`, `## Prior art` y `## Aceptación`
-en lugar de `**Spec:**`); `task-brief` extrae el
+en lugar de `**Spec:**`); `task-brief --adelanta` da el brief de una tarea
+de una ola posterior que solo depende de una interfaz, para construirla en
+paralelo (solo en planes libres); `task-brief` extrae el
 texto de una tarea a un fichero que el ejecutor lee de una vez;
 `review-package` genera el paquete de review (commits, stat y diff neto desde
 el BASE registrado de la tarea); `red-witness` corre un comando, imprime la línea testigo

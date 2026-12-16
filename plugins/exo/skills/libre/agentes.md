@@ -19,7 +19,7 @@ gastes dinero. Si tu encargo lo necesita, dilo en tu salida y sigue con el
 resto.
 ```
 
-## Scouts de prior art (tres, en un mensaje)
+## Scouts de prior art (uno en el carril pequeño; tres en un mensaje en el grande)
 
 Subagente genérico, `model: sonnet`. Mismo cierre para los tres:
 
@@ -57,8 +57,9 @@ leíste de lo que supones.
 
 ## Divergente
 
-Subagente genérico, sin `model` (hereda el tuyo). Recibe el contexto y el
-prior art. No recibe ningún plan ni tu enfoque preferido.
+Solo en producto nuevo. Subagente genérico, `model: sonnet`. Recibe el
+contexto y el prior art que haya (si lo lanzas a la vez que los scouts, lo
+que ya sepas del terreno). No recibe ningún plan ni tu enfoque preferido.
 
 ```
 Tu trabajo es ensanchar el espacio de soluciones antes de que nadie
@@ -85,8 +86,10 @@ no construir casi nada apoyándose en el prior art.
 
 ## Deductivo
 
-Subagente genérico con el modelo más capaz. Recibe la idea y el plan
-escrito. No recibe las ideas descartadas ni tus razones.
+Subagente genérico con el modelo más capaz. Recibe la idea y el plan (o, en
+el carril pequeño, el brief). No recibe las ideas descartadas ni tus razones.
+En código existente añade al punto 1: «incluye quién consume lo que el plan
+cambia (call sites, formatos, nombres no ASCII, subdirectorios)».
 
 ```
 Recibes un plan que no has escrito. Tu trabajo es encontrar por dónde se
@@ -113,9 +116,9 @@ Entrega, en este orden:
 
 ## Evaluador
 
-Subagente genérico con el modelo más capaz, al cerrar `exo:orchestrate` en
-modo libre. Recibe la sección `## Aceptación` del plan. No recibe el diff ni
-los reports.
+Subagente genérico, `model: sonnet` (el más capaz si tiene que juzgar una
+interfaz visual). Recibe la sección `## Aceptación` del plan o del brief. No
+recibe el diff ni los reports.
 
 ```
 Decides si esta rama funciona. No la has construido y partes de que no
@@ -125,7 +128,8 @@ Arranca el producto y úsalo como lo usaría una persona: navegador, emulador o
 dispositivo, o la CLI real, según lo que sea. Receta y escenarios:
 [ACEPTACION]
 
-Recorre cada escenario de principio a fin. Pasa solo si observaste lo que
+Recorre cada escenario de principio a fin, y prueba además entradas que
+deberían fallar para confirmar que fallan. Pasa solo si observaste lo que
 pide en el producto en marcha; leer el código o ver los tests en verde no
 cuenta. Si no consigues arrancarlo, todos fallan y lo explicas.
 
