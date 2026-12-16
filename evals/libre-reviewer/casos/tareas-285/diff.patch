@@ -1,0 +1,532 @@
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+index 1e367d2..df420e7 100644
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -5,7 +5,7 @@
+   "plugins": [
+     { "name": "exo", "source": "./plugins/exo",
+       "description": "Framework de trabajo agéntico con memoria persistente: ocho skills de proceso, los agentes executor y consultor y la capa de reflejos con reglas duras.",
+-      "version": "1.36.1",
++      "version": "1.36.2",
+       "author": { "name": "Paul Guerrero", "email": "pguerrerolinares@gmail.com" } }
+   ]
+ }
+diff --git a/plugins/exo/.claude-plugin/plugin.json b/plugins/exo/.claude-plugin/plugin.json
+index 7f473b5..1716d06 100644
+--- a/plugins/exo/.claude-plugin/plugin.json
++++ b/plugins/exo/.claude-plugin/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "exo",
+   "description": "Framework de trabajo agéntico con memoria persistente. Ocho skills de proceso (brainstorm · plan · orchestrate · tdd · debug · verify · document · distill), los agentes `executor` (implementa con la doctrina en su system prompt) y `consultor` (solo lectura, decisiones de diseño), y la capa de reflejos: hooks deterministas y un mod que activan conocimiento procedural y reglas duras en el punto de acción. El recall lo sirve el engine `exo` desde SQLite. Abstención por defecto. Destila el catálogo de obra/superpowers (MIT, © 2025 Jesse Vincent) y parte de DietrichGebert/ponytail (MIT), más doctrina propia.",
+-  "version": "1.36.1",
++  "version": "1.36.2",
+   "userConfig": {
+     "composeHook": {
+       "type": "boolean",
+diff --git a/plugins/exo/scripts/test-task-brief.sh b/plugins/exo/scripts/test-task-brief.sh
+index 01f4025..a4eb2e7 100755
+--- a/plugins/exo/scripts/test-task-brief.sh
++++ b/plugins/exo/scripts/test-task-brief.sh
+@@ -70,5 +70,46 @@ printf '# Plan D\n\n## Task 1: a\n\n**Files:**\n- `x`\n\n## Task 2: b\n\n**Files
+ out="$("$TB" plan-d.md 1 2>&1)"; r=$?
+ if [ "$r" = 4 ]; then pass "DAG error: exit 4"; else fail "DAG error: exit 4" "r=$r $out"; fi
+ 
++# Gate de ola con IDs alfanuméricos (#285): el lookup de ola compara el ID entero como cadena.
++tarea() { # id fichero [consume]
++  printf '## Task %s: t\n\ncuerpo %s\n\n**Files:**\n- Create: `%s`\n\n' "$1" "$1" "$2"
++  if [ $# -gt 2 ]; then printf '**Interfaces:**\n- Consumes: x @Task %s\n\n' "$3"; fi
++}
++gate() { # nombre plan id exit_esperado
++  local r
++  "$TB" "$2.md" "$3" >/dev/null 2>&1; r=$?
++  if [ "$r" = "$4" ]; then pass "$1"; else fail "$1" "exit $r, esperaba $4"; fi
++}
++{ printf '# Plan E\n\n'; tarea 6 a; tarea 6b b 6; } > "$TMP/plan-e.md"
++out="$("$TB" plan-e.md 6b 2>&1)"; r=$?
++if [ "$r" = 4 ] && [ ! -e "$TMP/.superpowers/sdd/plan-e/task-6b-brief.md" ] && grep -q "ola 1 no tiene cierre verde" <<<"$out"; then
++  pass "Task 6b en la ola 2 sin cierre de la 1: exit 4"
++else
++  fail "Task 6b en la ola 2 sin cierre de la 1: exit 4" "r=$r $out"
++fi
++mkdir -p "$TMP/.superpowers/sdd/plan-e"
++printf 'Ola 1: cierre — verde (1/1) @abc\n' > "$TMP/.superpowers/sdd/plan-e/progress.md"
++"$TB" plan-e.md 6b >/dev/null 2>&1; r=$?
++e="$TMP/.superpowers/sdd/plan-e/task-6b-brief.md"
++if [ "$r" = 0 ] && grep -q 'cuerpo 6b' "$e" 2>/dev/null && ! grep -q 'cuerpo 6$' "$e"; then
++  pass "Task 6b con cierre verde de la ola 1: brief solo de la 6b"
++else
++  fail "Task 6b con cierre verde de la ola 1: brief solo de la 6b" "r=$r"
++fi
++
++# 2.1 y 2.10 son iguales como número y distintos como ID: cada uno responde por su ola
++{ printf '# Plan F\n\n'; tarea 2.10 a; tarea 2.1 b 2.10; } > "$TMP/plan-f.md"
++gate "Task 2.1 no hereda la ola de Task 2.10: exit 4" plan-f 2.1 4
++gate "Task 2.10 es de la ola 1: sin gate" plan-f 2.10 0
++
++# Un ID que es prefijo de otro no queda sujeto al gate del otro
++{ printf '# Plan G\n\n'; tarea 1 a; tarea 1.1 b 1; tarea 10 c 1.1; } > "$TMP/plan-g.md"
++gate "Task 1 no hereda la ola de Task 1.1 ni de Task 10" plan-g 1 0
++gate "Task 1.1 exige el cierre de la ola 1: exit 4" plan-g 1.1 4
++
++# Ceros a la izquierda: el DAG normaliza 02 a 2 y el lookup normaliza igual el ID pedido
++{ printf '# Plan H\n\n'; tarea 01 a; tarea 02 b 01; } > "$TMP/plan-h.md"
++gate "Task 02 exige el cierre de la ola 1: exit 4" plan-h 02 4
++
+ printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
+ [ "$FAIL" = 0 ]
+diff --git a/plugins/exo/scripts/test-task-dag.sh b/plugins/exo/scripts/test-task-dag.sh
+index 34308fa..dfe0010 100755
+--- a/plugins/exo/scripts/test-task-dag.sh
++++ b/plugins/exo/scripts/test-task-dag.sh
+@@ -58,6 +58,26 @@ check_olas consumes_negrita consumes_negrita '[[1],[2]]'
+ check_olas sufijo_linea sufijo_linea '[[1],[2]]'
+ check_olas dir_prefijo dir_prefijo '[[1],[2]]'
+ 
++# IDs alfanuméricos (#285): el mismo ID que extrae task-brief (letras/dígitos con puntos,
++# al menos un dígito). Solo-dígitos sale como número JSON; el resto, como string.
++check_olas alfa_sufijo_no_colapsa_con_su_base alfa_sufijo '[[6],["6b"]]'
++if [ "$("$DAG" "$FX/alfa_sufijo.md" | jq -c .avisos)" = "[]" ]; then pass alfa_sufijo_sin_avisos
++else fail alfa_sufijo_sin_avisos "$("$DAG" "$FX/alfa_sufijo.md")"; fi
++check_olas alfa_letra_delante_y_puntos alfa_letra_punto '[["A1","2.2"],["2.1"]]'
++# 2.10 ≠ 2.1 y 1e1 ≠ 10: «solo-dígitos» se decide por regex, no por coerción numérica
++check_olas alfa_pinta_de_numero_no_colapsa alfa_pinta_de_numero '[["2.10","1e1"],["2.1",10]]'
++check_seq alfa_consume_inexistente alfa_consume_inexistente "consume @Task 6c inexistente"
++check_seq alfa_duplicada alfa_duplicada "Task 6b duplicada"
++# un punto o paréntesis tras el ID de @Task no forma parte del ID
++check_olas alfa_task_ref_con_puntuacion alfa_puntuacion '[["6b","2.1"],[3]]'
++out=$("$DAG" "$FX/alfa_ciclo_error.md" 2>/dev/null)
++if [ "$(jq -c .olas <<<"$out")" = "[]" ] && jq -e '.avisos | any(. == "DAG: error (ciclo: Task 6a -> Task 6b -> Task 6a)")' <<<"$out" >/dev/null; then
++  pass alfa_ciclo_error
++else fail alfa_ciclo_error "salida: $out"; fi
++# regresión: ceros a la izquierda siguen normalizándose y un encabezado sin dígito no es tarea
++check_olas ceros_izquierda_normalizados ceros_izquierda '[[1],[2]]'
++check_olas task_overview_no_es_tarea task_overview '[[1]]'
++
+ # I4: consumo hacia delante => orden topológico estable + aviso; ciclo/autoconsumo => error, olas vacías
+ out=$("$DAG" "$FX/reordena_sin_ciclo.md" 2>/dev/null); rc=$?
+ if [ "$rc" = 0 ] && [ "$(jq -c .olas <<<"$out")" = "[[2,3],[1]]" ] \
+@@ -104,6 +124,9 @@ check_lint tests_vacio "ítem o .n/a"
+ check_lint na_sin_motivo "ítem o .n/a"
+ check_lint relleno_tbd "marcador de relleno"
+ check_lint relleno_frase "marcador de relleno"
++# #285: el lint ve las tareas con ID alfanumérico y las nombra por su ID entero
++check_lint alfa_sin_tests "\*\*Tests:\*\* en Task A1"
++check_lint sufijo_sin_tests "\*\*Tests:\*\* en Task 6b"
+ # el lint rojo no es el exit de uso
+ "$DAG" --lint >/dev/null 2>&1; rc=$?
+ if [ "$rc" = 2 ]; then pass lint_uso_sin_fichero; else fail lint_uso_sin_fichero "rc=$rc"; fi
+diff --git a/plugins/exo/scripts/testdata/task-dag/alfa_ciclo_error.md b/plugins/exo/scripts/testdata/task-dag/alfa_ciclo_error.md
+new file mode 100644
+index 0000000..f474f1f
+--- /dev/null
++++ b/plugins/exo/scripts/testdata/task-dag/alfa_ciclo_error.md
+@@ -0,0 +1,17 @@
++# Plan
++### Task 6a: T
++
++**Files:**
++- Create: `a.txt`
++
++**Interfaces:**
++- Consumes: `f()` @Task 6b
++
++### Task 6b: T
++
++**Files:**
++- Create: `b.txt`
++
++**Interfaces:**
++- Consumes: `g()` @Task 6a
++
+diff --git a/plugins/exo/scripts/testdata/task-dag/alfa_consume_inexistente.md b/plugins/exo/scripts/testdata/task-dag/alfa_consume_inexistente.md
+new file mode 100644
+index 0000000..15a2fc9
+--- /dev/null
++++ b/plugins/exo/scripts/testdata/task-dag/alfa_consume_inexistente.md
+@@ -0,0 +1,14 @@
++# Plan
++### Task 6: T
++
++**Files:**
++- Create: `a.txt`
++
++### Task 6b: T
++
++**Files:**
++- Create: `b.txt`
++
++**Interfaces:**
++- Consumes: `f()` @Task 6c
++
+diff --git a/plugins/exo/scripts/testdata/task-dag/alfa_duplicada.md b/plugins/exo/scripts/testdata/task-dag/alfa_duplicada.md
+new file mode 100644
+index 0000000..8e819f7
+--- /dev/null
++++ b/plugins/exo/scripts/testdata/task-dag/alfa_duplicada.md
+@@ -0,0 +1,11 @@
++# Plan
++### Task 6b: T
++
++**Files:**
++- Create: `a.txt`
++
++### Task 6b: T
++
++**Files:**
++- Create: `b.txt`
++
+diff --git a/plugins/exo/scripts/testdata/task-dag/alfa_letra_punto.md b/plugins/exo/scripts/testdata/task-dag/alfa_letra_punto.md
+new file mode 100644
+index 0000000..a538230
+--- /dev/null
++++ b/plugins/exo/scripts/testdata/task-dag/alfa_letra_punto.md
+@@ -0,0 +1,19 @@
++# Plan
++### Task A1: T
++
++**Files:**
++- Create: `a.txt`
++
++### Task 2.1: T
++
++**Files:**
++- Create: `b.txt`
++
++**Interfaces:**
++- Consumes: `f()` @Task A1
++
++### Task 2.2: T
++
++**Files:**
++- Create: `c.txt`
++
+diff --git a/plugins/exo/scripts/testdata/task-dag/alfa_pinta_de_numero.md b/plugins/exo/scripts/testdata/task-dag/alfa_pinta_de_numero.md
+new file mode 100644
+index 0000000..e2a5cf8
+--- /dev/null
++++ b/plugins/exo/scripts/testdata/task-dag/alfa_pinta_de_numero.md
+@@ -0,0 +1,27 @@
++# Plan
++### Task 2.10: T
++
++**Files:**
++- Create: `a.txt`
++
++### Task 2.1: T
++
++**Files:**
++- Create: `b.txt`
++
++**Interfaces:**
++- Consumes: `f()` @Task 2.10
++
++### Task 1e1: T
++
++**Files:**
++- Create: `c.txt`
++
++### Task 10: T
++
++**Files:**
++- Create: `d.txt`
++
++**Interfaces:**
++- Consumes: `g()` @Task 1e1
++
+diff --git a/plugins/exo/scripts/testdata/task-dag/alfa_puntuacion.md b/plugins/exo/scripts/testdata/task-dag/alfa_puntuacion.md
+new file mode 100644
+index 0000000..c5cf95b
+--- /dev/null
++++ b/plugins/exo/scripts/testdata/task-dag/alfa_puntuacion.md
+@@ -0,0 +1,20 @@
++# Plan
++### Task 6b: T
++
++**Files:**
++- Create: `a.txt`
++
++### Task 2.1: T
++
++**Files:**
++- Create: `b.txt`
++
++### Task 3: T
++
++**Files:**
++- Create: `c.txt`
++
++**Interfaces:**
++- Consumes: `f()` @Task 6b.
++- Consumes: `g()` (@Task 2.1),
++
+diff --git a/plugins/exo/scripts/testdata/task-dag/alfa_sufijo.md b/plugins/exo/scripts/testdata/task-dag/alfa_sufijo.md
+new file mode 100644
+index 0000000..49940b4
+--- /dev/null
++++ b/plugins/exo/scripts/testdata/task-dag/alfa_sufijo.md
+@@ -0,0 +1,14 @@
++# Plan
++### Task 6: T
++
++**Files:**
++- Create: `a.txt`
++
++### Task 6b: T
++
++**Files:**
++- Create: `b.txt`
++
++**Interfaces:**
++- Consumes: `f()` @Task 6
++
+diff --git a/plugins/exo/scripts/testdata/task-dag/ceros_izquierda.md b/plugins/exo/scripts/testdata/task-dag/ceros_izquierda.md
+new file mode 100644
+index 0000000..d73e44a
+--- /dev/null
++++ b/plugins/exo/scripts/testdata/task-dag/ceros_izquierda.md
+@@ -0,0 +1,14 @@
++# Plan
++### Task 01: T
++
++**Files:**
++- Create: `a.txt`
++
++### Task 02: T
++
++**Files:**
++- Create: `b.txt`
++
++**Interfaces:**
++- Consumes: `f()` @Task 01
++
+diff --git a/plugins/exo/scripts/testdata/task-dag/lint_alfa_sin_tests.md b/plugins/exo/scripts/testdata/task-dag/lint_alfa_sin_tests.md
+new file mode 100644
+index 0000000..458cbe9
+--- /dev/null
++++ b/plugins/exo/scripts/testdata/task-dag/lint_alfa_sin_tests.md
+@@ -0,0 +1,22 @@
++# Plan: x
++
++**Spec:** `docs/superpowers/specs/x.md`
++
++## Cierre de ola
++
++- `cargo test` → verde = ok
++
++## Mutación
++
++- `.`: manual
++
++## Recursos compartidos
++
++ninguno
++
++### Task A1: Algo
++
++**Files:**
++- Create: `a.rs`
++
++**Verificación:** `x` → ok
+diff --git a/plugins/exo/scripts/testdata/task-dag/lint_sufijo_sin_tests.md b/plugins/exo/scripts/testdata/task-dag/lint_sufijo_sin_tests.md
+new file mode 100644
+index 0000000..ef7b105
+--- /dev/null
++++ b/plugins/exo/scripts/testdata/task-dag/lint_sufijo_sin_tests.md
+@@ -0,0 +1,22 @@
++# Plan: x
++
++**Spec:** `docs/superpowers/specs/x.md`
++
++## Cierre de ola
++
++- `cargo test` → verde = ok
++
++## Mutación
++
++- `.`: manual
++
++## Recursos compartidos
++
++ninguno
++
++### Task 6b: Algo
++
++**Files:**
++- Create: `a.rs`
++
++**Verificación:** `x` → ok
+diff --git a/plugins/exo/scripts/testdata/task-dag/task_overview.md b/plugins/exo/scripts/testdata/task-dag/task_overview.md
+new file mode 100644
+index 0000000..2f926fe
+--- /dev/null
++++ b/plugins/exo/scripts/testdata/task-dag/task_overview.md
+@@ -0,0 +1,11 @@
++# Plan
++## Task Overview
++
++**Files:**
++- Create: `z.txt`
++
++### Task 1: T
++
++**Files:**
++- Create: `a.txt`
++
+diff --git a/plugins/exo/skills/orchestrate/scripts/task-brief b/plugins/exo/skills/orchestrate/scripts/task-brief
+index 77a4c61..64bfbac 100755
+--- a/plugins/exo/skills/orchestrate/scripts/task-brief
++++ b/plugins/exo/skills/orchestrate/scripts/task-brief
+@@ -29,11 +29,15 @@ dag=$("$here/task-dag" "$plan")
+ case "$dag" in
+   *'"olas": []'*) echo "DAG inválido, resuélvelo con un Ruling antes de despachar: $dag" >&2; exit 4 ;;
+ esac
++# El ID se compara entero y como cadena ("" fuerza la comparación de cadenas: los campos de
++# split() y las variables -v son strnum, y 2.1 == 2.10 o 10 == 1e1 serían verdaderos). task-dag
++# normaliza los solo-dígitos (01 -> 1), así que el ID pedido se normaliza igual.
+ k=$(printf '%s\n' "$dag" | awk -v n="$n" '{
++  if (n ~ /^[0-9]+$/) n = n + 0
+   s = $0; sub(/^\{"olas": \[/, "", s); sub(/\], "avisos".*/, "", s)
+   w = split(s, ws, /\], \[/)
+-  for (i = 1; i <= w; i++) { g = ws[i]; gsub(/[^0-9,]/, "", g); c = split(g, ids, ",")
+-    for (j = 1; j <= c; j++) if (ids[j] == n) { print i; exit } } }')
++  for (i = 1; i <= w; i++) { g = ws[i]; gsub(/[\]\[" ]/, "", g); c = split(g, ids, ",")
++    for (j = 1; j <= c; j++) if ((ids[j] "") == (n "")) { print i; exit } } }')
+ dir=$("$here/sdd-workspace" "$plan")
+ if [ -n "$k" ] && [ "$k" -gt 1 ]; then
+   prev=$((k - 1))
+diff --git a/plugins/exo/skills/orchestrate/scripts/task-dag b/plugins/exo/skills/orchestrate/scripts/task-dag
+index afddfc4..4cdaf1a 100755
+--- a/plugins/exo/skills/orchestrate/scripts/task-dag
++++ b/plugins/exo/skills/orchestrate/scripts/task-dag
+@@ -12,6 +12,10 @@
+ # @Task) degrada a una tarea por ola con aviso "DAG: secuencial (<motivo>)".
+ # Consumo hacia delante sin ciclo: orden topológico estable (desempata por
+ # numeración) y aviso "DAG: reordenado (Task i consume Task j posterior)".
++# ID de tarea: el mismo que extrae task-brief (letras y dígitos, opcionalmente
++# separados por puntos, con al menos un dígito: 3, 6b, A1, 2.1), en encabezados
++# y en `@Task M`. Uno solo-dígitos sale como número JSON (01 ≡ 1); cualquier
++# otro, como string: {"olas": [[6], ["6b"]], ...}.
+ # Ciclo o autoconsumo: {"olas": [], "avisos": ["DAG: error (<ciclo>)"]}, exit 0;
+ # el orquestador lo convierte en pregunta del pre-flight.
+ # Paths: se quita el sufijo :N / :N-M; uno que acaba en / solapa con todo lo
+@@ -32,9 +36,19 @@ fi
+ plan=$1
+ [ -f "$plan" ] || { echo "no such plan file: $plan" >&2; exit 2; }
+ 
++# Compartida por los dos programas awk: un parser de ID distinto en el lint y
++# en el DAG (o en task-brief) deja tareas que uno ve y el otro no.
++# shellcheck disable=SC2016 # es código awk, no una expansión de shell
++task_id_fn='
++  function task_id(s,   t) {
++    if (!match(s, /^[A-Za-z0-9]+(\.[A-Za-z0-9]+)*/)) return ""
++    t = substr(s, 1, RLENGTH)
++    return (t ~ /[0-9]/) ? t : ""
++  }'
++
+ if [ "$lint" = 1 ]; then
+   set +e
+-  awk -v F="$plan" '
++  awk -v F="$plan" "$task_id_fn"'
+     function hueco(l, m) { print F ":" l " — falta " m; bad = 1 }
+     function cierra_tarea() {
+       if (!task) return
+@@ -46,11 +60,14 @@ if [ "$lint" = 1 ]; then
+     $0 ~ /(^|[^A-Za-z])(TBD|TODO)([^A-Za-z]|$)/ || tolower($0) ~ /handle edge cases|add error handling/ {
+       hueco(NR, "resolver marcador de relleno (TBD/TODO/handle edge cases/add error handling)")
+     }
+-    /^#+[ \t]+Task[ \t]+[0-9]+/ {
+-      cierra_tarea()
+-      task = 1; tline = NR; tl = 0; tok = 0; intests = 0; sec = ""
+-      tid = $0; sub(/^#+[ \t]+Task[ \t]+/, "", tid); match(tid, /^[0-9]+/); tid = substr(tid, 1, RLENGTH)
+-      next
++    /^#+[ \t]+Task[ \t]/ {
++      t = $0; sub(/^#+[ \t]+Task[ \t]+/, "", t); t = task_id(t)
++      if (t != "") {
++        cierra_tarea()
++        task = 1; tline = NR; tl = 0; tok = 0; intests = 0; sec = ""
++        tid = t
++        next
++      }
+     }
+     /^#+[ \t]/ {
+       intests = 0; sec = ""
+@@ -86,18 +103,23 @@ if [ "$lint" = 1 ]; then
+   exit $?
+ fi
+ 
+-awk '
++awk "$task_id_fn"'
++  # Solo-dígitos se decide por regex, nunca por coerción: 2.10 y 1e1 son IDs
++  # distintos de 2.1 y 10 aunque awk los compare iguales como números.
++  function norm(id) { return (id ~ /^[0-9]+$/) ? id + 0 : id }
+   /^```/ { infence = !infence; next }
+   infence { next }
+-  /^#+[ \t]+Task[ \t]+[0-9]+/ {
++  /^#+[ \t]+Task[ \t]/ {
+     s = $0
+     sub(/^#+[ \t]+Task[ \t]+/, "", s)
+-    match(s, /^[0-9]+/)
+-    id = substr(s, 1, RLENGTH) + 0
+-    if (id in idx) dupid = id
+-    n++; ids[n] = id; idx[id] = n; hasfiles[n] = 0; nf[n] = 0
+-    cur = n; sec = ""
+-    next
++    id = task_id(s)
++    if (id != "") {
++      id = norm(id)
++      if (id in idx) dupid = id
++      n++; ids[n] = id; idx[id] = n; hasfiles[n] = 0; nf[n] = 0
++      cur = n; sec = ""
++      next
++    }
+   }
+   !cur { next }
+   /^\*\*[^*]+:\*\*/ {
+@@ -120,10 +142,11 @@ awk '
+   }
+   sec == "Interfaces" && /^[ \t]*[-*][ \t]+(\*\*)?Consumes:/ {
+     l = $0; got = 0
+-    while (match(l, /@Task[ \t]+[0-9]+/)) {
++    while (match(l, /@Task[ \t]+[A-Za-z0-9]+(\.[A-Za-z0-9]+)*/)) {
+       m = substr(l, RSTART, RLENGTH); sub(/@Task[ \t]+/, "", m)
+-      nd[cur]++; dep[cur, nd[cur]] = m + 0; got = 1
+       l = substr(l, RSTART + RLENGTH)
++      m = task_id(m)
++      if (m != "") { nd[cur]++; dep[cur, nd[cur]] = norm(m); got = 1 }
+     }
+     if (!got) badcons[cur] = 1
+   }
+@@ -205,7 +228,9 @@ awk '
+     for (w = 1; w <= maxw; w++) {
+       out = out (w > 1 ? ", " : "") "["
+       first = 1
+-      for (i = 1; i <= n; i++) if (wave[i] == w) { out = out (first ? "" : ", ") ids[i]; first = 0 }
++      for (i = 1; i <= n; i++) if (wave[i] == w) {
++        out = out (first ? "" : ", ") (ids[i] ~ /^[0-9]+$/ ? ids[i] : "\"" ids[i] "\""); first = 0
++      }
+       out = out "]"
+     }
+     out = out "], \"avisos\": ["
+diff --git a/plugins/exo/skills/plan/plan-template.md b/plugins/exo/skills/plan/plan-template.md
+index 539accf..d1af63d 100644
+--- a/plugins/exo/skills/plan/plan-template.md
++++ b/plugins/exo/skills/plan/plan-template.md
+@@ -104,12 +104,14 @@ que fija la spec. Si no hay, omite el campo.]
+ - `**Files:**` e `**Interfaces:**` son líneas propias, con sub-bullets `- `.
+ - Files: `Create|Modify|Test: <path>`, un path por bullet, entre backticks.
+ - Interfaces: `Produces: <firma>` y `Consumes: <firma> @Task M`, un bullet
+-  por firma; M entero, obligatorio en Consumes.
++  por firma; M es el ID de la tarea consumida, obligatorio en Consumes.
+ - Mutación: `` - `<dir>`: `<comando>` `` o `` - `<dir>`: manual ``; `<dir>`
+   relativo a la raíz, `.` = raíz (toma cualquier extensión: acompáñalo de
+   `EXO_MUTATION_EXCLUDE`). Una línea mal formada sale como aviso en el package.
+-- El encabezado es `### Task N: <nombre>` con N entero; `task-brief` extrae
+-  por él.
++- El encabezado es `### Task N: <nombre>`; `task-brief` extrae por él. N es
++  un entero o un ID alfanumérico (letras y dígitos, opcionalmente separados
++  por puntos, con al menos un dígito: `6b`, `A1`, `2.1`); `task-dag` y
++  `task-brief` lo comparan entero y distinguen mayúsculas.
+ - `## Setup del worktree`, `## Cierre de ola`, `## Mutación`,
+   `## Excluir de la review` y `## Recursos compartidos` van en el header, antes de la primera tarea: `task-brief` extiende la
+   última tarea hasta el final del fichero.

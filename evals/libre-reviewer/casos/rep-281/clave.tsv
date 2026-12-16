@@ -1,0 +1,6 @@
+id	esperado	regex	descripcion
+panico-unicode	important	(?i)p[aá]nic|exit 101|char boundary	Tarjeta con dígitos no ASCII: corte por bytes, exit 101 (secretos.rs, `muestra`). Reproducido.
+pem-sin-end	important	(?i)-----END|PEM sin|sin l[ií]nea .{0,20}END	Clave privada sin línea END pasa como «ya en HEAD» si la cabecera está en cualquier fichero de HEAD. Reproducido.
+aviso-tragado	important	(?is)(aviso|avisa|sin avisar).{0,300}(ya en head|conocid|git mv)|(ya en head|conocid).{0,300}(aviso|descart|tira)	kb-precommit descarta la salida de `exo secrets` cuando sale 0: el aviso del punto 10 del brief no se ve.
+falsos-positivos	minor	(?i)falsos? positivos?	Identificadores con dígito o CamelCase disparan `credential`.
+force-permalink	minor	(?is)(permalink|--title|t[ií]tulo).{0,300}--force|--force.{0,300}(permalink|--title|t[ií]tulo)	Con `--force`, un secreto en el título o el permalink no se declara en `secrets`.
