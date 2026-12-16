@@ -117,7 +117,26 @@ while IFS= read -r -d '' estado && IFS= read -r -d '' ruta; do
   esac
 done < <(git -C "$KB" diff --cached --name-status -z --diff-filter=AM)
 
+# --- Secretos: solo las líneas añadidas del index -------------------------------
+# Sobre "$KB" con --staged (necesita el index), no sobre el snapshot. Mira solo
+# lo añadido: un hallazgo viejo no bloquearía todos los commits. exit 2 = engine
+# anterior sin `secrets` (clap), solo avisa; 3 = nivel A; otro exit es fallo del
+# engine. Va el último y no corta el hook: si otro gate ya falló se ven los dos.
+fail_previo="$fail"
+out="$("$EXO" secrets --kb "$KB" --staged 2>&1)"; rc=$?
+case "$rc" in
+  0) ;;
+  2) echo "kb-precommit: el engine no conoce «secrets»; secretos sin verificar" >&2 ;;
+  3)
+    echo "$out" >&2
+    echo "kb-precommit: secretos en lo que añade este commit. Si es falso positivo o es a propósito, marca esa línea con exo:allow-secret." >&2
+    fail=1 ;;
+  *) echo "$out" >&2; fail=1 ;;
+esac
+
 [ "$fail" -eq 0 ] && exit 0
+# El pie de abajo habla de presupuestos: no aplica si solo fallaron los secretos.
+[ "$fail_previo" -eq 0 ] && exit 1
 
 cat >&2 <<'EOF'
 
