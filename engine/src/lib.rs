@@ -28,6 +28,7 @@ pub mod reglas;
 pub mod rotacion;
 pub mod rutas;
 pub mod schema;
+pub mod secretos;
 pub mod setup_codex;
 pub mod state;
 pub mod trinquete;

@@ -1,0 +1,229 @@
+//! Detector de secretos puro (sin E/S): dos niveles, A bloquea y B solo se
+//! informa. Familias de prefijo adaptadas de gitleaks (MIT) y ripsecrets
+//! (MIT); los titulares de copyright no se han podido verificar contra sus
+//! `LICENSE`, por eso se cita solo proyecto y licencia.
+//!
+//! Escapa una marca (`MARCA_PERMITE`) en la propia línea. Ningún `Hallazgo`
+//! lleva el valor: la `muestra` es `<4 primeros>…(<largo>)` o el nombre de la
+//! regla cuando ni siquiera 4 caracteres deben salir.
+
+use regex::Regex;
+use std::sync::LazyLock;
+
+pub const MARCA_PERMITE: &str = "exo:allow-secret";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Nivel {
+    A,
+    B,
+}
+
+#[derive(Debug, Clone)]
+pub struct Hallazgo {
+    pub regla: &'static str,
+    pub nivel: Nivel,
+    /// 1-based.
+    pub linea: usize,
+    pub muestra: String,
+}
+
+#[derive(Debug, Default)]
+pub struct Escaneo {
+    pub hallazgos: Vec<Hallazgo>,
+    /// Líneas que habrían dado hallazgo y la marca silenció.
+    pub permitidas: usize,
+}
+
+/// `\b` en los dos extremos: sin él casaría dentro de base64 o de un hash.
+static PREFIJOS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
+    [
+        (
+            "github-token",
+            r"\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82})\b",
+        ),
+        ("gitlab-token", r"\bglpat-[A-Za-z0-9_-]{20,}"),
+        ("slack-token", r"\bxox[bp]-[A-Za-z0-9-]{10,}"),
+        ("aws-access-key", r"\bAKIA[A-Z0-9]{16}\b"),
+        ("sk-key", r"\bsk-[A-Za-z0-9_-]{20,}"),
+    ]
+    .into_iter()
+    .map(|(n, r)| (n, Regex::new(r).expect("regex de prefijo válida")))
+    .collect()
+});
+
+static PEM_CABECERA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----").expect("regex PEM válida")
+});
+static BASE64_LINEA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[A-Za-z0-9+/=]{20,}$").expect("regex base64 válida"));
+static DIGITOS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+").expect("regex válida"));
+static ASIGNACION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?i)(?:password|passwd|secret|token|api[_-]?key)\w*\s*[:=]\s*["']?([A-Za-z0-9_+/=.-]{16,})"#,
+    )
+    .expect("regex de asignación válida")
+});
+
+pub fn escanea(texto: &str) -> Escaneo {
+    let lineas: Vec<&str> = texto.lines().collect();
+    let mut e = Escaneo::default();
+    for (i, linea) in lineas.iter().enumerate() {
+        let mut hs = escanea_linea(linea, lineas.get(i + 1).copied(), i + 1);
+        if hs.is_empty() {
+            continue;
+        }
+        if linea.contains(MARCA_PERMITE) {
+            e.permitidas += 1;
+        } else {
+            e.hallazgos.append(&mut hs);
+        }
+    }
+    e
+}
+
+fn escanea_linea(l: &str, siguiente: Option<&str>, n: usize) -> Vec<Hallazgo> {
+    let mut hs = Vec::new();
+    let push = |hs: &mut Vec<Hallazgo>, regla, nivel, muestra| {
+        hs.push(Hallazgo {
+            regla,
+            nivel,
+            linea: n,
+            muestra,
+        })
+    };
+    for (regla, re) in PREFIJOS.iter() {
+        for m in re.find_iter(l) {
+            push(&mut hs, regla, Nivel::A, enmascara(m.as_str()));
+        }
+    }
+    // Un PEM solo cuenta con cuerpo: la cabecera suelta es prosa que la cita.
+    if PEM_CABECERA.is_match(l) && siguiente.is_some_and(|s| BASE64_LINEA.is_match(s.trim())) {
+        push(&mut hs, "private-key", Nivel::A, "private-key".to_string());
+    }
+    for _ in 0..cuenta_tarjetas(l) {
+        push(&mut hs, "card-number", Nivel::A, "card-number".to_string());
+    }
+    // Con un nivel A en la línea, el B sería el mismo secreto dicho dos veces.
+    if hs.is_empty() {
+        for c in ASIGNACION.captures_iter(l) {
+            if !es_valor_trivial(&c[1]) {
+                push(
+                    &mut hs,
+                    "generic-assignment",
+                    Nivel::B,
+                    "generic-assignment".into(),
+                );
+            }
+        }
+    }
+    hs
+}
+
+fn enmascara(valor: &str) -> String {
+    let cabeza: String = valor.chars().take(4).collect();
+    format!("{cabeza}…({})", valor.chars().count())
+}
+
+/// Hash (hex ≥ 32), UUID o cadena de ≤ 2 símbolos distintos (`xxxxxxxx`).
+fn es_valor_trivial(v: &str) -> bool {
+    let mut distintos: Vec<char> = v.chars().collect();
+    distintos.sort_unstable();
+    distintos.dedup();
+    let hex = v.len() >= 32 && v.chars().all(|c| c.is_ascii_hexdigit());
+    let uuid = v.len() == 36
+        && v.char_indices().all(|(i, c)| {
+            matches!(i, 8 | 13 | 18 | 23) == (c == '-') && (c == '-' || c.is_ascii_hexdigit())
+        });
+    hex || uuid || distintos.len() <= 2
+}
+
+/// Runs de dígitos separados por un único espacio o guion, en cualquier
+/// subventana de runs: «pedido 12 4111 1111 1111 1111» no esconde la tarjeta.
+/// Un run pegado a alfanumérico, o precedido de `.`/`,` (mantisa de un
+/// float), no es candidato.
+fn cuenta_tarjetas(l: &str) -> usize {
+    let runs: Vec<(usize, usize)> = DIGITOS.find_iter(l).map(|m| (m.start(), m.end())).collect();
+    let b = l.as_bytes();
+    let mut n = 0;
+    let mut i = 0;
+    while i < runs.len() {
+        let mut digitos = String::new();
+        let mut hallada = None;
+        for j in i..runs.len() {
+            if j > i && !(runs[j].0 == runs[j - 1].1 + 1 && matches!(b[runs[j - 1].1], b' ' | b'-'))
+            {
+                break;
+            }
+            digitos.push_str(&l[runs[j].0..runs[j].1]);
+            if digitos.len() > 19 {
+                break;
+            }
+            if es_tarjeta(&digitos) && borde_ok(l, runs[i].0, runs[j].1) {
+                hallada = Some(j);
+                break;
+            }
+        }
+        match hallada {
+            Some(j) => {
+                n += 1;
+                i = j + 1;
+            }
+            None => i += 1,
+        }
+    }
+    n
+}
+
+fn borde_ok(l: &str, ini: usize, fin: usize) -> bool {
+    let antes = l[..ini].chars().next_back();
+    if antes.is_some_and(|c| c.is_alphanumeric() || c == '.' || c == ',') {
+        return false;
+    }
+    let mut despues = l[fin..].chars();
+    match despues.next() {
+        Some(c) if c.is_alphanumeric() => false,
+        Some('.' | ',') => !despues.next().is_some_and(|c| c.is_ascii_digit()),
+        _ => true,
+    }
+}
+
+fn es_tarjeta(d: &str) -> bool {
+    iin_y_largo_ok(d) && luhn(d)
+}
+
+fn iin_y_largo_ok(d: &str) -> bool {
+    let n = d.len();
+    if n < 13 {
+        return false;
+    }
+    let pref = |k: usize| d[..k].parse::<u32>().unwrap_or(0);
+    if d.starts_with('4') {
+        matches!(n, 13 | 16 | 19)
+    } else if (51..=55).contains(&pref(2)) || (2221..=2720).contains(&pref(4)) {
+        n == 16
+    } else if matches!(pref(2), 34 | 37) {
+        n == 15
+    } else if pref(4) == 6011 || pref(2) == 65 {
+        (16..=19).contains(&n)
+    } else {
+        false
+    }
+}
+
+fn luhn(d: &str) -> bool {
+    let suma: u32 = d
+        .bytes()
+        .rev()
+        .enumerate()
+        .map(|(i, c)| {
+            let x = u32::from(c - b'0');
+            if i % 2 == 1 {
+                let y = x * 2;
+                if y > 9 { y - 9 } else { y }
+            } else {
+                x
+            }
+        })
+        .sum();
+    suma.is_multiple_of(10)
+}
