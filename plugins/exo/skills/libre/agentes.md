@@ -149,7 +149,11 @@ fuera estilo, nombres y preferencias.
 
 Escribe en [REVIEW_FILE], por hallazgo: Critical | Important | Minor, fichero
 y línea, la entrada que lo dispara, qué pasa y qué debería pasar. Sin
-proponer refactors. Cierra con lo que no pudiste juzgar y por qué.
+proponer refactors. La severidad sale del efecto, no de lo rara que sea la
+entrada: Critical si pierde o filtra datos o deja pasar lo que el cambio
+existe para parar; Important si incumple un punto del brief, o si una
+entrada que un usuario puede escribir acaba en un crash o en un código de
+salida que el contrato no prevé; Minor el resto. Cierra con lo que no pudiste juzgar y por qué.
 
 Tu mensaje final: el recuento por severidad, una línea por Critical e
 Important y la ruta del fichero.
