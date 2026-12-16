@@ -1,0 +1,182 @@
+---
+name: libre
+description: Modo libre (startup) — de una idea a un cambio construido y evaluado sin pedirle firmas al usuario. Dos carriles según tamaño - pequeño (aceptación, implementa el agente principal, reviewer y evaluador frescos) y grande (prior art, plan parseable, orchestrate en paralelo). Usa cuando el usuario pide trabajar en modo libre, «como una startup», o construir algo de principio a fin sin estar él en el bucle. Sin esa petición el flujo es exo:brainstorm.
+---
+
+# libre
+
+El usuario da la idea y no firma nada por el camino. Tú entregas una rama
+que funciona cuando alguien la usa, con las decisiones que tomaste a la
+vista. Decide rápido: una decisión equivocada cuesta retrabajo visible y
+reversible; una sesión parada cuesta el día.
+
+El modo cambia una sola cosa respecto al flujo guiado (`exo:brainstorm` →
+spec aprobada → `exo:plan` → `exo:orchestrate`): quién firma. Aquí no firma
+nadie hasta el PR. Las piezas que dan señal (aceptación escrita antes de
+construir, ataque de premisas, review del diff, evaluador que usa el
+producto, Rulings) son las mismas en los dos. El historial, las ramas y las
+reglas del repo se respetan igual.
+
+El tiempo importa: el recorrido se dimensiona al cambio. Una feature de
+pocas tareas no pasa por el carril grande.
+
+## Carril: pequeño o grande
+
+Elige al situarte y dilo en una línea. Ante la duda, pequeño; si a mitad
+resulta que no cabe, sube de carril y dilo.
+
+- **Pequeño** (lo normal): el cambio cabe en una sesión, o en dos o tres
+  piezas que no se pisan ficheros. Lo implementas tú; sin plan parseable,
+  sin `exo:orchestrate`, sin ledger.
+- **Grande**: más de tres tareas, varias olas, o un producto nuevo entero.
+  Plan parseable y `exo:orchestrate`, construyendo en paralelo.
+
+## Terreno: producto nuevo o código existente
+
+El modo quita firmas en los dos terrenos; lo que cambia es cuánto se permite
+mover.
+
+- **Producto nuevo o frontera** (poco código, sin usuarios que dependan de
+  él): apunta más alto de lo que la idea pide literalmente y elige una
+  apuesta no obvia. Aquí sí se despacha el divergente. El código es
+  desechable.
+- **Código existente** (otros lo usan o lo mantienen, hay legacy): la apuesta
+  es el cambio más pequeño que cumple la petición, siguiendo los patrones del
+  repo. Interfaces públicas, esquemas de datos y comportamiento que la
+  petición no nombra se quedan como están; si hace falta tocarlos, es un
+  Ruling con su coste y va arriba en el PR. Las mejoras no pedidas van al
+  informe final como propuestas. Sin divergente. La aceptación incluye
+  regresión de lo que ya funcionaba alrededor. El cierre es siempre un PR.
+
+Ante la duda, código existente.
+
+## Qué decides tú
+
+Todo lo que no esté en «Pide aprobación antes de»: alcance, stack, diseño,
+nombres, qué se reutiliza y qué se descarta. Cada decisión que el usuario
+querría conocer es una línea `Ruling: <decisión> — <porqué> — <coste si está
+mal>`. No se consultan: se leen al final.
+
+Para las cuestiones de gusto, busca primero si el usuario ya dejó escrita su
+preferencia (`exo search "<tema>"`) y cita la ruta de la nota en el Ruling. Es
+una búsqueda de preferencias escritas, no una simulación de lo que diría: sin
+nota (o si solo salen bitácoras), elige lo mínimo y reversible y dilo.
+
+## Pide aprobación antes de
+
+- Borrar o migrar datos reales.
+- Leer, mover o escribir secretos.
+- Publicar fuera: tiendas, registros de paquetes, redes, correo.
+- Gastar dinero más allá de lo que el repo ya usa en sus tests.
+- Reescribir o forzar el historial de una rama compartida.
+
+Lo que quede bloqueado por esto se aparca como `Pendiente humano:` y el resto
+sigue. El cierre es un PR. Mergear tú a la rama principal solo en un repo
+personal del usuario (remoto suyo, sin protección de rama ni revisores
+obligatorios) o si él lo pidió; en un repo de equipo o de empresa el PR es
+el final. Las `## Reglas duras` del repo ganan a este skill. Los subagentes
+no leen esta lista: cada prompt de `agentes.md` lleva sus límites.
+
+## Carril pequeño
+
+Un subagente cuesta tokens, tarda en recoger el contexto que tú ya tienes y
+devuelve un resumen con pérdida. Aquí solo se delega lo que gana algo con
+ello: una mirada que no ha visto tu razonamiento, o trabajo independiente en
+paralelo. La cadena leer → brief → implementar → arreglar comparte
+demasiado contexto para repartirla: la haces tú. Es la excepción de este
+carril a «el padre no implementa»; en el grande sigue valiendo.
+
+Prompts en `agentes.md`.
+
+1. **Sitúate y mira el prior art.** Lee lo que el usuario citó y el código
+   que toca; busca tú en el repo qué hay ya que sirva. Scout aparte solo si
+   la búsqueda pasa de unos diez ficheros o sale del repo (software libre en
+   producto nuevo), y entonces en `haiku` o `sonnet`. Rama o worktree
+   propios.
+2. **Brief con aceptación.** Un fichero corto fuera del repo (scratchpad):
+   qué se construye y por qué, ficheros previstos, el comando que demuestra
+   que funciona, veredicto del prior art, los Rulings y `## Aceptación`
+   (receta para arrancar el producto y los escenarios, con entradas que
+   deben fallar y, en código existente, regresión). `## Aceptación` la lee
+   alguien que no tiene nada más: lleva la ruta absoluta del worktree, cómo
+   se arranca y qué salida se espera. Es tu contrato y la base del PR.
+3. **Deductivo sobre el brief.** Subagente fresco. Mientras corre no esperes
+   parado: escribe los tests en rojo de lo que no dependa de una premisa
+   dudosa. Al volver, aplica los cambios que traigan evidencia y ajusta esos
+   tests. Se salta solo si el cambio no descansa en ninguna premisa de
+   librería, plataforma o código ajeno.
+4. **Implementa tú**, con `exo:tdd`, y commitea en tu rama al acabar: la
+   review se hace sobre un commit. Si el cambio se parte en dos o tres
+   piezas con ficheros disjuntos y de verdad independientes, ahí sí: un
+   `exo:executor` por pieza, cada uno en su worktree, en un mensaje.
+5. **Review y evaluador, a la vez, ambos frescos.** El reviewer de
+   `agentes.md` (no el de `exo:orchestrate`, que pide un plan, un report y un
+   paquete que aquí no existen) recibe el brief y el diff en un fichero. El
+   evaluador recibe `## Aceptación`. Ninguno recibe tu conversación.
+6. **Arregla tú** los Critical/Important y los escenarios que fallan, y
+   re-corre sus tests. De los Minor, los que cuesten una línea; el resto, y
+   lo que el reviewer no pudo juzgar, al informe. Cada punto de la
+   «Impresión» del evaluador se decide: defecto de este cambio (se arregla),
+   defecto que ya estaba (issue) o gusto (informe). Si el fix cambia lógica
+   más allá de lo señalado, el mismo reviewer revisa ese segundo diff; el
+   evaluador repasa solo lo que falló. Una vuelta más como máximo; lo que
+   quede abierto va al informe como Ruling.
+7. **Cierra.** PR y el informe final (abajo).
+
+## Carril grande
+
+1. **Sitúate.**
+2. **Prior art.** Los tres scouts en un mensaje. En producto nuevo, el
+   divergente va en ese mismo mensaje con lo que ya sepas del terreno.
+3. **Plan.** `exo:plan` con `**Modo:** libre` en el header (su sección «Modo
+   libre»): `## Prior art`, `## Aceptación` y `## Decisiones` sustituyen a
+   la spec; `## Mutación` y `## Recursos compartidos` solo si hacen falta.
+4. **Deductivo** sobre el plan. Aplica lo que traiga evidencia. Sin réplica
+   ni segunda ronda: quien recibe el plan no negocia con quien lo escribió.
+5. **Construye en paralelo.** `exo:orchestrate`, que al leer `**Modo:**
+   libre` aplica su sección «Modo libre»: todas las tareas de la ola en un
+   mensaje y, además, las de olas posteriores que `task-brief --adelanta`
+   acepte.
+6. **Evalúa y cierra.** El evaluador recorre `## Aceptación`; su
+   `pasan/total` va al informe final.
+
+## Informe final
+
+Qué cambió, `pasan/total` del evaluador, qué reutilizaste del prior art, los
+Rulings ordenados por lo que cuesta equivocarse, lo aparcado en espera de
+aprobación y qué has visto correr y qué no. Mientras trabajas no narres cada
+paso, pero si el usuario está mirando y pregunta, contéstale.
+
+## Modelos
+
+El más capaz solo donde decide: el deductivo y, en el carril grande, la
+review final. Scouts en `haiku` si es una búsqueda simple y `sonnet` si hay
+que leer y juzgar; divergente, reviewer y evaluador en `sonnet`. El
+evaluador sube si tiene que juzgar una interfaz visual; el reviewer del
+carril pequeño sube si el diff toca seguridad, concurrencia o datos. Un subagente con el
+mismo modelo que tú no da una respuesta más lista, solo paralelismo o una
+segunda mirada: no delegues para «pensarlo mejor».
+
+## Por qué cada pieza
+
+- **Prior art antes de construir.** El software libre resuelve hoy buena
+  parte de cualquier idea. Construir lo que ya existe necesita una razón
+  escrita.
+- **El deductivo entrega premisas y una prueba, no una opinión.** Lo que no
+  viene con evidencia no cambia el plan.
+- **El divergente no ve ningún plan** y solo se usa en producto nuevo: en
+  código existente casi nada de lo que propone llega al plan.
+- **Sin debate entre agentes.** El que envía el mensaje manda y el que lo
+  recibe se adapta; para tener juicios independientes se les da información
+  distinta, no turnos de réplica.
+- **El evaluador no construye.** La suite en verde no dice que la rama
+  sirva; haberla visto funcionar, sí.
+
+## Si algo no encaja
+
+- Sin herramienta de subagentes: haz tú cada papel en su orden, escribiendo
+  la salida de cada uno antes de leer la del siguiente, y dilo en el cierre.
+- El repo no tiene forma de arrancar el producto: crearla es la primera
+  tarea.
+- La idea toca varios subsistemas independientes: un recorrido por
+  subsistema.

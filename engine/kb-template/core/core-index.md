@@ -43,7 +43,8 @@ compacta" importa: a cada subagente solo le llegan sus primeros 550 B.
 
 ## Routing de proceso (plugin exo)
 
-`exo:brainstorm` (diseño antes de código) · `exo:plan` (spec → plan) ·
+`exo:brainstorm` (diseño antes de código) · `exo:libre` (modo libre: de la
+idea al plan sin aprobaciones, si el usuario lo pide) · `exo:plan` (spec → plan) ·
 `exo:orchestrate` (ejecutar un plan multi-tarea) · `exo:tdd` (test primero) ·
 `exo:debug` (bug, atasco o terreno desconocido) · `exo:verify` (antes de declarar hecho) ·
 `exo:document` (cierre de sesión) · `exo:distill` (consolidación). Si la

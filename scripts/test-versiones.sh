@@ -65,7 +65,7 @@ elif [ -n "$engine" ]; then
   fi
 fi
 
-# ENGINE_MIN 0.19.0 (plugin 1.36.2): kb-precommit.sh llama `exo secrets --staged`
+# ENGINE_MIN 0.19.0 (plugin 1.37.1): kb-precommit.sh llama `exo secrets --staged`
 # y el skill document cuenta con el gate de secretos de `exo write`; un engine
 # < 0.19 no conoce `secrets` (clap, rc=2) y deja el gate apagado. Antes, 0.18.0
 # (plugin 1.36.0): hooks.json llama `exo hook claude

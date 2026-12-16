@@ -14,13 +14,14 @@ Gold de paridad de movimientos: `evals/prep-m3/gold/`. El detalle de cada
 script vive en su cabecera, que es lo que se mantiene al día; este README
 solo da el mapa.
 
-## Skills (8)
+## Skills (9)
 
 | Skill | Qué hace |
 |---|---|
 | brainstorm | Explora intención, requisitos y diseño en diálogo antes de implementar; termina en spec escrita y aprobada. Trae la plantilla del consultor de campo (`consultor-brief.md`), que usan también plan y la review adversarial de spec. |
+| libre | Modo libre (startup), opt-in: de una idea a un cambio construido y evaluado sin firmas del usuario hasta el PR. Dos carriles: **pequeño** (brief con aceptación, deductivo, implementa el agente principal, reviewer propio y evaluador frescos a la vez; sin plan parseable ni orchestrate) y **grande** (tres scouts, plan con `**Modo:** libre`, deductivo y orchestrate en paralelo con `task-brief --adelanta`). Distingue terreno: en producto nuevo apunta alto y usa el divergente; sobre código existente, cambio mínimo, sin tocar interfaces ni comportamiento no pedidos, regresión en la aceptación y cierre en PR. Sin debate entre agentes. Prompts y límites de cada subagente en `agentes.md`. El flujo guiado (brainstorm con spec aprobada) sigue siendo el default. |
 | plan | De spec a plan-contrato: tareas con ficheros, interfaces y tests con aserciones, **sin cuerpos de código**, para un ingeniero capaz que conoce la interfaz y el test. |
-| orchestrate | Ejecuta planes multi-tarea: un ejecutor fresco por tarea, review en dos etapas por tarea y review final whole-branch, con ledger durable. Scripts en `skills/orchestrate/scripts/`: `task-dag`, `task-brief`, `sdd-workspace`, `red-witness`, `review-package`, `rulings-collect`. Referencias: `olas.md`, `despertar.md`. |
+| orchestrate | Ejecuta planes multi-tarea: un ejecutor fresco por tarea, review en dos etapas por tarea y review final whole-branch, con ledger durable. Si el plan trae `## Aceptación`, cierra con un evaluador que usa el producto. Scripts en `skills/orchestrate/scripts/`: `task-dag`, `task-brief`, `sdd-workspace`, `red-witness`, `review-package`, `rulings-collect`. Referencias: `olas.md`, `despertar.md`. |
 | tdd | Test primero, verlo fallar por la razón esperada, código mínimo, verde, refactor. |
 | debug | Dos puertas: bug o test que falla, y atasco o pre-grind (mismo error ≥3 veces, terreno desconocido). Root cause y recon antes de computar. |
 | verify | Evidencia fresca del comando antes de cualquier claim de «completo» o «arreglado», antes de commitear o aceptar el trabajo de un subagente. |
@@ -85,7 +86,7 @@ Tabla exacta al cableado vivo (una fila por comando de `hooks.json`):
 | exo-hook journal | `PostToolUse:Bash\|PowerShell\|Read\|Edit\|Write\|NotebookEdit` | `exo hook claude PostToolUse \|\| exit 0` | solo log | Anota cada tool_use en el journal de sesión que leen verify y search-first. `Read` entra solo para que search-first cuente una nota abierta bajo la KB. |
 | exo-hook journal (fallo) | `PostToolUseFailure:Bash\|PowerShell\|Edit\|Write\|NotebookEdit` | `exo hook claude PostToolUseFailure \|\| exit 0` | solo log | Igual que el anterior para herramientas que fallan (el test rojo no cuenta como verde). |
 | sdd-wake-guard | `Stop` | `scripts/sdd-wake-guard.sh` | bloquea | Con un ledger SDD activo y tareas de fondo vivas sin cron, pide un `CronCreate` que siga `skills/orchestrate/despertar.md`. |
-| delegar-decision | `Stop` | `scripts/delegar-decision.sh` | bloquea | Bloquea el cierre del padre si cierra con propuesta + petición de visto bueno sin lanzar `Agent`/`Task`. Escape `[reserva: externo\|irreversible\|re-scope\|hecho-del-usuario\|pedido]`; tope de un bloqueo por mensaje humano; requiere `python3`. |
+| delegar-decision | `Stop` | `scripts/delegar-decision.sh` | bloquea | Bloquea el cierre del padre si cierra con propuesta + petición de visto bueno sin lanzar `Agent`/`Task`. El texto del bloqueo ofrece delegar o, en modo libre, decidir y dejar el `Ruling`. Escape `[reserva: externo\|irreversible\|re-scope\|hecho-del-usuario\|pedido]`; tope de un bloqueo por mensaje humano; requiere `python3`. |
 | subagent-bg-guard | `SubagentStop` | `scripts/subagent-bg-guard.sh` | bloquea | Bloquea una vez el cierre de un subagente con tareas de fondo propias vivas y pide `TaskStop` o esperar sobre el log. |
 
 Los guards de Bash y search-first viven en el engine (`exo hook claude`,
@@ -210,7 +211,7 @@ Vincent — copia literal del LICENSE en `LICENSES/superpowers.LICENSE`) más
 doctrina propia. brainstorm, plan, orchestrate, tdd, debug y verify son obras
 derivadas por destilación de sus fuentes superpowers 6.1.1 + portes de
 6.2.0–6.4.2 (writing-plans, writing-good-tests, Review Focus, Rulings);
-document, distill y la capa de reflejos son fuente propia.
+libre, document, distill y la capa de reflejos son fuente propia.
 
 La escalera anti over-engineering del executor y el pase de over-engineering
 del review (tags `delete|stdlib|native|yagni|shrink`) derivan de
@@ -220,6 +221,7 @@ DietrichGebert — copia literal en `LICENSES/ponytail.LICENSE`).
 | Skill | Absorbe de superpowers (MIT) | Absorbe propio |
 |---|---|---|
 | brainstorm | brainstorming | — |
+| libre | — | propio: prior art, divergente y deductivo como formatos de salida, evaluador separado |
 | plan | writing-plans | — |
 | orchestrate | subagent-driven-development, executing-plans, dispatching-parallel-agents | blindspot pass (de `orchestrate-personal`), reviewer-dispatch escalado al riesgo del diff, ponytail (escalera anti over-engineering, pase de review) |
 | tdd | test-driven-development + writing-good-tests | — |

@@ -42,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/pguerrerolinares/exo/main/install.s
 Requisitos: `git` y `jq`; `curl` y `sha256sum` (o `shasum`) para `install.sh`;
 `python3` para el reflejo `delegar-decision` (sin él se abstiene en silencio).
 `jq` y bash los siguen necesitando los hooks que quedan como `.sh`; los guards
-que ya viven en `exo hook` no. El plugin 1.36 exige un engine ≥ 0.19.0. Ni
+que ya viven en `exo hook` no. El plugin 1.37.1 exige un engine ≥ 0.19.0. Ni
 Rust ni toolchain C. Detalle y camino desde
 fuente: [`docs/instalacion.md`](docs/instalacion.md).
 
@@ -80,7 +80,7 @@ con la consulta: una lista corta para que el agente decida qué nota abre.
 flowchart TB
     subgraph host["Claude Code (host)"]
         direction TB
-        skills["skills/<br/>exo:brainstorm · plan · orchestrate · tdd<br/>debug · verify · document · distill"]
+        skills["skills/<br/>exo:brainstorm · libre · plan · orchestrate · tdd<br/>debug · verify · document · distill"]
         agent["agents/<br/>exo:executor · exo:consultor"]
         hooks["hooks/ + mod register.ts<br/>SessionStart · SubagentStart · SubagentStop<br/>Stop · PreToolUse · prompt.submit/compose"]
     end
@@ -117,7 +117,7 @@ promesa**: nadie ha medido el retrieval de exo en otra lengua.
 
 ## Capa thin: el plugin `exo`
 
-`plugins/exo/` reúne ocho skills de proceso (brainstorm · plan · orchestrate ·
+`plugins/exo/` reúne nueve skills de proceso (brainstorm · libre · plan · orchestrate ·
 tdd · debug · verify · document · distill), dos agentes (`exo:executor`, que
 implementa tareas acotadas, y `exo:consultor`, de solo lectura, para decisiones
 de diseño) y una capa de reflejos: trece hooks (ocho scripts de shell y cinco

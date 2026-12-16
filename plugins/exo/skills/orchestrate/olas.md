@@ -23,6 +23,9 @@ consume, directa o transitivamente, algo que produce la otra (`Interfaces`).
 
 ## Pre-flight: tabla
 
+Flujo guiado. Con `**Modo:** libre` en el plan no hay tabla ni checker:
+`SKILL.md` § Modo libre.
+
 La salida del pre-flight es una tabla en el ledger, no un veredicto: «plan
 limpio» sin filas no es un scan que corriste. Los pares de tareas que
 comparten fichero o interfaz los da `task-dag` (olas y avisos): cópialos, no
@@ -105,7 +108,9 @@ como gap real. Antes de entrar salen dos rutas: los Minor no entran nunca
 un finding plan-mandated o que choca con el texto del plan sale a Ruling del
 orquestador (regla única en `SKILL.md`, con `PR-pendiente` si es caro).
 
-Una ronda = un fix + una re-review acotada; **máximo 5 por tarea**:
+Una ronda = un fix + una re-review acotada; **máximo 5 por tarea** (2 en
+modo libre, y luego un executor fresco rehace la tarea: `SKILL.md` § Modo
+libre):
 
 - **Premisa antes del fix:** un finding con premisa `[NO VERIFICADO]` no entra
   en el fix hasta que tú o un agente barato (haiku) la verifiquéis con un

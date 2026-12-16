@@ -26,6 +26,13 @@ t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
 mkdir -p "$t/home"
 
+# En Windows el engine toma el home de USERPROFILE, no de HOME (exo::home_dir,
+# e5de87e): aislar solo HOME deja a Rust en el perfil real del runner.
+case "$(uname -s)" in
+  MINGW* | MSYS*) perfil=(USERPROFILE="$(cygpath -w "$t/home")") ;;
+  *) perfil=() ;;
+esac
+
 norm() {
   case "$(uname -s)" in
     MINGW* | MSYS*) cygpath -u "$1" ;;
@@ -42,7 +49,7 @@ caso() {
   local nombre=$1
   shift
   local limpio=(env -u EXO_STATE_DIR -u REFLEX_LOG_FILE -u EXO_RULES_DIR -u EXO_INDEX_LOG -u REFLEX_CANARY_FILE
-    HOME="$t/home" EXO_CONFIG="$t/sin-config.toml" "$@")
+    HOME="$t/home" ${perfil[@]+"${perfil[@]}"} EXO_CONFIG="$t/sin-config.toml" "$@")
   local json
   # Sin config.toml el envelope sale igual pero con rc!=0: se lee stdout e ignora el rc.
   json=$("${limpio[@]}" "$exo" config --json 2>/dev/null || true)
