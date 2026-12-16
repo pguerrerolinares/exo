@@ -41,7 +41,7 @@
 # ledger (`Ola K: cierre — verde`, escrito por wave-close); no hay --force ni --no-ci que lo salte.
 #
 # `wave-close PLAN K` cierra la ola K por script: ejecuta CADA comando de `## Cierre de ola`
-# del ledger (`bash -c` en la raíz del repo, sin pipe: el exit es el del comando), anexa
+# del ledger, o del plan si el ledger no trae la sección (`bash -c` en la raíz del repo, sin pipe: el exit es el del comando), anexa
 # `Ola K: cierre — <cmd>: exit=N (<última línea>)` por comando y la línea resumen
 # `Ola K: cierre — verde (n/n) @<sha>` o `— ROJO (m/n)`. Exit = nº de comandos rojos; sin
 # sección o sin comandos => 1. task-brief niega el brief de la ola K+1 sin ese `verde`.
@@ -138,13 +138,18 @@ fi
 if [ "$wc" = 1 ]; then
   ledger="$dir/progress.md"
   cmds=()
-  if [ -f "$ledger" ]; then
+  # El ledger manda (un Ruling del pre-flight puede haber fijado los comandos); sin sección en
+  # él, valen los del plan: en modo libre no hay pre-flight que los copie.
+  for src in "$ledger" "$plan"; do
+    [ -f "$src" ] && [ "${#cmds[@]}" -eq 0 ] || continue
     while IFS= read -r c; do cmds+=("$c"); done < <(awk '
-      /^## / { insec = ($0 ~ /^## Cierre de ola[ \t]*$/); next }
+      /^```/ { infence = !infence; next }
+      infence { next }
+      /^#+[ \t]/ { insec = ($0 ~ /^## Cierre de ola[ \t]*$/); next }
       insec && /^[ \t]*[-*][ \t]/ && match($0, /`[^`]+`/) { print substr($0, RSTART + 1, RLENGTH - 2) }
-    ' "$ledger")
-  fi
-  [ "${#cmds[@]}" -gt 0 ] || { echo "sin comandos en '## Cierre de ola' del ledger ($ledger)" >&2; exit 1; }
+    ' "$src")
+  done
+  [ "${#cmds[@]}" -gt 0 ] || { echo "sin comandos en '## Cierre de ola' del ledger ($ledger) ni del plan ($plan)" >&2; exit 1; }
   red=0
   for c in "${cmds[@]}"; do
     rc=0; o=$(cd -- "$root" && bash -c "$c" </dev/null 2>&1) || rc=$?

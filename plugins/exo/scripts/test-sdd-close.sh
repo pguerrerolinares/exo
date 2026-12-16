@@ -174,6 +174,16 @@ if [ "$RC" = 2 ] && grep -qxF 'Ola 1: cierre — echo roto; exit 3: exit=3 (roto
 
 mkrepo w3; printf '# SDD ledger\n' > "$WS/progress.md"; wclose 1
 if [ "$RC" = 1 ] && ! grep -q 'cierre' "$WS/progress.md"; then pass wave_close_sin_seccion_exit1; else fail wave_close_sin_seccion_exit1 "rc=$RC $OUT"; fi
+# Modo libre: sin sección en el ledger valen los comandos del plan; si el ledger la trae, manda él.
+PLAN3=$'# Plan\n\n## Cierre de ola\n\n- `echo del-plan` → ok\n\n```\n## Cierre de ola\n- `false`\n```\n\n## Task 1: a\n\n**Files:**\n- Create: `a.txt`\n'
+mkrepo w3c; printf '%s' "$PLAN3" > "$REPO/docs/plan.md"; printf '# SDD ledger\n' > "$WS/progress.md"; wclose 1
+if [ "$RC" = 0 ] && grep -qxF 'Ola 1: cierre — echo del-plan: exit=0 (del-plan)' "$WS/progress.md" \
+   && grep -q '^Ola 1: cierre — verde (1/1)' "$WS/progress.md"; then
+  pass wave_close_cae_al_plan; else fail wave_close_cae_al_plan "rc=$RC $OUT"; fi
+mkrepo w3d; printf '%s' "$PLAN3" > "$REPO/docs/plan.md"
+printf '# SDD ledger\n\n## Cierre de ola\n- `echo del-ledger`\n' > "$WS/progress.md"; wclose 1
+if [ "$RC" = 0 ] && grep -q 'cierre — echo del-ledger: exit=0' "$WS/progress.md" && ! grep -q 'del-plan' "$WS/progress.md"; then
+  pass wave_close_ledger_manda; else fail wave_close_ledger_manda "rc=$RC $OUT"; fi
 mkwave w3b '- `true`'; wclose x
 if [ "$RC" = 2 ]; then pass wave_close_k_invalida_exit2; else fail wave_close_k_invalida_exit2 "rc=$RC $OUT"; fi
 

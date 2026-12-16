@@ -1,0 +1,1585 @@
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+index 1e367d2..4dba80a 100644
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -5,7 +5,7 @@
+   "plugins": [
+     { "name": "exo", "source": "./plugins/exo",
+       "description": "Framework de trabajo agéntico con memoria persistente: ocho skills de proceso, los agentes executor y consultor y la capa de reflejos con reglas duras.",
+-      "version": "1.36.1",
++      "version": "1.37.0",
+       "author": { "name": "Paul Guerrero", "email": "pguerrerolinares@gmail.com" } }
+   ]
+ }
+diff --git a/README.md b/README.md
+index c54e50d..a39bce0 100644
+--- a/README.md
++++ b/README.md
+@@ -42,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/pguerrerolinares/exo/main/install.s
+ Requisitos: `git` y `jq`; `curl` y `sha256sum` (o `shasum`) para `install.sh`;
+ `python3` para el reflejo `delegar-decision` (sin él se abstiene en silencio).
+ `jq` y bash los siguen necesitando los hooks que quedan como `.sh`; los guards
+-que ya viven en `exo hook` no. El plugin 1.36 exige un engine ≥ 0.18.0. Ni
++que ya viven en `exo hook` no. El plugin 1.37 exige un engine ≥ 0.18.0. Ni
+ Rust ni toolchain C. Detalle y camino desde
+ fuente: [`docs/instalacion.md`](docs/instalacion.md).
+ 
+@@ -89,7 +89,7 @@ flowchart TB
+         direction TB
+         c1["init · config · doctor"]
+         c2["index · rebuild · search · recall · write"]
+-        c3["targets · budget · lint · ratchet · rules · rotate · stale"]
++        c3["targets · budget · lint · ratchet · rules · secrets · rotate · stale"]
+     end
+ 
+     cfg[("~/.exo/config.toml")]
+@@ -99,7 +99,7 @@ flowchart TB
+     pc["pre-commit de la KB"]
+ 
+     host -->|"CLI, envelope JSON v2"| bin
+-    pc -->|"budget · ratchet --staged · rules --check"| bin
++    pc -->|"secrets --staged · budget · ratchet --staged · rules --check"| bin
+     bin -->|lee| cfg
+     bin -->|lee/escribe| db
+     bin -->|lee/escribe| kb
+diff --git a/docs/arquitectura.md b/docs/arquitectura.md
+index 7324bc4..06020d3 100644
+--- a/docs/arquitectura.md
++++ b/docs/arquitectura.md
+@@ -329,13 +329,41 @@ y no indexa (lo absorbe el `--refresh` del recall siguiente).
+   cuerpo ya está en la nota (re-append duplicado). `--create` crea la bitácora
+   si no existe, con `tier: log` y `tags: [bitacora]`.
+ 
++**Gate de secretos** (`engine/src/secretos.rs`, #281). Los dos subcomandos
++inspeccionan el texto —y el título, el directorio, el tier y el permalink—
++**antes que cualquier otro gate**: si hablara primero el dup-gate, el `--force`
++con el que se salta se llevaría por delante un secreto que nadie ha visto. Es
++determinista, sin modelo. Busca:
++
++- tokens con prefijo: `gh[pousr]_`, `github_pat_`, `glpat-`, `sk-`,
++  `xox[abeprs]-`, `AKIA`/`ASIA`;
++- la cabecera `-----BEGIN … PRIVATE KEY-----`;
++- asignaciones `password`/`token`/`secret`/`api_key`… con `=` o `:` y un valor de
++  12 caracteres o más con letras y dígitos (16 o más si no lleva dígitos); los
++  placeholders (`$VAR`, `<…>`, `***`, `…`) no cuentan;
++- números de tarjeta: prefijo de emisor, longitud y Luhn.
++
++El rechazo es `reason: "secret"` con `secrets: [{pattern, line, redacted,
++known}]` (`line` nulo = título o ruta). **El valor nunca se imprime.** Lo que ya
++está en HEAD de la KB (`known: true`) avisa y no bloquea: auto-distill y los
++appends desde un sidecar mueven bloques verbatim. Para un falso positivo,
++`<!-- exo-secret-ok -->` exime esa línea, aquí y en el pre-commit. `--force`
++también escribe y deja `secrets` en el envelope, pero salta los demás gates y el
++pre-commit volverá a parar lo escrito.
++
++Medido el 2026-12-16 sobre la KB del autor (290 notas) y las 54.114 líneas `.md`
++añadidas en su historial: dos hallazgos, los dos fixtures de test de un
++redactor; y cero sobre 60.000 líneas sintéticas con SHA1, SHA256, UUID y
++timestamp. No detecta contraseñas cortas o con espacios, JWT sueltos, URLs con
++credenciales ni prefijos de otros proveedores.
++
+ Un gate rechazado no es un error: sale con **exit 3** (frente al 1 de error
+ real), con el detalle en el envelope, y `--force` es la vía de excepción, que
+ queda registrada (`forced: true`) para ser auditable.
+ 
+ ### 3.8 Gates de la KB
+ 
+-Cinco comprobaciones sobre la KB, todas con el mismo contrato: imprimen el
++Seis comprobaciones sobre la KB, todas con el mismo contrato: imprimen el
+ informe entero y luego gatean con **exit 3** si hay hallazgos.
+ 
+ | Gate | Qué vigila | Notas |
+@@ -344,17 +372,20 @@ informe entero y luego gatean con **exit 3** si hay hallazgos.
+ | `exo ratchet` | Que ningún techo de tamaño declarado suba respecto al último commit. Los sellos viven en `.kbx-ratchet.json` en la raíz de la KB | `--seal` los escribe (atómico, `min(sello, declarado)`); `--staged` juzga el índice de git en vez del working tree. Sin historia de git se abstiene con exit 0 |
+ | `exo lint` | Salud de la KB: `orphan`, `bad_frontmatter`, `broken_link`, `duplicate_dir`, `budget_exceeded`, `index_stale` | `--baseline <otra-raíz>` compara contra otro árbol (p. ej. el checkout principal) y gatea solo por hallazgos nuevos; construye un índice en memoria, sin embeddings ni `--db` |
+ | `exo rules --check` | Que ninguna nota supere el máximo de 10 reglas duras por sección (§4.2) | Ignora `--cwd` y no invoca git. `--coverage` es el informe de cobertura por nota; solo informa, sale 0 |
++| `exo secrets` | Que no haya secretos, con los patrones de §3.7 | Sin flags audita las notas del working tree. `--staged` juzga **todos** los ficheros de texto staged, no solo `.md`, y solo gatea por lo que no está ya en HEAD; lo conocido se lista igual |
+ | `plugins/exo/scripts/kb-precommit.sh` | Compone los anteriores en el pre-commit de la KB | Ver abajo |
+ 
+ `kb-precommit.sh` se instala por symlink en `<kb>/.git/hooks/pre-commit`. Juzga
+-el **índice de git**, no el working tree: corre `exo ratchet --staged`, corre
++el **índice de git**, no el working tree: corre `exo secrets --staged` (cubre los
++`Edit` directos, que no pasan por `exo write`) y `exo ratchet --staged`, corre
+ `exo budget` y `exo rules --check` sobre un snapshot materializado con
+ `git checkout-index` (así una nota que otra sesión edita a medias en el disco
+ no bloquea este commit) y comprueba el frontmatter de lo staged (`tier`
+ siempre; `tags` solo en notas nuevas). Es **fail-closed**: sin un `exo`
+ ejecutable, el commit se bloquea; el escape consciente es `git commit
+ --no-verify`. Si el engine es anterior a `rules --check`, avisa y no bloquea
+-por esa parte. `exo doctor` tiene el check `kb_precommit_hook` para saber si
++por esa parte; igual si no conoce `secrets` (lo sondea con `secrets --help`, y
++con el verbo presente cualquier fallo bloquea). `exo doctor` tiene el check `kb_precommit_hook` para saber si
+ está instalado.
+ 
+ El resto de subcomandos de mantenimiento: `exo rotate` divide una bitácora
+@@ -377,14 +408,15 @@ fuente de verdad de los flags.
+ | `exo index` | Indexado incremental por mtime | `--db`, `--kb`, `--json` |
+ | `exo rebuild` | Borra la DB y reconstruye desde cero | `--db`, `--kb`, `--json` |
+ | `exo search <query>` | Búsqueda FTS / vector / hybrid | `--type` (default `hybrid`), `--limit` (10), `--min-similarity`, `--bonus`, `--fts-scale`, `--db`, `--kb`, `--json` |
+-| `exo write new` | Nota nueva con dup-gate | `--dir`, `--title`, `--from`, `--tier`, `--force`, `--db`, `--kb`, `--json` |
+-| `exo write append <permalink>` | Append a bitácora con gate de tier | `--from`, `--create`, `--force`, `--db`, `--kb`, `--json` |
++| `exo write new` | Nota nueva con gate de secretos y dup-gate | `--dir`, `--title`, `--from`, `--tier`, `--force`, `--db`, `--kb`, `--json` |
++| `exo write append <permalink>` | Append a bitácora con gate de secretos y de tier | `--from`, `--create`, `--force`, `--db`, `--kb`, `--json` |
+ | `exo recall` | Bloque de arranque o consulta híbrida | `--query`, `--limit` (5), `--cap-bytes` (2048), `--content`, `--note`, `--refresh`, `--min-similarity`, `--db`, `--kb`, `--json` |
+ | `exo targets <tema>` | Candidatas de la KB para un tema. Solo lectura | `--limit` (10), `--db`, `--kb`, `--json` |
+ | `exo rules` | Reglas duras del repo del cwd (y las globales), leídas de la KB. Solo lectura; un skip sale con 0 | `--cwd`, `--check`, `--coverage`, `--kb`, `--json` |
+ | `exo budget` | Gate de presupuesto de bytes por tier (exit 3) | `--kb`, `--json` |
+ | `exo lint` | Gate de salud de la KB (exit 3) | `--db`, `--kb`, `--baseline`, `--json` |
+ | `exo ratchet` | Gate del trinquete de techos (exit 3) | `--kb`, `--seal`, `--staged`, `--json` |
++| `exo secrets` | Gate de secretos (exit 3) | `--kb`, `--staged`, `--json` |
+ | `exo rotate` | Rota una bitácora `tier: log` a frío/caliente. Dry-run sin `--apply` | `--hot-bytes` (40960), `--apply`, `--kb`, `--json` |
+ | `exo stale` | Urgencia de actualización por nota. Solo lectura | `--now`, `--db`, `--kb`, `--json` |
+ | `exo hook <harness> <evento>` | Procesa un evento de herramienta de un agente: lee su JSON por stdin y escribe la respuesta por stdout. Harnesses `claude` y `codex` (eventos como `SessionStart`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`; los de Codex en §4.3.1); cualquier otro valor se ignora. **Siempre sale con 0** | – (sin flags; lo invoca la config de hooks del agente) |
+diff --git a/docs/instalacion.md b/docs/instalacion.md
+index c50382d..24fa0d5 100644
+--- a/docs/instalacion.md
++++ b/docs/instalacion.md
+@@ -339,6 +339,8 @@ orden, está en [`instalar-con-agente.md`](instalar-con-agente.md) (paso 4).
+    Alternativa manual: `claude plugin marketplace update exo` y
+    `claude plugin update exo@exo`, y reiniciar.
+ 2. **Gate de pre-commit de la KB.** `exo init` no lo instala. El gate corre
++   `exo secrets --staged` (tokens, claves privadas, contraseñas y tarjetas;
++   exige un engine ≥ 0.19.0, uno anterior solo avisa),
+    `exo ratchet --staged` (los techos solo bajan), `exo budget` y
+    `exo rules --check` sobre lo staged, y comprueba que cada nota `.md`
+    nueva o modificada declara `tier` (y `tags`, obligatorio en las nuevas).
+diff --git a/docs/instalar-con-agente.md b/docs/instalar-con-agente.md
+index 21d5a6e..2e4fe98 100644
+--- a/docs/instalar-con-agente.md
++++ b/docs/instalar-con-agente.md
+@@ -153,7 +153,7 @@ booleano); si la usas, comprueba después que el aviso desaparece. Detalle en
+ [`instalacion.md` §5](instalacion.md#5-instalar-el-plugin-de-claude-code-capa-thin).
+ 
+ **Gate de pre-commit de la KB** (`exo init` no lo instala). En cada commit
+-corre los techos de bytes (`budget` y `ratchet`), `rules --check` y la
++corre el gate de secretos (`exo secrets --staged`), los techos de bytes (`budget` y `ratchet`), `rules --check` y la
+ validación de `tier` y `tags` del frontmatter. Shim que delega en el script
+ del plugin y sigue sus actualizaciones (en Windows `ln -s` copia en vez de
+ enlazar). **El `chmod +x` es obligatorio**: sin él git ignora el hook, el
+diff --git a/engine/Cargo.lock b/engine/Cargo.lock
+index 82c5167..ec5b67f 100644
+--- a/engine/Cargo.lock
++++ b/engine/Cargo.lock
+@@ -528,7 +528,7 @@ checksum = "d817e038c30374a4bcb22f94d0a8a0e216958d4c3dcde369b1439fec4bdda6e6"
+ 
+ [[package]]
+ name = "exo"
+-version = "0.18.0"
++version = "0.19.0"
+ dependencies = [
+  "anyhow",
+  "clap",
+diff --git a/engine/Cargo.toml b/engine/Cargo.toml
+index feb3c06..07e98ed 100644
+--- a/engine/Cargo.toml
++++ b/engine/Cargo.toml
+@@ -1,6 +1,6 @@
+ [package]
+ name = "exo"
+-version = "0.18.0"
++version = "0.19.0"
+ edition = "2024"
+ license = "MIT"
+ # Mínimo verificado empíricamente con cargo check --all-targets --locked:
+diff --git a/engine/src/escritor.rs b/engine/src/escritor.rs
+index 9f8b689..2a3af03 100644
+--- a/engine/src/escritor.rs
++++ b/engine/src/escritor.rs
+@@ -39,6 +39,11 @@ pub enum Rechazo {
+         cabeceras: Vec<String>,
+         generica: bool,
+     },
++    /// El texto (o el título, el directorio, el permalink) lleva algo con forma
++    /// de credencial. Los valores vienen redactados (`secretos::Hallazgo`).
++    Secreto {
++        hallazgos: Vec<crate::secretos::Hallazgo>,
++    },
+ }
+ 
+ impl std::fmt::Display for Rechazo {
+@@ -88,6 +93,19 @@ impl std::fmt::Display for Rechazo {
+                 },
+                 cabeceras.join("; ")
+             ),
++            Rechazo::Secreto { hallazgos } => write!(
++                f,
++                "parece llevar un secreto ({}). Quítalo del texto (y rota la credencial si es real). \
++                 Si es un falso positivo, pon `<!-- {} -->` en esa línea: --force también escribe, \
++                 pero salta los demás gates y el pre-commit de la KB lo volverá a parar",
++                hallazgos
++                    .iter()
++                    .filter(|h| !h.conocido)
++                    .map(|h| h.to_string())
++                    .collect::<Vec<_>>()
++                    .join("; "),
++                crate::secretos::MARCA
++            ),
+         }
+     }
+ }
+@@ -127,10 +145,36 @@ impl Rechazo {
+                 "reason": if *generica { "generic_header" } else { "bad_header" },
+                 "cabeceras": cabeceras,
+             }),
++            Rechazo::Secreto { hallazgos } => serde_json::json!({
++                "reason": "secret",
++                "secrets": hallazgos,
++            }),
+         }
+     }
+ }
+ 
++/// Gate de secretos. Va ANTES que cualquier otro gate: si hablara primero el
++/// dup-gate, el `--force` con el que se salta se llevaría por delante un secreto
++/// que nadie ha visto. Lo que ya está en HEAD de la KB no bloquea (auto-distill
++/// y los appends desde un sidecar mueven bloques verbatim). Devuelve los
++/// hallazgos que no han frenado —conocidos o forzados— para declararlos.
++pub fn gate_secretos(
++    kb: &Path,
++    fuera_del_cuerpo: &[&str],
++    cuerpo: &str,
++    forzar: bool,
++) -> Result<Vec<crate::secretos::Hallazgo>> {
++    let mut hallazgos = crate::secretos::evalua(kb, &fuera_del_cuerpo.join("\n"))?;
++    for h in &mut hallazgos {
++        h.linea = None;
++    }
++    hallazgos.extend(crate::secretos::evalua(kb, cuerpo)?);
++    if !forzar && hallazgos.iter().any(|h| !h.conocido) {
++        return Err(Rechazo::Secreto { hallazgos }.into());
++    }
++    Ok(hallazgos)
++}
++
+ /// Candidata duplicada devuelta por el dup-gate.
+ #[derive(Debug, Clone, Serialize)]
+ pub struct Candidata {
+@@ -165,6 +209,10 @@ pub struct Escritura {
+     /// ruido; una vía de excepción sin rastro es peor).
+     #[serde(rename = "forced")]
+     pub forzado: bool,
++    /// Secretos que se han escrito igualmente: forzados, o ya presentes en HEAD
++    /// (`known`). Ausente si no hay.
++    #[serde(rename = "secrets", skip_serializing_if = "Vec::is_empty")]
++    pub secretos: Vec<crate::secretos::Hallazgo>,
+ }
+ 
+ /// Slug de un título, réplica del **diseño** de permalinks de basic-memory
+@@ -323,9 +371,16 @@ pub struct NuevaNota<'a> {
+ /// Crea una nota nueva. `cuerpo` puede traer frontmatter propio: se conserva
+ /// **literal** y solo se le añaden delante las claves que falten (M4-03).
+ /// Nunca sobrescribe un fichero existente — eso es error duro, no gate: lo
+-/// correcto ante una colisión es append o edit. Si `dup_candidatas` llega no
+-/// vacío, `Rechazo::Duplicada` sin tocar el disco.
++/// correcto ante una colisión es append o edit. Con un secreto
++/// (`gate_secretos`) o si `dup_candidatas` llega no vacío, `Rechazo` sin tocar
++/// el disco.
+ pub fn escribe_nueva(n: &NuevaNota) -> Result<Escritura> {
++    let secretos = gate_secretos(
++        n.kb,
++        &[n.dir, n.titulo, n.tier.unwrap_or_default()],
++        n.cuerpo,
++        n.forzado,
++    )?;
+     if !n.dup_candidatas.is_empty() {
+         return Err(Rechazo::Duplicada {
+             candidatas: n
+@@ -381,6 +436,7 @@ pub fn escribe_nueva(n: &NuevaNota) -> Result<Escritura> {
+         frontmatter_completado: completado,
+         frontmatter_faltante,
+         forzado: n.forzado,
++        secretos,
+     })
+ }
+ 
+@@ -389,13 +445,14 @@ pub fn escribe_nueva(n: &NuevaNota) -> Result<Escritura> {
+ /// (`log/exo-bitacora.md` ~14 KB, el backlog ~33 KB) y `Edit` obligaría a
+ /// cargarlas enteras en cada cierre de sesión.
+ ///
+-/// Rechaza salvo `forzar` si la nota destino no es `tier: log` (§7.1), si el
++/// Rechaza salvo `forzar` si el texto lleva un secreto (`gate_secretos`), si la nota destino no es `tier: log` (§7.1), si el
+ /// bloque excede el tope de líneas o trae cabeceras mal formadas o genéricas
+ /// (`valida_formato_append`), o si trae una cabecera `## ` que la nota viva ya
+ /// tiene (el tier manda).
+ /// Para leer el `tier` toca el head del fichero; para las cabeceras recorre la
+ /// nota línea a línea con `BufRead`, sin cargarla entera.
+ pub fn escribe_append(kb: &Path, ruta_rel: &str, texto: &str, forzar: bool) -> Result<Escritura> {
++    let secretos = gate_secretos(kb, &[], texto, forzar)?;
+     let ruta_abs = kb.join(ruta_rel);
+     if !ruta_abs.exists() {
+         anyhow::bail!(
+@@ -441,6 +498,7 @@ pub fn escribe_append(kb: &Path, ruta_rel: &str, texto: &str, forzar: bool) -> R
+         frontmatter_completado: Vec::new(),
+         frontmatter_faltante: Vec::new(),
+         forzado: forzar,
++        secretos,
+     })
+ }
+ 
+diff --git a/engine/src/gitx.rs b/engine/src/gitx.rs
+index c74ec77..85c2fac 100644
+--- a/engine/src/gitx.rs
++++ b/engine/src/gitx.rs
+@@ -273,6 +273,68 @@ pub fn md_staged(dir: &Path) -> Result<Vec<String>> {
+         .collect())
+ }
+ 
++/// Rutas (relativas a `dir`, con `/`) de TODOS los ficheros staged que cambian
++/// respecto a HEAD, no solo `.md`. Con `-z`: sin él git entrecomilla en octal
++/// los nombres no ASCII y la ruta no se puede volver a pedir.
++pub fn staged(dir: &Path) -> Result<Vec<String>> {
++    let salida = Command::new("git")
++        .arg("-C")
++        .arg(dir)
++        .args([
++            "diff",
++            "--cached",
++            "--no-renames",
++            "--no-ext-diff",
++            "--relative",
++            "--ignore-submodules=all",
++            "--name-only",
++            "-z",
++            "--diff-filter=ACMRT",
++        ])
++        .env("LC_ALL", "C")
++        .env("LANG", "C")
++        .output()
++        .with_context(|| format!("invocar git diff --cached en {}", dir.display()))?;
++    if !salida.status.success() {
++        bail!(
++            "git diff --cached en {}: {}",
++            dir.display(),
++            String::from_utf8_lossy(&salida.stderr).trim()
++        );
++    }
++    String::from_utf8(salida.stdout)
++        .context("git diff --cached devolvió una ruta no UTF-8")
++        .map(|s| {
++            s.split('\0')
++                .filter(|r| !r.is_empty())
++                .map(str::to_string)
++                .collect()
++        })
++}
++
++/// ¿Aparece `texto` (una línea, literal) en algún fichero de HEAD bajo `dir`?
++/// `Ok(false)` también sin repo o sin HEAD: no hay línea base. El patrón va por
++/// stdin, nunca por argv, donde lo vería cualquier `ps`.
++pub fn en_head(dir: &Path, texto: &str) -> Result<bool> {
++    use std::io::Write;
++    let mut hijo = Command::new("git")
++        .arg("-C")
++        .arg(dir)
++        .args(["grep", "-q", "-F", "-f", "-", "HEAD"])
++        .stdin(std::process::Stdio::piped())
++        .stdout(std::process::Stdio::null())
++        .stderr(std::process::Stdio::null())
++        .spawn()
++        .with_context(|| format!("invocar git grep en {}", dir.display()))?;
++    // Sin repo, git muere sin leer stdin: EPIPE no es un fallo, es «no está».
++    let _ = hijo
++        .stdin
++        .take()
++        .expect("stdin con pipe")
++        .write_all(format!("{texto}\n").as_bytes());
++    Ok(hijo.wait().context("esperar a git grep")?.success())
++}
++
+ /// Epoch (segundos unix, fecha de COMMITTER `%ct` — mismo campo que
+ /// `indexer::git_epoch_de`, nunca `%at` de autor, que puede diferir en un
+ /// rebase/amend) del último commit que tocó cada ruta bajo `dir`, en una
+diff --git a/engine/src/lib.rs b/engine/src/lib.rs
+index 306c4b0..274548b 100644
+--- a/engine/src/lib.rs
++++ b/engine/src/lib.rs
+@@ -28,6 +28,7 @@ pub mod reglas;
+ pub mod rotacion;
+ pub mod rutas;
+ pub mod schema;
++pub mod secretos;
+ pub mod setup_codex;
+ pub mod state;
+ pub mod trinquete;
+diff --git a/engine/src/main.rs b/engine/src/main.rs
+index fc3da50..3a89a68 100644
+--- a/engine/src/main.rs
++++ b/engine/src/main.rs
+@@ -96,6 +96,10 @@ enum Comando {
+     /// deudas informativas no lo rompen. Sin historia de git se abstiene y
+     /// sale con 0.
+     Ratchet(ArgsRatchet),
++    /// Busca secretos en la KB: tokens, claves privadas, contraseñas y números
++    /// de tarjeta. Nunca imprime el valor. Sale con 3 si hay hallazgos. Una
++    /// línea con `<!-- exo-secret-ok -->` queda exenta.
++    Secrets(ArgsSecrets),
+     /// Divide una bitácora `tier: log` en frío (a `archive/log/`) y
+     /// caliente (que se queda). Sin `--apply` es un dry-run: no toca disco.
+     /// Solo barre el nivel superior de `log/` — igual que kbx, sin recursión.
+@@ -134,13 +138,16 @@ enum ComandoSetup {
+ #[derive(Subcommand)]
+ enum ComandoWrite {
+     /// Crea una nota nueva con frontmatter completo y permalink derivado del
+-    /// título. Rechaza (exit 3) si hay candidatas duplicadas, salvo `--force`.
++    /// título. Rechaza (exit 3) si el texto o el título llevan un secreto
++    /// (token, clave privada, contraseña, tarjeta) o si hay candidatas
++    /// duplicadas, salvo `--force`.
+     /// `title` y `permalink` se escriben entre comillas simples; si el
+     /// frontmatter resultante (incluido el del `--from`) no es YAML válido,
+     /// falla sin escribir nada.
+     New(ArgsWriteNew),
+     /// Anexa al final de una bitácora sin releerla. Rechaza (exit 3) si el
+-    /// destino no es `tier: log`, salvo `--force`.
++    /// texto lleva un secreto o si el destino no es `tier: log`, salvo
++    /// `--force`.
+     Append(ArgsWriteAppend),
+ }
+ 
+@@ -202,7 +209,8 @@ struct ArgsWriteNew {
+     /// `tier` del frontmatter (core|stable|log).
+     #[arg(long)]
+     tier: Option<String>,
+-    /// Salta el dup-gate de similitud. JAMÁS salta una colisión de fichero.
++    /// Salta el dup-gate de similitud y el gate de secretos (que quedan
++    /// listados en `secrets` del envelope). JAMÁS salta una colisión de fichero.
+     #[arg(long)]
+     force: bool,
+     /// Emite el resultado como envelope JSON en stdout.
+@@ -226,7 +234,8 @@ struct ArgsWriteAppend {
+     /// Crea la bitácora (`tier: log`) si no existe.
+     #[arg(long = "create")]
+     crea: bool,
+-    /// Anexa aunque el destino no sea `tier: log`. Queda registrado en el
++    /// Anexa aunque el destino no sea `tier: log` o el texto lleve un secreto
++    /// (que se lista en `secrets` del envelope). Queda registrado en el
+     /// envelope (`forced: true`) para que la excepción sea auditable.
+     #[arg(long)]
+     force: bool,
+@@ -498,6 +507,21 @@ struct ArgsRatchet {
+     json: bool,
+ }
+ 
++#[derive(clap::Args)]
++struct ArgsSecrets {
++    /// Raíz de la KB. Precedencia: flag > $EXO_KB > config.
++    #[arg(long)]
++    kb: Option<PathBuf>,
++    /// Juzga los ficheros staged (todos, no solo `.md`) en vez de las notas del
++    /// working tree, para el pre-commit. Lo que ya está en HEAD se informa pero
++    /// no gatea.
++    #[arg(long)]
++    staged: bool,
++    /// Emite el resultado como envelope JSON en stdout.
++    #[arg(long)]
++    json: bool,
++}
++
+ #[derive(clap::Args)]
+ struct ArgsRotate {
+     /// Raíz de la KB. Precedencia: flag > $EXO_KB > config.
+@@ -577,6 +601,7 @@ fn quiere_json(c: &Comando) -> bool {
+         Comando::Budget(a) => a.json,
+         Comando::Lint(a) => a.json,
+         Comando::Ratchet(a) => a.json,
++        Comando::Secrets(a) => a.json,
+         Comando::Rotate(a) => a.json,
+         Comando::Doctor(a) => a.json,
+         Comando::Stale(a) => a.json,
+@@ -604,6 +629,7 @@ fn ejecuta(comando: Comando) -> Result<()> {
+         Comando::Budget(args) => budget_cmd(args),
+         Comando::Lint(args) => lint_cmd(args),
+         Comando::Ratchet(args) => ratchet_cmd(args),
++        Comando::Secrets(args) => secrets_cmd(args),
+         Comando::Rotate(args) => rotate_cmd(args),
+         Comando::Doctor(args) => doctor_cmd(args),
+         Comando::Stale(args) => stale_cmd(args),
+@@ -961,6 +987,10 @@ fn write_append_cmd(args: ArgsWriteAppend) -> Result<()> {
+     let db = resuelve_db(args.db)?;
+     let texto = lee_from(&args.from)?;
+ 
++    // También aquí, además de en `escribe_append`: `--create` escribe la
++    // bitácora antes de anexar, y un rechazo posterior la dejaría vacía.
++    exo::escritor::gate_secretos(&kb, &[&args.permalink], &texto, args.force)?;
++
+     let ruta_rel = match exo::buscador::ruta_de(&db, &args.permalink)? {
+         Some(r) => r,
+         None if args.crea => {
+@@ -1011,7 +1041,7 @@ fn write_append_cmd(args: ArgsWriteAppend) -> Result<()> {
+                     cuerpo: "---\ntags:\n- bitacora\n---\n",
+                     tier: Some("log"),
+                     dup_candidatas: &[],
+-                    forzado: false,
++                    forzado: args.force,
+                 })
+                 .context("crear la bitácora con --create")?;
+                 eprintln!("write: bitácora creada en {rel}");
+@@ -1036,6 +1066,16 @@ fn emite_escritura(esc: exo::escritor::Escritura, json: bool) {
+     if esc.forzado {
+         eprintln!("aviso: escritura forzada (--force); queda registrada en el envelope");
+     }
++    for s in &esc.secretos {
++        eprintln!(
++            "aviso: posible secreto escrito{}: {s}",
++            if s.conocido {
++                " (ya estaba en HEAD de la KB)"
++            } else {
++                " con --force"
++            }
++        );
++    }
+     if !esc.frontmatter_faltante.is_empty() {
+         eprintln!(
+             "aviso: {} nace sin {} en el frontmatter (pasa --tier y pon tags en el --from)",
+@@ -1748,6 +1788,48 @@ fn ratchet_cmd(args: ArgsRatchet) -> Result<()> {
+     Ok(())
+ }
+ 
++/// `exo secrets`: los mismos patrones que el gate de `write`, sobre el árbol o
++/// sobre lo staged. El árbol es una auditoría (cuenta todo); lo staged solo
++/// gatea por lo nuevo, o una nota con un hallazgo viejo no se podría reeditar.
++fn secrets_cmd(args: ArgsSecrets) -> Result<()> {
++    let kb = resuelve_kb(args.kb)?;
++    let informe = if args.staged {
++        exo::secretos::revisa_staged(&kb)?
++    } else {
++        exo::secretos::revisa_arbol(&kb)?
++    };
++    let rompen = informe
++        .iter()
++        .filter(|h| !(args.staged && h.hallazgo.conocido))
++        .count();
++    if args.json {
++        envelope::emite("secrets", serde_json::json!({ "findings": informe }));
++    } else {
++        for h in &informe {
++            println!(
++                "{}:{}: {} ({}){}",
++                h.ruta,
++                h.hallazgo.linea.unwrap_or(0),
++                h.hallazgo.patron,
++                h.hallazgo.muestra,
++                if h.hallazgo.conocido {
++                    " [ya en HEAD]"
++                } else {
++                    ""
++                }
++            );
++        }
++    }
++    if rompen > 0 {
++        return Err(exo::gate::GateFallido {
++            comando: "secrets",
++            detalle: format!("{rompen} posible(s) secreto(s)"),
++        }
++        .into());
++    }
++    Ok(())
++}
++
+ /// `exo ratchet --seal`: escribe `.kbx-ratchet.json` con `min(sello,
+ /// declarado)`. Atómico: se calcula el siguiente
+ /// estado y SUS violaciones de aire ANTES de tocar disco, y solo se escribe
+diff --git a/engine/src/secretos.rs b/engine/src/secretos.rs
+new file mode 100644
+index 0000000..c132ede
+--- /dev/null
++++ b/engine/src/secretos.rs
+@@ -0,0 +1,343 @@
++//! Detector determinista de secretos (#281): tokens con prefijo conocido,
++//! claves privadas, asignaciones `password=`/`token=`/`secret=` con valor largo
++//! y números de tarjeta. Sin modelo.
++//!
++//! Lo consumen `escritor` (antes de escribir) y `exo secrets` (pre-commit de la
++//! KB): un solo juego de patrones para los dos.
++//!
++//! **El valor no sale de aquí**: `Hallazgo::muestra` va redactada y `valor` no
++//! se serializa y se vacía en `evalua`. Un gate que imprime el secreto lo deja
++//! en el log de la sesión, que es otra fuga.
++
++use anyhow::{Context, Result};
++use regex::Regex;
++use serde::Serialize;
++use std::path::Path;
++use std::sync::LazyLock;
++
++/// Excepción por línea para un falso positivo: `<!-- exo-secret-ok -->`. Existe
++/// porque `--force` solo vale para `exo write`: sin ella, lo forzado chocaría
++/// después con el pre-commit, cuya única salida (`--no-verify`) apaga todos los
++/// gates. Cubre la línea entera y queda en el diff.
++pub const MARCA: &str = "exo-secret-ok";
++
++#[derive(Debug, Clone, Serialize)]
++pub struct Hallazgo {
++    #[serde(rename = "pattern")]
++    pub patron: &'static str,
++    /// 1-based en el texto inspeccionado; `None` = no está en el cuerpo
++    /// (título, directorio, permalink).
++    #[serde(rename = "line")]
++    pub linea: Option<usize>,
++    #[serde(rename = "redacted")]
++    pub muestra: String,
++    /// El valor ya está en HEAD de la KB: se informa, no bloquea.
++    #[serde(rename = "known")]
++    pub conocido: bool,
++    /// Líneas que identifican el secreto, para buscarlo en HEAD.
++    #[serde(skip)]
++    valor: Vec<String>,
++}
++
++impl std::fmt::Display for Hallazgo {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        match self.linea {
++            Some(n) => write!(f, "línea {n}: {} ({})", self.patron, self.muestra),
++            None => write!(f, "título o ruta: {} ({})", self.patron, self.muestra),
++        }
++    }
++}
++
++fn re(patron: &str) -> Regex {
++    Regex::new(patron).expect("patrón de secretos válido")
++}
++
++/// Los mínimos van por debajo del largo real de cada familia.
++static PREFIJOS: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
++    vec![
++        ("github_token", re(r"gh[pousr]_[A-Za-z0-9_]{30,}")),
++        ("github_token", re(r"github_pat_[A-Za-z0-9_]{22,}")),
++        ("gitlab_token", re(r"glpat-[A-Za-z0-9_-]{20,}")),
++        ("sk_key", re(r"sk-[A-Za-z0-9_-]{20,}")),
++        ("slack_token", re(r"xox[abeprs]-[A-Za-z0-9-]{20,}")),
++        ("aws_access_key", re(r"(?:AKIA|ASIA)[A-Z0-9]{16}")),
++    ]
++});
++
++static CLAVE_PRIVADA: LazyLock<Regex> =
++    LazyLock::new(|| re(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"));
++
++/// Clave con nombre de credencial + separador + valor. Tolera las comillas de
++/// JSON/YAML, escapadas o no, y la negrita de markdown.
++static ASIGNACION: LazyLock<Regex> = LazyLock::new(|| {
++    re(concat!(
++        r"(?i)(password|passwd|pwd|passphrase|contraseña|token|secret|(?:api|access|secret|private)[_-]?key)",
++        r#"[\\"'`*]*\s*(?::=|=>|=|:)[*]*\s*"#,
++        r#"(?:\\?"(?:bearer )?([^\s"\\]{12,})|'(?:bearer )?([^\s']{12,})|`([^\s`]{12,})"#,
++        r#"|(?:bearer )?([^\s\\"'`<>,;|]{12,}))"#
++    ))
++});
++
++static TARJETA: LazyLock<Regex> = LazyLock::new(|| {
++    re(
++        r"\d{4} \d{4} \d{4} \d{4}|\d{4}-\d{4}-\d{4}-\d{4}|\d{4} \d{6} \d{4,5}|\d{4}-\d{6}-\d{4,5}|\d{14,19}",
++    )
++});
++
++/// Todos los hallazgos del texto, en orden de línea y sin duplicar el mismo
++/// tramo por dos patrones.
++pub fn escanea(texto: &str) -> Vec<Hallazgo> {
++    let lineas: Vec<&str> = texto.lines().collect();
++    let mut salida = Vec::new();
++    for (i, linea) in lineas.iter().enumerate() {
++        if linea.contains(MARCA) {
++            continue;
++        }
++        let mut tramos: Vec<std::ops::Range<usize>> = Vec::new();
++        let mut añade = |patron, muestra: String, valor: Vec<String>| {
++            salida.push(Hallazgo {
++                patron,
++                linea: Some(i + 1),
++                muestra,
++                conocido: false,
++                valor,
++            })
++        };
++
++        if CLAVE_PRIVADA.is_match(linea) {
++            añade(
++                "private_key",
++                "-----BEGIN … PRIVATE KEY-----".into(),
++                bloque_pem(&lineas[i..]),
++            );
++            continue;
++        }
++        for (patron, regex) in PREFIJOS.iter() {
++            for m in regex.find_iter(linea) {
++                if pegado_por_delante(linea, m.start()) || !parece_token(patron, m.as_str()) {
++                    continue;
++                }
++                let corte = m.as_str().find(['_', '-']).map_or(4, |p| p + 1);
++                añade(
++                    patron,
++                    format!("{}…", &m.as_str()[..corte]),
++                    vec![m.as_str().into()],
++                );
++                tramos.push(m.range());
++            }
++        }
++        let mut desde = 0;
++        while let Some(c) = ASIGNACION.captures_at(linea, desde) {
++            let clave = c.get(1).unwrap();
++            let valor = (2..=5).find_map(|g| c.get(g)).unwrap();
++            let literal = c.get(5).is_none();
++            // Se reanuda en el valor, no detrás: `token: https://x/?token=…`.
++            desde = valor.start();
++            if tramos
++                .iter()
++                .any(|t| t.start < valor.end() && valor.start() < t.end)
++                || !parece_credencial(valor.as_str(), literal)
++            {
++                continue;
++            }
++            añade(
++                "credential",
++                format!("{}=…", clave.as_str().to_lowercase()),
++                vec![valor.as_str().into()],
++            );
++            tramos.push(valor.range());
++            desde = valor.end();
++        }
++        let mut desde = 0;
++        while let Some(m) = TARJETA.find_at(linea, desde) {
++            if es_tarjeta(linea, &m) && !tramos.iter().any(|t| t.contains(&m.start())) {
++                let d = m.as_str();
++                añade(
++                    "card_number",
++                    format!("…{}", &d[d.len() - 4..]),
++                    vec![d.into()],
++                );
++                desde = m.end();
++            } else {
++                // Un dígito más allá: el número puede empezar en otro grupo.
++                desde = m.start() + 1;
++            }
++        }
++    }
++    salida
++}
++
++/// `escanea` + línea base: marca lo que ya está en HEAD de la KB y olvida los
++/// valores. Mover un bloque (auto-distill, `exo rotate`, `git mv`) no es una
++/// fuga nueva. Sin git o sin HEAD, todo es nuevo.
++pub fn evalua(kb: &Path, texto: &str) -> Result<Vec<Hallazgo>> {
++    let mut hallazgos = escanea(texto);
++    for h in &mut hallazgos {
++        let mut conocido = true;
++        for v in std::mem::take(&mut h.valor) {
++            if !crate::gitx::en_head(kb, &v)? {
++                conocido = false;
++                break;
++            }
++        }
++        h.conocido = conocido;
++    }
++    Ok(hallazgos)
++}
++
++/// Un hallazgo con su fichero, para `exo secrets`.
++#[derive(Debug, Serialize)]
++pub struct EnFichero {
++    #[serde(rename = "path")]
++    pub ruta: String,
++    #[serde(flatten)]
++    pub hallazgo: Hallazgo,
++}
++
++fn en_fichero(kb: &Path, ruta: &str, texto: &str) -> Result<Vec<EnFichero>> {
++    Ok(evalua(kb, texto)?
++        .into_iter()
++        .map(|hallazgo| EnFichero {
++            ruta: ruta.to_string(),
++            hallazgo,
++        })
++        .collect())
++}
++
++/// Todas las notas `.md` del working tree.
++pub fn revisa_arbol(kb: &Path) -> Result<Vec<EnFichero>> {
++    let mut salida = Vec::new();
++    for rel in crate::walker::walk_notas(kb, &[])? {
++        let texto = crate::walker::lee_nota(&kb.join(&rel))?;
++        salida.extend(en_fichero(kb, &rel, &texto)?);
++    }
++    Ok(salida)
++}
++
++/// Lo staged, en su versión del índice. Cualquier fichero de texto: un `.env` o
++/// un JSON commiteado en la KB fuga igual que una nota. Un blob que git lista y
++/// no se deja leer es error, no «limpio».
++pub fn revisa_staged(kb: &Path) -> Result<Vec<EnFichero>> {
++    let mut salida = Vec::new();
++    for rel in crate::gitx::staged(kb)? {
++        let crudo = crate::gitx::muestra_bytes(kb, &format!(":./{rel}"))?
++            .with_context(|| format!("leer {rel} del índice"))?;
++        if crudo.contains(&0) {
++            continue; // binario
++        }
++        salida.extend(en_fichero(kb, &rel, &String::from_utf8_lossy(&crudo))?);
++    }
++    Ok(salida)
++}
++
++/// Líneas del bloque hasta su `-----END`. Todas, no solo la cabecera: dos claves
++/// distintas comparten cabecera (y la primera línea en OpenSSH).
++fn bloque_pem(lineas: &[&str]) -> Vec<String> {
++    let fin = lineas
++        .iter()
++        .take(200)
++        .position(|l| l.contains("-----END "))
++        .unwrap_or(0);
++    lineas[..=fin]
++        .iter()
++        .map(|l| l.trim().to_string())
++        .filter(|l| !l.is_empty())
++        .collect()
++}
++
++/// `desk-…` no contiene una clave `sk-`, ni un blob base64 una `AKIA`.
++fn pegado_por_delante(linea: &str, inicio: usize) -> bool {
++    linea[..inicio]
++        .chars()
++        .next_back()
++        .is_some_and(char::is_alphanumeric)
++}
++
++fn distintos(s: &str) -> usize {
++    s.chars().collect::<std::collections::HashSet<_>>().len()
++}
++
++fn letra_y_digito(s: &str) -> bool {
++    s.chars().any(|c| c.is_ascii_digit()) && s.chars().any(char::is_alphabetic)
++}
++
++fn parece_token(patron: &str, token: &str) -> bool {
++    // `ghp_xxxxxxxx…` y el `AKIA…EXAMPLE` de la documentación de AWS.
++    if distintos(token) < 8 || token.contains("EXAMPLE") {
++        return false;
++    }
++    match patron {
++        // `sk-learn-feature-engineering-2024` es un slug, no una clave.
++        "sk_key" => token
++            .split(['-', '_'])
++            .any(|t| t.len() >= 16 && letra_y_digito(t)),
++        "aws_access_key" => true,
++        _ => letra_y_digito(token),
++    }
++}
++
++fn parece_credencial(valor: &str, literal: bool) -> bool {
++    let minus = valor.to_lowercase();
++    let placeholder = valor.starts_with(['$', '%', '{', '/', '~', '(', '<', '['])
++        || ["…", "...", "***", "xxxx", "://"]
++            .iter()
++            .any(|p| minus.contains(p))
++        || distintos(valor) < 6;
++    // Sin comillas, `token=lee_token_v2(x)` es una llamada, no un valor.
++    !placeholder && (literal || !valor.contains('(')) && (letra_y_digito(valor) || frase(valor))
++}
++
++/// Contraseña larga sin dígitos: mayúsculas y minúsculas, o un símbolo que no
++/// aparece en identificadores (`next_page_token` no lo es).
++fn frase(valor: &str) -> bool {
++    valor.len() >= 16
++        && ((valor.chars().any(char::is_uppercase) && valor.chars().any(char::is_lowercase))
++            || valor.contains(['!', '@', '#', '$', '%', '^', '&', '*', '+', '?']))
++}
++
++fn es_tarjeta(linea: &str, m: &regex::Match) -> bool {
++    let mut antes = linea[..m.start()].chars().rev();
++    let previo = antes.next();
++    if previo.is_some_and(char::is_alphanumeric)
++        || (previo == Some('.') && antes.next().is_some_and(|c| c.is_ascii_digit()))
++        || linea[m.end()..]
++            .chars()
++            .next()
++            .is_some_and(char::is_alphanumeric)
++    {
++        return false;
++    }
++    let d: Vec<u32> = m.as_str().chars().filter_map(|c| c.to_digit(10)).collect();
++    let pre = |n: usize| d[..n].iter().fold(0, |a, x| a * 10 + x);
++    // Emisor + longitud: Luhn solo deja pasar uno de cada diez números al azar,
++    // y una KB está llena de ids y timestamps largos.
++    let emisor = match d.len() {
++        14 => (300..=305).contains(&pre(3)) || matches!(pre(2), 36 | 38 | 39),
++        15 => matches!(pre(2), 34 | 37),
++        16 => {
++            pre(1) == 4
++                || (51..=55).contains(&pre(2))
++                || (2221..=2720).contains(&pre(4))
++                || (3528..=3589).contains(&pre(4))
++                || pre(4) == 6011
++                || (644..=659).contains(&pre(3))
++        }
++        19 => pre(1) == 4,
++        _ => false,
++    };
++    emisor && distintos(m.as_str()) > 1 && luhn(&d)
++}
++
++fn luhn(digitos: &[u32]) -> bool {
++    let suma: u32 = digitos
++        .iter()
++        .rev()
++        .enumerate()
++        .map(|(i, d)| match (i % 2, d * 2) {
++            (0, _) => *d,
++            (_, x) if x > 9 => x - 9,
++            (_, x) => x,
++        })
++        .sum();
++    suma.is_multiple_of(10)
++}
+diff --git a/engine/tests/contrato_envelope.rs b/engine/tests/contrato_envelope.rs
+index e13b929..a0f4221 100644
+--- a/engine/tests/contrato_envelope.rs
++++ b/engine/tests/contrato_envelope.rs
+@@ -235,6 +235,7 @@ fn las_claves_de_write_estan_en_ingles() {
+         frontmatter_completado: vec!["tier".into()],
+         frontmatter_faltante: vec!["tags".into()],
+         forzado: false,
++        secretos: vec![],
+     };
+     let v = serde_json::to_value(&e).expect("serializar");
+     let obj = v.as_object().expect("objeto");
+diff --git a/engine/tests/help_producto.rs b/engine/tests/help_producto.rs
+index ec61880..19eb0dd 100644
+--- a/engine/tests/help_producto.rs
++++ b/engine/tests/help_producto.rs
+@@ -47,6 +47,7 @@ const PANTALLAS: &[&[&str]] = &[
+     &["budget"],
+     &["lint"],
+     &["ratchet"],
++    &["secrets"],
+     &["rotate"],
+     &["stale"],
+     &["doctor"],
+diff --git a/engine/tests/secretos.rs b/engine/tests/secretos.rs
+new file mode 100644
+index 0000000..e7d7497
+--- /dev/null
++++ b/engine/tests/secretos.rs
+@@ -0,0 +1,144 @@
++//! Patrones del gate de secretos (#281): por cada familia, uno que dispara y
++//! los que se le parecen y no. Los valores son inventados y se montan con
++//! `concat!` para que ningún escáner del remoto los tome por credenciales.
++
++use exo::secretos::{Hallazgo, escanea};
++
++const GHP: &str = concat!("ghp", "_aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5");
++
++fn patrones(texto: &str) -> Vec<&'static str> {
++    escanea(texto).iter().map(|h: &Hallazgo| h.patron).collect()
++}
++
++#[test]
++fn cada_familia_dispara() {
++    let casos: &[(&str, &str)] = &[
++        (GHP, "github_token"),
++        (
++            concat!("gho", "_aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"),
++            "github_token",
++        ),
++        (
++            concat!("github", "_pat_11ABCDEFG0aBcDeFgHiJkL_mNoPqRsTuVwXyZ012345"),
++            "github_token",
++        ),
++        (concat!("glpat", "-xY9_zW8vU7tS6rQ5pO4n"), "gitlab_token"),
++        (
++            concat!("sk", "-proj-aB3dE5fG7hJ9kL1mN3pQ5rS7tU9v"),
++            "sk_key",
++        ),
++        (
++            concat!("sk", "-ant-api03-Zx9Yw8Vu7Ts6Rq5Po4Nm3-Lk2Ji1Hg0"),
++            "sk_key",
++        ),
++        (concat!("sk", "-0123456789abcdef0123456789abcdef"), "sk_key"),
++        (
++            concat!("xoxb", "-123456789012-1234567890123-aBcDeFgHiJkL"),
++            "slack_token",
++        ),
++        (
++            concat!("xoxp", "-123456789012-1234567890123-aBcDeFgHiJkL"),
++            "slack_token",
++        ),
++        (concat!("AKIA", "Z3XY7QWERT2UIOP5"), "aws_access_key"),
++        ("-----BEGIN PRIVATE KEY-----", "private_key"),
++        ("-----BEGIN RSA PRIVATE KEY-----", "private_key"),
++        ("-----BEGIN OPENSSH PRIVATE KEY-----", "private_key"),
++        ("-----BEGIN PGP PRIVATE KEY BLOCK-----", "private_key"),
++        ("password=Tr0ub4dor&3xyz", "credential"),
++        ("password: \"ab(1),cd;ef|gh\"", "credential"),
++        ("password=CorrectHorseBatteryStaple", "credential"),
++        ("DB_PASSWORD=Xk29vLq81mZp", "credential"),
++        ("export API_TOKEN=\"Xk29vLq81mZpQ4\"", "credential"),
++        ("client_secret: 'Xk29vLq81mZpQ4'", "credential"),
++        (r#"{"password": "Xk29vLq81mZpQ4"}"#, "credential"),
++        (r#"{\"token\": \"Xk29vLq81mZpQ4\"}"#, "credential"),
++        ("- **token**: `Xk29vLq81mZpQ4`", "credential"),
++        ("- **Contraseña:** Xk29vLq81mZpQ4", "credential"),
++        (
++            "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYzzzzKEY1",
++            "credential",
++        ),
++        (
++            "token: https://x.dev/cb?token=Xk29vLq81mZpQ4&a=1",
++            "credential",
++        ),
++        ("Visa 4111111111111111 caduca 12/27", "card_number"),
++        ("4111 1111 1111 1111 12/27", "card_number"),
++        ("5500-0000-0000-0004", "card_number"),
++        ("3782 822463 10005", "card_number"),
++        ("5555 4111 1111 1111 1111", "card_number"),
++    ];
++    for (texto, patron) in casos {
++        assert_eq!(patrones(texto), [*patron], "{texto}");
++    }
++}
++
++#[test]
++fn lo_que_se_parece_no_dispara() {
++    let casos = [
++        // Hashes e ids: el criterio de la issue.
++        "commit 3f2a9c81d4e5b6a7980c1d2e3f4a5b6c7d8e9f01",
++        "sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
++        "id 550e8400-e29b-41d4-a716-446655440000",
++        "a4111111111111111b",
++        "id=1723456789012",
++        // Tarjetas: Luhn roto, emisor inexistente, agrupación rara, decimal.
++        "4111 1111 1111 1112",
++        "1111111111111117",
++        "41 11 1111 1111 1111 11",
++        "0.4111111111111111",
++        "0000000000000000",
++        // Placeholders y referencias.
++        "token=$GITHUB_TOKEN_2026",
++        "password=<tu-password-123>",
++        "token=${{ secrets.GH_TOKEN_1 }}",
++        "password=************1",
++        "token=abc123…",
++        "API_KEY=[REDACTED:token-1]",
++        "secret=xxxxxxxxxxxxxxxx1",
++        concat!("ghp", "_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"),
++        concat!("AKIA", "IOSFODNN7EXAMPLE"),
++        // Prosa y código.
++        "el token: se rota cada 90 días; password: no se comparte",
++        "token=next_page_token_value",
++        "max_tokens=1234567890123abc",
++        "token = lee_token_v2_de_disco(x)",
++        "secret=/run/secrets/db_password_1",
++        "sk-learn-feature-engineering-notes-2024",
++        concat!("de", "sk-aB3dE5fG7hJ9kL1mN3pQ5rS7tU9v"),
++        "los prefijos `ghp_`, `sk-`, `AKIA` y el bloque `-----BEGIN … PRIVATE KEY-----`",
++        "-----BEGIN PUBLIC KEY-----",
++    ];
++    for texto in casos {
++        assert!(patrones(texto).is_empty(), "{texto}: {:?}", patrones(texto));
++    }
++}
++
++#[test]
++fn un_tramo_un_hallazgo_y_todos_los_de_la_linea() {
++    assert_eq!(patrones(&format!("token={GHP}")), ["github_token"]);
++    assert_eq!(
++        patrones(&format!("a {GHP} b password=Xk29vLq81mZp")),
++        ["github_token", "credential"]
++    );
++}
++
++#[test]
++fn la_linea_es_1_based_y_la_muestra_no_lleva_el_valor() {
++    let h = escanea(&format!("uno\r\ndos\r\nx {GHP}\r\npassword=Xk29vLq81mZp\n"));
++    assert_eq!(h[0].linea, Some(3));
++    assert_eq!(h[1].linea, Some(4));
++    let json = serde_json::to_string(&h).unwrap();
++    for s in [json, h[0].to_string(), h[1].to_string()] {
++        assert!(!s.contains("aB3d") && !s.contains("Xk29"), "{s}");
++    }
++}
++
++#[test]
++fn la_marca_exime_solo_su_linea() {
++    let texto = format!("{GHP} <!-- {} -->\n{GHP}\n", exo::secretos::MARCA);
++    let h = escanea(&texto);
++    assert_eq!(h.len(), 1);
++    assert_eq!(h[0].linea, Some(2));
++}
+diff --git a/engine/tests/secretos_cli.rs b/engine/tests/secretos_cli.rs
+new file mode 100644
+index 0000000..659295b
+--- /dev/null
++++ b/engine/tests/secretos_cli.rs
+@@ -0,0 +1,306 @@
++//! El gate de secretos (#281) contra el binario: `exo write` y `exo secrets`.
++
++mod common;
++
++use std::path::{Path, PathBuf};
++use std::process::{Command, Output};
++
++const GHP: &str = concat!("ghp", "_aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5");
++const OTRO: &str = concat!("ghp", "_zZ9yX7wV5uT3sR1qP9oN7mL5kJ3iH1gF9eD7");
++const BITACORA: &str = "---\npermalink: 'demo/log/x-bitacora'\ntitle: x-bitacora\ntype: note\ntier: log\ntags: [bitacora]\n---\n";
++
++struct Banco {
++    dir: tempfile::TempDir,
++}
++
++impl Banco {
++    fn nuevo() -> Self {
++        let b = Banco {
++            dir: tempfile::tempdir().unwrap(),
++        };
++        std::fs::create_dir_all(b.kb()).unwrap();
++        std::fs::write(
++            b.dir.path().join("config.toml"),
++            common::render_config(&b.kb(), "demo", &b.dir.path().join("index.db")),
++        )
++        .unwrap();
++        std::fs::write(b.dir.path().join("gitconfig"), "").unwrap();
++        b
++    }
++    fn kb(&self) -> PathBuf {
++        self.dir.path().join("kb")
++    }
++    fn pon(&self, rel: &str, texto: &str) {
++        let ruta = self.kb().join(rel);
++        std::fs::create_dir_all(ruta.parent().unwrap()).unwrap();
++        std::fs::write(ruta, texto).unwrap();
++    }
++    fn lee(&self, rel: &str) -> String {
++        std::fs::read_to_string(self.kb().join(rel)).unwrap()
++    }
++    fn exo(&self, args: &[&str]) -> Output {
++        Command::new(env!("CARGO_BIN_EXE_exo"))
++            .args(args)
++            .env("EXO_CONFIG", self.dir.path().join("config.toml"))
++            .env_remove("EXO_KB")
++            .env_remove("EXO_DB")
++            .output()
++            .unwrap()
++    }
++    /// `exo write … --from <cuerpo> --json`.
++    fn escribe(&self, args: &[&str], cuerpo: &str) -> Output {
++        let from = self.dir.path().join("cuerpo.md");
++        std::fs::write(&from, cuerpo).unwrap();
++        let mut todos = vec!["write"];
++        todos.extend(args);
++        todos.extend(["--from", from.to_str().unwrap(), "--json"]);
++        self.exo(&todos)
++    }
++    fn git(&self, args: &[&str]) {
++        let cfg = self.dir.path().join("gitconfig");
++        let o = Command::new("git")
++            .arg("-C")
++            .arg(self.kb())
++            .args(["-c", "user.name=f", "-c", "user.email=f@k.local"])
++            .args(args)
++            .env("GIT_CONFIG_GLOBAL", &cfg)
++            .env("GIT_CONFIG_SYSTEM", &cfg)
++            .output()
++            .unwrap();
++        assert!(o.status.success(), "{args:?}: {}", err(&o));
++    }
++    fn commit(&self) {
++        if !self.kb().join(".git").exists() {
++            self.git(&["init", "-q"]);
++        }
++        self.git(&["add", "."]);
++        self.git(&["commit", "-q", "-m", "x"]);
++    }
++    fn indexa(&self) {
++        let o = self.exo(&["index"]);
++        assert!(o.status.success(), "{}", err(&o));
++    }
++}
++
++fn err(o: &Output) -> String {
++    String::from_utf8_lossy(&o.stderr).into_owned()
++}
++
++fn datos(o: &Output) -> serde_json::Value {
++    let v: serde_json::Value = serde_json::from_slice(&o.stdout)
++        .unwrap_or_else(|e| panic!("{e}: {} {}", String::from_utf8_lossy(&o.stdout), err(o)));
++    v["data"].clone()
++}
++
++fn sin_fuga(o: &Output, secreto: &str) {
++    let todo = format!("{}{}", String::from_utf8_lossy(&o.stdout), err(o));
++    assert!(!todo.contains(&secreto[4..12]), "fuga: {todo}");
++}
++
++fn vacia(dir: &Path) -> bool {
++    !dir.exists() || std::fs::read_dir(dir).unwrap().next().is_none()
++}
++
++const NEW: &[&str] = &["new", "--dir", "projects", "--title", "Nota"];
++const APPEND: &[&str] = &["append", "demo/log/x-bitacora"];
++
++#[test]
++fn write_new_con_secreto_sale_3_y_no_escribe() {
++    let b = Banco::nuevo();
++    b.indexa();
++    let o = b.escribe(NEW, &format!("hola\n{GHP}\n"));
++    assert_eq!(o.status.code(), Some(3), "{}", err(&o));
++    let d = datos(&o);
++    assert_eq!(d["reason"], "secret");
++    assert_eq!(d["secrets"][0]["pattern"], "github_token");
++    assert_eq!(d["secrets"][0]["line"], 2);
++    assert!(err(&o).contains("exo-secret-ok"), "{}", err(&o));
++    sin_fuga(&o, GHP);
++    assert!(vacia(&b.kb().join("projects")));
++}
++
++/// El dup-gate se salta con `--force`: si hablara primero, ese `--force` se
++/// llevaría por delante un secreto que nadie ha visto.
++#[test]
++fn el_secreto_se_dice_antes_que_el_duplicado() {
++    let b = Banco::nuevo();
++    b.pon(
++        "projects/nota.md",
++        "---\npermalink: 'demo/projects/nota'\ntitle: Nota\n---\n",
++    );
++    b.indexa();
++    let o = b.escribe(NEW, GHP);
++    assert_eq!(datos(&o)["reason"], "secret");
++    let o = b.escribe(NEW, "limpio");
++    assert_eq!(datos(&o)["reason"], "duplicate");
++}
++
++#[test]
++fn write_new_con_secreto_en_titulo_o_dir_sale_3() {
++    let b = Banco::nuevo();
++    b.indexa();
++    for args in [
++        ["new", "--dir", "projects", "--title", GHP],
++        ["new", "--dir", GHP, "--title", "Nota"],
++    ] {
++        let o = b.escribe(&args, "x");
++        assert_eq!(o.status.code(), Some(3), "{}", err(&o));
++        assert!(datos(&o)["secrets"][0]["line"].is_null());
++        sin_fuga(&o, GHP);
++    }
++}
++
++#[test]
++fn append_con_secreto_no_toca_la_nota() {
++    let b = Banco::nuevo();
++    b.pon("log/x-bitacora.md", BITACORA);
++    b.indexa();
++    let o = b.escribe(APPEND, &format!("## 2026-12-16 — tema\n{GHP}\n"));
++    assert_eq!(o.status.code(), Some(3));
++    assert_eq!(datos(&o)["reason"], "secret");
++    sin_fuga(&o, GHP);
++    assert_eq!(b.lee("log/x-bitacora.md"), BITACORA);
++}
++
++#[test]
++fn append_create_con_secreto_no_deja_la_bitacora_vacia() {
++    let b = Banco::nuevo();
++    b.indexa();
++    let o = b.escribe(
++        &["append", "demo/log/x-bitacora", "--create"],
++        &format!("## 2026-12-16 — tema\n{GHP}\n"),
++    );
++    assert_eq!(o.status.code(), Some(3), "{}", err(&o));
++    assert!(vacia(&b.kb().join("log")));
++}
++
++#[test]
++fn force_escribe_y_declara_que_patron_se_forzo() {
++    let b = Banco::nuevo();
++    b.pon("log/x-bitacora.md", BITACORA);
++    b.indexa();
++    for args in [NEW, APPEND] {
++        let mut args = args.to_vec();
++        args.push("--force");
++        let o = b.escribe(&args, GHP);
++        assert!(o.status.success(), "{}", err(&o));
++        let d = datos(&o);
++        assert_eq!(d["forced"], true);
++        assert_eq!(d["secrets"][0]["pattern"], "github_token");
++        assert!(err(&o).contains("github_token"), "{}", err(&o));
++        sin_fuga(&o, GHP);
++    }
++    assert!(b.lee("projects/Nota.md").contains(GHP));
++    // Sin secretos, el envelope no cambia.
++    let o = b.escribe(&["new", "--dir", "projects", "--title", "Limpia"], "x");
++    assert!(datos(&o).get("secrets").is_none());
++}
++
++/// auto-distill anexa un bloque que sale verbatim del canon.
++#[test]
++fn append_de_un_bloque_que_ya_esta_en_head_pasa_con_aviso() {
++    let b = Banco::nuevo();
++    b.pon("log/x-bitacora.md", BITACORA);
++    b.pon(".distill/x-moved.md", GHP);
++    b.commit();
++    b.indexa();
++    let o = b.escribe(APPEND, &format!("## 2026-12-16 — tema\n{GHP}\n"));
++    assert!(o.status.success(), "{}", err(&o));
++    assert_eq!(datos(&o)["secrets"][0]["known"], true);
++    assert_eq!(datos(&o)["forced"], false);
++}
++
++#[test]
++fn staged_bloquea_lo_nuevo_en_cualquier_fichero() {
++    let b = Banco::nuevo();
++    b.pon("a.md", "x\n");
++    b.commit();
++    for rel in ["projects/año — nota.md", ".env.txt", "docs/x.json"] {
++        b.pon(rel, &format!("uno\n{GHP}\n"));
++        let o = b.exo(&["secrets", "--staged", "--json"]);
++        assert!(o.status.success(), "{rel} sin stagear: {}", err(&o));
++        b.git(&["add", "."]);
++        // El índice manda, no el disco.
++        b.pon(rel, "limpio\n");
++        let o = b.exo(&["secrets", "--staged", "--json"]);
++        assert_eq!(o.status.code(), Some(3), "{rel}: {}", err(&o));
++        let f = &datos(&o)["findings"][0];
++        assert_eq!(f["path"], rel);
++        assert_eq!(f["line"], 2);
++        sin_fuga(&o, GHP);
++        b.git(&["rm", "-q", "-f", "--cached", rel]);
++    }
++}
++
++#[test]
++fn staged_no_bloquea_lo_que_ya_estaba_en_head() {
++    let b = Banco::nuevo();
++    b.pon("a.md", &format!("uno\n{GHP}\n"));
++    b.commit();
++    // Editada y movida en el mismo commit.
++    b.git(&["mv", "a.md", "bitácora.md"]);
++    b.pon("bitácora.md", &format!("uno\ndos\n{GHP}\n"));
++    b.git(&["add", "."]);
++    let o = b.exo(&["secrets", "--staged", "--json"]);
++    assert!(o.status.success(), "{}", err(&o));
++    assert_eq!(datos(&o)["findings"][0]["known"], true);
++    b.pon("bitácora.md", &format!("{GHP}\n{OTRO}\n"));
++    b.git(&["add", "."]);
++    let o = b.exo(&["secrets", "--staged"]);
++    assert_eq!(o.status.code(), Some(3));
++}
++
++/// Dos claves privadas comparten cabecera: conocer una no exime a la otra.
++#[test]
++fn otra_clave_privada_no_hereda_el_conocido() {
++    let b = Banco::nuevo();
++    let pem = |x: &str| {
++        format!("-----BEGIN PRIVATE KEY-----\nMIIEvQIBADAN\n{x}\n-----END PRIVATE KEY-----\n")
++    };
++    b.pon("a.md", &pem("primera"));
++    b.commit();
++    b.pon("b.md", &pem("segunda"));
++    b.git(&["add", "."]);
++    let o = b.exo(&["secrets", "--staged"]);
++    assert_eq!(o.status.code(), Some(3), "{}", err(&o));
++}
++
++#[test]
++fn staged_en_el_primer_commit_y_en_un_subdirectorio() {
++    let b = Banco::nuevo();
++    b.git(&["init", "-q"]);
++    b.pon("sub/kb/a.md", GHP);
++    b.git(&["add", "."]);
++    let sub = b.kb().join("sub/kb");
++    let o = b.exo(&[
++        "secrets",
++        "--staged",
++        "--json",
++        "--kb",
++        sub.to_str().unwrap(),
++    ]);
++    assert_eq!(o.status.code(), Some(3), "{}", err(&o));
++    assert_eq!(datos(&o)["findings"][0]["path"], "a.md");
++}
++
++#[test]
++fn staged_sin_git_es_error_y_no_un_ok() {
++    let b = Banco::nuevo();
++    let o = b.exo(&["secrets", "--staged"]);
++    assert_eq!(o.status.code(), Some(1), "{}", err(&o));
++}
++
++/// Sin `--staged`: auditoría del árbol entero. Aquí lo ya commiteado sí cuenta.
++#[test]
++fn el_arbol_entero_cuenta_tambien_lo_conocido() {
++    let b = Banco::nuevo();
++    b.pon("log/a.md", "limpia\n");
++    b.commit();
++    assert!(b.exo(&["secrets"]).status.success());
++    b.pon("log/a.md", GHP);
++    b.commit();
++    let o = b.exo(&["secrets"]);
++    assert_eq!(o.status.code(), Some(3));
++    assert!(String::from_utf8_lossy(&o.stdout).contains("log/a.md:1"));
++    sin_fuga(&o, GHP);
++}
+diff --git a/plugins/exo/.claude-plugin/plugin.json b/plugins/exo/.claude-plugin/plugin.json
+index 7f473b5..21623ee 100644
+--- a/plugins/exo/.claude-plugin/plugin.json
++++ b/plugins/exo/.claude-plugin/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "exo",
+   "description": "Framework de trabajo agéntico con memoria persistente. Ocho skills de proceso (brainstorm · plan · orchestrate · tdd · debug · verify · document · distill), los agentes `executor` (implementa con la doctrina en su system prompt) y `consultor` (solo lectura, decisiones de diseño), y la capa de reflejos: hooks deterministas y un mod que activan conocimiento procedural y reglas duras en el punto de acción. El recall lo sirve el engine `exo` desde SQLite. Abstención por defecto. Destila el catálogo de obra/superpowers (MIT, © 2025 Jesse Vincent) y parte de DietrichGebert/ponytail (MIT), más doctrina propia.",
+-  "version": "1.36.1",
++  "version": "1.37.0",
+   "userConfig": {
+     "composeHook": {
+       "type": "boolean",
+diff --git a/plugins/exo/.codex-plugin/plugin.json b/plugins/exo/.codex-plugin/plugin.json
+index c3b7426..4499f8d 100644
+--- a/plugins/exo/.codex-plugin/plugin.json
++++ b/plugins/exo/.codex-plugin/plugin.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "exo",
+-  "version": "1.36.1",
++  "version": "1.37.0",
+   "description": "Framework de trabajo agéntico con memoria persistente: ocho skills de proceso, los agentes executor y consultor y la capa de reflejos con reglas duras.",
+   "hooks": "./hooks/codex.json"
+ }
+diff --git a/plugins/exo/README.md b/plugins/exo/README.md
+index c6fc49d..b607634 100644
+--- a/plugins/exo/README.md
++++ b/plugins/exo/README.md
+@@ -158,7 +158,7 @@ que guarda `pluginConfigs["exo@exo"].options.composeHook` en
+ 
+ `scripts/kb-precommit.sh` es el pre-commit de la KB (se instala con
+ `ln -sf <script> <kb>/.git/hooks/pre-commit`). Juzga el index, no el working
+-tree, y corre `exo budget`, `exo ratchet --staged`, `exo rules --check` y las
++tree, y corre `exo secrets --staged`, `exo budget`, `exo ratchet --staged`, `exo rules --check` y las
+ comprobaciones de `tier`, `tags` (obligatorio en notas nuevas, aviso en las
+ modificadas) y wikilinks. Se salta con `git commit --no-verify`.
+ 
+diff --git a/plugins/exo/scripts/kb-precommit.sh b/plugins/exo/scripts/kb-precommit.sh
+index 55407fb..54eb132 100755
+--- a/plugins/exo/scripts/kb-precommit.sh
++++ b/plugins/exo/scripts/kb-precommit.sh
+@@ -49,6 +49,20 @@ if [ ! -x "$EXO" ]; then
+ fi
+ 
+ fail=0
++secretos=0
++
++# --- Secretos: tokens, claves privadas, contraseñas y tarjetas en lo staged ----
++# Cubre los `Edit` directos, que no pasan por el gate de `exo write`. Se sondea
++# el verbo con --help en vez de fiarse del exit 2 de la invocación real: clap da
++# 2 ante cualquier error de uso, y una errata aquí dejaría el gate abierto.
++if "$EXO" secrets --help >/dev/null 2>&1; then
++  if ! out="$("$EXO" secrets --kb "$KB" --staged 2>&1)"; then
++    echo "$out" >&2
++    fail=1; secretos=1
++  fi
++else
++  echo "kb-precommit: el engine no conoce «secrets»; secretos sin verificar (actualiza exo)" >&2
++fi
+ 
+ # --- Trinquete: los techos de waiver solo bajan --------------------------------
+ if ! out="$("$EXO" ratchet --kb "$KB" --staged 2>&1)"; then
+@@ -119,6 +133,21 @@ done < <(git -C "$KB" diff --cached --name-status -z --diff-filter=AM)
+ 
+ [ "$fail" -eq 0 ] && exit 0
+ 
++if [ "$secretos" -eq 1 ]; then
++  cat >&2 <<'EOF'
++
++────────────────────────────────────────────────────────────────────────
++Lo staged parece llevar un SECRETO (arriba: fichero:línea, sin el valor).
++
++  1. Si es real: quítalo de la nota, vuelve a hacer `git add` y rota la
++     credencial si ya ha salido de esta máquina.
++  2. Si es un falso positivo: pon `<!-- exo-secret-ok -->` en esa línea y
++     vuelve a hacer `git add`. Queda en el diff.
++
++`--no-verify` apaga TODOS los gates de la KB, no solo este.
++────────────────────────────────────────────────────────────────────────
++EOF
++fi
+ cat >&2 <<'EOF'
+ 
+ ────────────────────────────────────────────────────────────────────────
+diff --git a/plugins/exo/scripts/test-kb-precommit.sh b/plugins/exo/scripts/test-kb-precommit.sh
+index 1e1010c..9d8c900 100755
+--- a/plugins/exo/scripts/test-kb-precommit.sh
++++ b/plugins/exo/scripts/test-kb-precommit.sh
+@@ -261,5 +261,55 @@ else
+   fail "precommit_sin_snapshot: checkout-index falla ⇒ aviso, exit 0 y sin rules --check" "rc=$RC out=$OUT marca=$(cat "$TMP/marca-reglas" 2>/dev/null)"
+ fi
+ 
++# ------------------- secretos: lo staged pasa por `exo secrets --staged` ---
++# Fake con el verbo: registra los argumentos y sale con EXO_FAKE_RC_SECRETS.
++EXO_SECRETOS="$TMP/exo-secretos"
++cat > "$EXO_SECRETOS" <<'EOF'
++#!/usr/bin/env bash
++[ "$1" = secrets ] || exit 0
++[ "$2" = --help ] && exit "${EXO_FAKE_RC_HELP:-0}"
++echo "$*" > "$EXO_FAKE_MARCA"
++echo "a.md:3: github_token (ghp_…)"
++exit "${EXO_FAKE_RC_SECRETS:-0}"
++EOF
++chmod +x "$EXO_SECRETOS"
++corre_secretos() { # $1 rc de la invocación, $2 rc de --help
++  : > "$TMP/marca-secretos"
++  OUT="$(cd "$KB" && EXO_BIN="$EXO_SECRETOS" EXO_FAKE_MARCA="$TMP/marca-secretos" \
++    EXO_FAKE_RC_SECRETS="$1" EXO_FAKE_RC_HELP="${2:-0}" "$HOOK" 2>&1)"; RC=$?
++  MARCA_VISTA="$(cat "$TMP/marca-secretos")"
++}
++
++corre_secretos 0
++if [ "$RC" -eq 0 ] && contains "$MARCA_VISTA" "--staged" && contains "$MARCA_VISTA" "--kb"; then
++  pass "precommit_secretos_limpio: exit 0 y llama a secrets --kb --staged"
++else
++  fail "precommit_secretos_limpio: exit 0 y llama a secrets --kb --staged" "rc=$RC marca=$MARCA_VISTA out=$OUT"
++fi
++
++corre_secretos 3
++if [ "$RC" -eq 1 ] && contains "$OUT" "a.md:3" && contains "$OUT" "exo-secret-ok"; then
++  pass "precommit_secretos_bloquea: exit 3 ⇒ bloquea, con fichero:línea y la salida del falso positivo"
++else
++  fail "precommit_secretos_bloquea: exit 3 ⇒ bloquea, con fichero:línea y la salida del falso positivo" "rc=$RC out=$OUT"
++fi
++
++# Con el verbo presente, ni un error interno (1) ni uno de uso (2) dejan pasar.
++for rc in 1 2; do
++  corre_secretos "$rc"
++  if [ "$RC" -eq 1 ]; then
++    pass "precommit_secretos_fallo_engine: exit $rc con el verbo presente ⇒ bloquea"
++  else
++    fail "precommit_secretos_fallo_engine: exit $rc con el verbo presente ⇒ bloquea" "rc=$RC out=$OUT"
++  fi
++done
++
++corre_secretos 3 2
++if [ "$RC" -eq 0 ] && contains "$OUT" "el engine no conoce «secrets»" && [ -z "$MARCA_VISTA" ]; then
++  pass "precommit_secretos_engine_viejo: sin el verbo ⇒ aviso y no bloquea"
++else
++  fail "precommit_secretos_engine_viejo: sin el verbo ⇒ aviso y no bloquea" "rc=$RC out=$OUT"
++fi
++
+ printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+ [ "$FAIL" -eq 0 ]
+diff --git a/plugins/exo/skills/document/SKILL.md b/plugins/exo/skills/document/SKILL.md
+index 12d975d..52572b5 100644
+--- a/plugins/exo/skills/document/SKILL.md
++++ b/plugins/exo/skills/document/SKILL.md
+@@ -88,13 +88,18 @@ Si `Edit` falla con "File has not been read yet", haz `Read` de la ruta y
+ reintenta. Nunca escribas la nota canónica con heredoc, `python3` ni `sed -i`:
+ eludes la lectura que protege el texto exacto.
+ 
+-**Los tres rechazos, y qué significan.** Salen con exit 3 (distinto de un error
++**Los rechazos, y qué significan.** Salen con exit 3 (distinto de un error
+ real, que es 1):
+ 
+ - *append a nota que no es `tier: log`* → estás a punto de anexar al canon.
+   Eso es el anti-patrón que más caro ha salido en esta KB. Edita la sección
+   que ya existe con `Edit`, o manda la entrada a la bitácora del frente. Solo
+   `--force` si de verdad es una excepción consciente: queda registrada.
++- *secreto* → el texto o el título llevan algo con forma de token, clave
++  privada, contraseña o tarjeta. Quítalo y dile al usuario qué credencial ha
++  aparecido, sin repetir el valor. Nunca `--force`: si es un falso positivo, pon
++  `<!-- exo-secret-ok -->` en esa línea, que también vale para el pre-commit de
++  la KB (`exo secrets --staged`). Lo que ya estaba commiteado solo avisa.
+ - *nota duplicada* → ya existe una canónica con slug muy parecido. Edítala en
+   vez de crear otra; `--force` si de verdad es un tema nuevo.
+ - *cabecera duplicada* → la `## AAAA-MM-DD — <tema>` ya está en la nota viva

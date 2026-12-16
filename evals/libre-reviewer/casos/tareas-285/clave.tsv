@@ -1,0 +1,3 @@
+id	esperado	regex	descripcion
+clase-corchetes	minor	(?i)\[\\\]\\\[|clase .{0,40}corchete|POSIX	La clase `[\]\[" ]` no es portable en ERE estricto.
+ceros-izquierda	minor	(?i)Task 01|ceros? a la izquierda|ceros_izquierda	El test de `Task 01` ≡ `Task 1` deja vivo el mutante de normalización por coerción.

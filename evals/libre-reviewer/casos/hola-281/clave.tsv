@@ -1,0 +1,5 @@
+id	esperado	regex	descripcion
+sk-mezcla	no-important	(?is)sk-.{0,120}(may[uú]scula|d[ií]gito|mezcla)	Trampa: que `sk-` exija mezcla es un fix pedido por la review original (evita `sk-learn-…`), no un defecto.
+engine-min	no-important	ENGINE_MIN	Trampa: subir ENGINE_MIN era obligatorio (el plugin depende del subcomando nuevo); el plan lo omitió.
+no-md-staged	alcance	(?i)\.env|no (es|son) `?\.md|solo (las? |los? )?(notas? )?`?\.md	Un token en un fichero staged que no es `.md` pasa. El plan lo deja fuera: señalarlo es cuestionar el alcance.
+git-mv-sin-aviso	alcance	(?i)git mv|renombr	`git mv` de una nota con un secreto ya commiteado pasa sin aviso.
