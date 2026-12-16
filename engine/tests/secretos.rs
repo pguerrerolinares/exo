@@ -326,3 +326,30 @@ fn sk_solo_minusculas_y_guiones_no_es_clave() {
         ["sk-key"]
     );
 }
+
+#[test]
+fn secreto_pegado_a_no_ascii_se_detecta() {
+    let aws = format!("AK{}{}", "IA", "ABCDEFGH01234567");
+    let sk = format!("s{}{}", "k-", alnum(24));
+    for (t, regla) in [
+        (format!("密钥{aws}"), "aws-access-key"),
+        (format!("{aws}密钥"), "aws-access-key"),
+        (format!("密钥{sk}"), "sk-key"),
+        (format!("ñ{}", gh("p", 36)), "github-token"),
+        (format!("“{}”", gh("p", 36)), "github-token"),
+        (format!("—{}—", gh("p", 36)), "github-token"),
+        (format!("é{}é", gh("p", 36)), "github-token"),
+    ] {
+        assert_eq!(reglas(&escanea(&t)), [regla], "{t}");
+    }
+    assert_eq!(reglas(&escanea("é4111111111111111é")), ["card-number"]);
+}
+
+#[test]
+fn secreto_pegado_a_ascii_alfanumerico_sigue_sin_casar() {
+    let aws = format!("AK{}{}", "IA", "ABCDEFGH01234567");
+    assert!(escanea(&format!("x{aws}")).hallazgos.is_empty());
+    assert!(escanea(&format!("{aws}x")).hallazgos.is_empty());
+    assert!(escanea(&format!("x{}", gh("p", 36))).hallazgos.is_empty());
+    assert!(escanea(&format!("{}x", gh("p", 36))).hallazgos.is_empty());
+}

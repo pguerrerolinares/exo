@@ -34,17 +34,18 @@ pub struct Escaneo {
     pub permitidas: usize,
 }
 
-/// `\b` en los dos extremos: sin él casaría dentro de base64 o de un hash.
+/// `\b` ASCII en los dos extremos: sin él casaría dentro de base64 o de un
+/// hash; ASCII y no Unicode para que una letra CJK o `ñ` pegada no esconda la clave.
 static PREFIJOS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     [
         (
             "github-token",
-            r"\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82})\b",
+            r"(?-u:\b)(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82})(?-u:\b)",
         ),
-        ("gitlab-token", r"\bglpat-[A-Za-z0-9_-]{20,}"),
-        ("slack-token", r"\bxox[bp]-[A-Za-z0-9-]{10,}"),
-        ("aws-access-key", r"\bAKIA[A-Z0-9]{16}\b"),
-        ("sk-key", r"\bsk-[A-Za-z0-9_-]{20,}"),
+        ("gitlab-token", r"(?-u:\b)glpat-[A-Za-z0-9_-]{20,}"),
+        ("slack-token", r"(?-u:\b)xox[bp]-[A-Za-z0-9-]{10,}"),
+        ("aws-access-key", r"(?-u:\b)AKIA[A-Z0-9]{16}(?-u:\b)"),
+        ("sk-key", r"(?-u:\b)sk-[A-Za-z0-9_-]{20,}"),
     ]
     .into_iter()
     .map(|(n, r)| (n, Regex::new(r).expect("regex de prefijo válida")))
@@ -184,12 +185,12 @@ fn cuenta_tarjetas(l: &str) -> usize {
 
 fn borde_ok(l: &str, ini: usize, fin: usize) -> bool {
     let antes = l[..ini].chars().next_back();
-    if antes.is_some_and(|c| c.is_alphanumeric() || c == '.' || c == ',') {
+    if antes.is_some_and(|c| c.is_ascii_alphanumeric() || c == '.' || c == ',') {
         return false;
     }
     let mut despues = l[fin..].chars();
     match despues.next() {
-        Some(c) if c.is_alphanumeric() => false,
+        Some(c) if c.is_ascii_alphanumeric() => false,
         Some('.' | ',') => !despues.next().is_some_and(|c| c.is_ascii_digit()),
         _ => true,
     }
