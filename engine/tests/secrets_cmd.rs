@@ -425,3 +425,67 @@ fn secrets_staged_git_mv_mas_linea_nueva_ve_la_nueva() {
         assert!(!s.contains(":2 "), "contó la deuda vieja: {s}");
     }
 }
+
+/// Un fichero que ENTRA en lo vigilado (la ruta vieja no era `.md`) es todo
+/// añadido, aunque git lo empareje como renombre.
+#[test]
+fn secrets_staged_txt_a_md_con_token_viejo_sale_3() {
+    let d = repo();
+    fs::write(d.path().join("a.txt"), format!("x\nvieja {}\n", token())).unwrap();
+    commitea(d.path());
+    git(d.path(), &["mv", "a.txt", "a.md"]);
+    let o = exo_aqui(d.path());
+    assert_eq!(o.status.code(), Some(3), "{}", out(&o));
+    assert!(out(&o).contains("a.md:2 github-token"), "{}", out(&o));
+}
+
+#[test]
+fn secrets_staged_md_desde_fuera_de_la_kb_anidada_sale_3() {
+    let d = repo();
+    for rel in ["kb/base.md", "otro/a.md"] {
+        let r = d.path().join(rel);
+        fs::create_dir_all(r.parent().unwrap()).unwrap();
+        fs::write(r, format!("x\nvieja {}\n", token())).unwrap();
+    }
+    commitea(d.path());
+    git(d.path(), &["mv", "otro/a.md", "kb/a.md"]);
+    let o = Command::new(bin())
+        .args(["secrets", "--staged", "--kb", "."])
+        .current_dir(d.path().join("kb"))
+        .env("EXO_CONFIG", "C:/no-existe-jamas/config.toml")
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(3), "{}", out(&o));
+    assert!(out(&o).contains("a.md:2 github-token"), "{}", out(&o));
+}
+
+#[cfg(unix)]
+#[test]
+fn secrets_staged_cambio_de_tipo_symlink_a_fichero_se_mira() {
+    let d = repo();
+    std::os::unix::fs::symlink("destino", d.path().join("n.md")).unwrap();
+    commitea(d.path());
+    fs::remove_file(d.path().join("n.md")).unwrap();
+    fs::write(d.path().join("n.md"), format!("x\nnuevo {}\n", token())).unwrap();
+    git(d.path(), &["add", "n.md"]);
+    let o = exo_aqui(d.path());
+    assert_eq!(o.status.code(), Some(3), "{}", out(&o));
+    assert!(out(&o).contains("n.md:2 github-token"), "{}", out(&o));
+}
+
+/// La salida que dice cómo desbloquear la escribe el engine, no el hook.
+#[test]
+fn secrets_rechazo_nombra_la_marca_solo_con_exit_3() {
+    let con = kb(&[("a.md", &format!("x\n{}\n", token()))]);
+    let o = exo(&["secrets"], con.path());
+    assert_eq!(o.status.code(), Some(3));
+    assert!(
+        String::from_utf8_lossy(&o.stderr).contains("exo:allow-secret"),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    let sin = kb(&[("a.md", "limpio\n")]);
+    let o = exo(&["secrets"], sin.path());
+    assert_eq!(o.status.code(), Some(0));
+    assert!(!String::from_utf8_lossy(&o.stderr).contains("exo:allow-secret"));
+}

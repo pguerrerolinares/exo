@@ -319,7 +319,7 @@ pub fn lineas_anadidas_staged(dir: &Path) -> Result<Vec<(String, usize, String)>
         "-z",
         "-M",
         "--relative",
-        "--diff-filter=AMR",
+        "--diff-filter=AMRT",
     ])?;
     let mut campos = estados
         .split(|b| *b == 0)
@@ -336,6 +336,9 @@ pub fn lineas_anadidas_staged(dir: &Path) -> Result<Vec<(String, usize, String)>
         if !ruta.to_ascii_lowercase().ends_with(".md") {
             continue;
         }
+        // Solo un renombre `.md` → `.md` ahorra las líneas sin cambios: si el
+        // origen no era `.md` (o quedaba fuera de la KB) el fichero entra entero.
+        let vieja = vieja.filter(|v| v.to_ascii_lowercase().ends_with(".md"));
         let mut args = vec![
             "diff",
             "--cached",
