@@ -56,7 +56,7 @@ static PEM_CABECERA: LazyLock<Regex> = LazyLock::new(|| {
 });
 static BASE64_LINEA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9+/=]{20,}$").expect("regex base64 válida"));
-static DIGITOS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+").expect("regex válida"));
+static DIGITOS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[0-9]+").expect("regex válida"));
 static ASIGNACION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r#"(?i)(?:password|passwd|secret|token|api[_-]?key)\w*\s*[:=]\s*["']?([A-Za-z0-9_+/=.-]{16,})"#,
@@ -93,6 +93,14 @@ fn escanea_linea(l: &str, siguiente: Option<&str>, n: usize) -> Vec<Hallazgo> {
     };
     for (regla, re) in PREFIJOS.iter() {
         for m in re.find_iter(l) {
+            // Una clave real mezcla mayúsculas o dígitos; `sk-learn-…` es prosa.
+            if *regla == "sk-key"
+                && !m.as_str()[3..]
+                    .bytes()
+                    .any(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+            {
+                continue;
+            }
             push(&mut hs, regla, Nivel::A, enmascara(m.as_str()));
         }
     }

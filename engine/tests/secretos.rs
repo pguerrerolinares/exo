@@ -300,3 +300,29 @@ fn varios_en_un_texto() {
         assert_eq!(ls, [2, 5, 9], "sep {sep:?}");
     }
 }
+
+#[test]
+fn digitos_unicode_no_hacen_panico() {
+    for t in [
+        "１２３４５",
+        "pago １２３４５６７８９０１２３４５６ ok",
+        "رقم ٤١١١١١١١١١١١١١١١ فقط",
+        "x ١٢٣ 4111 ١١١١ ١١١١ ١١١١",
+        "٤١١١ ١١١١ ١١١١ ١١١١",
+    ] {
+        assert_eq!(nivel_a(&escanea(t)), 0, "{t}");
+    }
+}
+
+#[test]
+fn sk_solo_minusculas_y_guiones_no_es_clave() {
+    assert!(
+        escanea("usa sk-learn-pipeline-with-grid-search")
+            .hallazgos
+            .is_empty()
+    );
+    assert_eq!(
+        reglas(&escanea(&format!("s{}{}", "k-", alnum(24)))),
+        ["sk-key"]
+    );
+}
