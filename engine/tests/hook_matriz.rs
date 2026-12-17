@@ -136,7 +136,7 @@ fn matriz_tabla_6_2() {
         assert_eq!(soporte(g, Claude), Soporte::Soportado, "{}", g.nombre());
         assert_eq!(soporte(g, Codex), Soporte::Soportado, "{}", g.nombre());
     }
-    assert_eq!(soporte(Guard::CapturaCierre, Claude), Soporte::Soportado);
+    assert!(no(Guard::CapturaCierre, Claude));
     assert!(no(Guard::CapturaCierre, Codex));
     assert!(no(Guard::MarcaCompact, Claude));
     assert_eq!(soporte(Guard::MarcaCompact, Codex), Soporte::Soportado);

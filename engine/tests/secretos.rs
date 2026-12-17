@@ -353,3 +353,36 @@ fn secreto_pegado_a_ascii_alfanumerico_sigue_sin_casar() {
     assert!(escanea(&format!("x{}", gh("p", 36))).hallazgos.is_empty());
     assert!(escanea(&format!("{}x", gh("p", 36))).hallazgos.is_empty());
 }
+
+#[test]
+fn credenciales_en_formatos_comunes() {
+    for (texto, regla) in [
+        (
+            r#"{"password": "hunter2hunter2hunter2"}"#,
+            "generic-assignment",
+        ),
+        (
+            "mysql --password hunter2hunter2hunter2",
+            "generic-assignment",
+        ),
+        (
+            "postgres://admin:S3cr3tPassw0rd99@db.internal/prod",
+            "url-credentials",
+        ),
+        (
+            "Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123",
+            "bearer-jwt",
+        ),
+        (
+            "x eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmN",
+            "bearer-jwt",
+        ),
+    ] {
+        assert_eq!(reglas(&escanea(texto)), [regla], "{texto}");
+    }
+    assert!(
+        escanea("http://user:@host/ y https://example.com/a:b@c")
+            .hallazgos
+            .is_empty()
+    );
+}

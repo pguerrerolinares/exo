@@ -66,7 +66,12 @@ pub fn centinela_existe(en: &Entorno, h: Harness, session_id: &str, code: &str) 
 
 /// Mejor esfuerzo: sin centinela el journal sigue siendo la fuente de verdad.
 pub fn escribe_centinela(en: &Entorno, h: Harness, session_id: &str, code: &str) {
-    let _ = File::create(ruta_centinela(en, h, session_id, code));
+    let ruta = ruta_centinela(en, h, session_id, code);
+    // El primer evento de un state dir nuevo puede ser un centinela, antes que cualquier journal.
+    if let Some(dir) = ruta.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    let _ = File::create(ruta);
 }
 
 pub fn registra_tool(en: &Entorno, ev: &Evento, ok: Option<bool>) -> std::io::Result<()> {

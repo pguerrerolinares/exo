@@ -568,7 +568,8 @@ produce `plugins/exo/scripts/reflex-fp-review.sh`.
 
 **Captura automática de sesiones.** Cada `Stop` guarda un borrador de la sesión
 fuera de la KB; `SessionEnd` lo cierra y lanza, desacoplado, el barrendero
-(`exo captura barre`), que promueve los borradores cerrados u ociosos a la
+(`exo captura barre`) solo donde el guard esté Soportado (en Claude, hoy no: falta un
+`SessionEnd` observado en el golden y promueve la ociosidad); el barrendero promueve los borradores cerrados u ociosos a la
 bandeja `log/sesiones-<autor>.md` (tier log) con `escribe_append` y un commit
 scoped. El guard marca-kb deja `kb-escrita.ok` junto al journal cuando la sesión
 escribe en la KB a mano. `exo captura tasa` lee `memoria-log.jsonl` (una línea

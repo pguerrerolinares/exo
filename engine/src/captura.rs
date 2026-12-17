@@ -692,7 +692,7 @@ struct EntradaComp {
 
 static SECRETOS: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(
-        r"(?i)-----BEGIN|\bsk-[a-z0-9]|ghp_[a-z0-9]|github_pat_|\bAKIA[0-9A-Z]{4}|xox[bap]-|(password|passwd|secret|token|api[_-]?key)\s*[=:]\s*\S",
+        r#"(?i)-----BEGIN|\bsk-[a-z0-9]|ghp_[a-z0-9]|github_pat_|\bAKIA[0-9A-Z]{4}|xox[bap]-|(password|passwd|secret|token|api[_-]?key)["']?\s*[=:]\s*\S|--(password|passwd|secret|token|api[_-]?key)\s+\S"#,
     )
     .expect("regex de secretos")
 });
@@ -711,11 +711,22 @@ fn limpia_linea(l: &str) -> String {
 }
 
 /// Líneas limpias y sin secretos; descarta enteras las que casan. Nunca redacta.
+/// El detector es `secretos::escanea` (cualquier nivel) más `SECRETOS`, que es más laxo
+/// a propósito: es texto libre sin revisar que acaba en un repo compartido. Un bloque PEM
+/// se descarta entero, de `-----BEGIN` a `-----END` (o al final del texto).
 fn filtra(texto: &str, omitido: &mut bool) -> Vec<String> {
+    let mut en_pem = false;
     texto
         .lines()
         .filter_map(|l| {
-            if SECRETOS.is_match(l) {
+            let marca = l.contains("-----BEGIN") || l.contains("-----END");
+            if marca || en_pem {
+                // Solo una cabecera PEM completa abre bloque: un `-----BEGIN` suelto es prosa.
+                en_pem = (en_pem || l.contains("PRIVATE KEY-----")) && !l.contains("-----END");
+                *omitido = true;
+                return None;
+            }
+            if SECRETOS.is_match(l) || !crate::secretos::escanea(l).hallazgos.is_empty() {
                 *omitido = true;
                 return None;
             }

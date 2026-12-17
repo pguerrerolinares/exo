@@ -221,6 +221,35 @@ fn patrones_de_secreto_omiten_la_linea() {
 }
 
 #[test]
+fn clave_privada_pem_se_omite_entera_y_formatos_comunes_de_credencial() {
+    let fx = Fx::nuevo(1800);
+    let cuerpo = "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW";
+    let m = format!(
+        "Dejé la clave:\n-----BEGIN OPENSSH PRIVATE KEY-----\n{cuerpo}\nQyNTUxOQAAACDx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8QAAAJgAAAAAAAA\n-----END OPENSSH PRIVATE KEY-----\n\
+         config {{\"password\": \"hunter2hunter2hunter2\"}}\n\
+         mysql -u root --password hunter2hunter2hunter2\n\
+         postgres://admin:S3cr3tPassw0rd99@db.internal:5432/prod\n\
+         curl -H 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U'\n\
+         linea ok\n"
+    );
+    fx.sesion_cerrada("s1", &m);
+    let a = captura::barre(&fx.en, ahora());
+    assert!(a[0].secreto_omitido);
+    let b = fx.bandeja();
+    for s in [
+        "b3BlbnNz",
+        "QyNTUx",
+        "END OPENSSH",
+        "hunter2",
+        "S3cr3t",
+        "eyJhbGci",
+    ] {
+        assert!(!b.contains(s), "{s} en {b}");
+    }
+    assert!(b.contains("Dejé la clave:") && b.contains("linea ok"));
+}
+
+#[test]
 fn un_commit_anterior_al_primer_stop_aparece_en_la_entrada() {
     let fx = Fx::nuevo(1800);
     fx.edita("s1", "src/a.txt", Some(true));

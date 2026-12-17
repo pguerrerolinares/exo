@@ -57,10 +57,21 @@ static PEM_CABECERA: LazyLock<Regex> = LazyLock::new(|| {
 });
 static BASE64_LINEA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9+/=]{20,}$").expect("regex base64 válida"));
+static URL_CREDENCIALES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@]+:([^\s/@]{3,})@").expect("regex de URL válida")
+});
+static BEARER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{20,}").expect("regex bearer válida")
+});
+static JWT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:\b)eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
+        .expect("regex JWT válida")
+});
 static DIGITOS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[0-9]+").expect("regex válida"));
 static ASIGNACION: LazyLock<Regex> = LazyLock::new(|| {
+    // La clave puede ir entre comillas (JSON) o ser un flag de CLI (`--password valor`).
     Regex::new(
-        r#"(?i)(?:password|passwd|secret|token|api[_-]?key)\w*\s*[:=]\s*["']?([A-Za-z0-9_+/=.-]{16,})"#,
+        r#"(?i)(?:(?:password|passwd|secret|token|api[_-]?key)\w*["']?\s*[:=]|--(?:password|passwd|secret|token|api[_-]?key)\w*(?:\s*=|\s+))\s*["']?([A-Za-z0-9_+/=.-]{16,})"#,
     )
     .expect("regex de asignación válida")
 });
@@ -108,6 +119,19 @@ fn escanea_linea(l: &str, siguiente: Option<&str>, n: usize) -> Vec<Hallazgo> {
     // Un PEM solo cuenta con cuerpo: la cabecera suelta es prosa que la cita.
     if PEM_CABECERA.is_match(l) && siguiente.is_some_and(|s| BASE64_LINEA.is_match(s.trim())) {
         push(&mut hs, "private-key", Nivel::A, "private-key".to_string());
+    }
+    for c in URL_CREDENCIALES.captures_iter(l) {
+        if !es_valor_trivial(&c[1]) {
+            push(
+                &mut hs,
+                "url-credentials",
+                Nivel::A,
+                "url-credentials".to_string(),
+            );
+        }
+    }
+    if BEARER.is_match(l) || JWT.is_match(l) {
+        push(&mut hs, "bearer-jwt", Nivel::A, "bearer-jwt".to_string());
     }
     for _ in 0..cuenta_tarjetas(l) {
         push(&mut hs, "card-number", Nivel::A, "card-number".to_string());

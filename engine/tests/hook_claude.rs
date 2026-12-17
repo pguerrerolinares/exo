@@ -138,7 +138,7 @@ fn render_block_es_decision_de_nivel_superior() {
 #[test]
 fn parse_captura_real_acepta_todas_las_lineas() {
     let lineas: Vec<&str> = PROBE.lines().collect();
-    assert_eq!(lineas.len(), 11);
+    assert_eq!(lineas.len(), 10);
     let sid = json_de(lineas[0])["session_id"]
         .as_str()
         .unwrap()
@@ -152,7 +152,6 @@ fn parse_captura_real_acepta_todas_las_lineas() {
         let kind_esperado = match nombre.as_str() {
             "PreToolUse" => EventoKind::PreToolUse,
             "PostToolUse" => EventoKind::PostToolUse,
-            "SessionEnd" => EventoKind::SessionEnd,
             "PostToolUseFailure" => EventoKind::PostToolUseFailure,
             "SessionStart" => EventoKind::SessionStart,
             "Stop" => EventoKind::Stop,

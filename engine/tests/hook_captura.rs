@@ -184,8 +184,10 @@ fn stop_de_un_subagente_no_deja_borrador() {
     assert!(!e.pendiente("s1").exists());
 }
 
+// captura-cierre está NoSoportado en Claude hasta que el golden traiga un SessionEnd observado:
+// el borrador queda abierto y lo promueve el barrendero por ociosidad.
 #[test]
-fn session_end_cierra_y_la_entrada_llega_a_la_bitacora_sin_esperar_al_hijo() {
+fn session_end_de_claude_no_cierra_el_borrador_hasta_tener_golden() {
     let e = Entorno::nuevo();
     e.edita("s1", &e.repo.join("a.txt"));
     e.stop("s1", "Cerré el hueco del parser", "1800");
@@ -195,12 +197,8 @@ fn session_end_cierra_y_la_entrada_llega_a_la_bitacora_sin_esperar_al_hijo() {
     assert!(o.status.success());
     assert!(o.stdout.is_empty(), "{o:?}");
     assert!(dur < Duration::from_millis(500), "SessionEnd tardó {dur:?}");
-    let b: Value =
-        serde_json::from_slice(&std::fs::read(e.pendiente("s1")).unwrap()).unwrap_or(Value::Null);
-    // El barrendero puede haber retirado ya el borrador; si sigue, está cerrado.
-    assert!(b.is_null() || b["cerrada"] == true, "{b}");
-    let bandeja = e.espera_bandeja("Cerré el hueco del parser");
-    assert!(bandeja.contains("Cerré el hueco del parser"), "{bandeja}");
+    let b: Value = serde_json::from_slice(&std::fs::read(e.pendiente("s1")).unwrap()).unwrap();
+    assert_ne!(b["cerrada"], true, "{b}");
 }
 
 #[test]
@@ -217,6 +215,16 @@ fn session_start_de_otra_sesion_promueve_el_borrador_huerfano() {
     let bandeja = e.espera_bandeja("Quedó a medias la migración");
     assert!(bandeja.contains("Quedó a medias la migración"), "{bandeja}");
     assert!(e.centinela("nueva", "captura"));
+}
+
+#[test]
+fn el_centinela_se_escribe_aunque_el_state_dir_sea_nuevo() {
+    let e = Entorno::nuevo();
+    assert!(!e.state().join("sessions").exists());
+    let mut p = e.base("primera", "SessionStart");
+    p["source"] = json!("startup");
+    e.hook_ociosa("SessionStart", "1800", &p);
+    assert!(e.centinela("primera", "captura"));
 }
 
 #[test]

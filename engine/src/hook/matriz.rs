@@ -196,7 +196,11 @@ pub fn soporte(g: Guard, h: Harness) -> Soporte {
         // Codex trae UserPromptSubmit con additionalContext (golden 0.166.0 y codex.json).
         (Guard::Compromiso, _) => Soporte::Soportado,
         (Guard::Captura | Guard::CapturaArranque | Guard::MarcaKb, _) => Soporte::Soportado,
-        (Guard::CapturaCierre, Harness::Claude) => Soporte::Soportado,
+        // Soportado exige un SessionEnd observado en el golden (hook_matriz); el de 2.1.317 no lo
+        // trae. Al recapturarlo con scripts/smoke-claude.sh, pasar esto a Soportado.
+        (Guard::CapturaCierre, Harness::Claude) => Soporte::NoSoportado(
+            "SessionEnd sin observar en el golden 2.1.317: promueve el barrendero por ociosidad",
+        ),
         (Guard::CapturaCierre, Harness::Codex) => {
             Soporte::NoSoportado("no emite SessionEnd: promueve el barrendero por ociosidad")
         }
