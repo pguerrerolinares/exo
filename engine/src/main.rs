@@ -2010,12 +2010,12 @@ fn reloj_captura(ahora: Option<&str>) -> i64 {
 
 fn captura_barre_cmd(args: ArgsCapturaBarre) {
     let en = exo::hook::evento::Entorno::desde_env();
-    let asientos = exo::captura::barre(&en, reloj_captura(args.ahora.as_deref()));
+    let b = exo::captura::barrido(&en, reloj_captura(args.ahora.as_deref()));
     if args.json {
-        exo::envelope::emite("captura barre", serde_json::json!({ "asientos": asientos }));
+        exo::envelope::emite("captura barre", serde_json::json!(b));
         return;
     }
-    for a in &asientos {
+    for a in &b.asientos {
         println!(
             "{} {} tramo {}: memoria={} razon={} commit={}",
             a.harness,
@@ -2026,7 +2026,23 @@ fn captura_barre_cmd(args: ArgsCapturaBarre) {
             a.commit
         );
     }
-    println!("{} borradores barridos", asientos.len());
+    for a in &b.aplazados {
+        println!(
+            "{} {} aplazado: razon={} (sigue pendiente)",
+            a.harness,
+            a.session_id,
+            a.razon.as_deref().unwrap_or("-")
+        );
+    }
+    if b.aplazados.is_empty() {
+        println!("{} borradores barridos", b.asientos.len());
+    } else {
+        println!(
+            "{} borradores barridos, {} aplazados",
+            b.asientos.len(),
+            b.aplazados.len()
+        );
+    }
 }
 
 fn captura_tasa_cmd(args: ArgsCapturaTasa) {

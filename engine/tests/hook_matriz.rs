@@ -136,7 +136,10 @@ fn matriz_tabla_6_2() {
         assert_eq!(soporte(g, Claude), Soporte::Soportado, "{}", g.nombre());
         assert_eq!(soporte(g, Codex), Soporte::Soportado, "{}", g.nombre());
     }
-    assert!(no(Guard::CapturaCierre, Claude));
+    assert!(matches!(
+        soporte(Guard::CapturaCierre, Claude),
+        Soporte::Documentado(_)
+    ));
     assert!(no(Guard::CapturaCierre, Codex));
     assert!(no(Guard::MarcaCompact, Claude));
     assert_eq!(soporte(Guard::MarcaCompact, Codex), Soporte::Soportado);
@@ -182,7 +185,10 @@ fn capacidad_codex() {
             .map(|l| serde_json::from_str(l).unwrap())
             .collect();
     for g in GUARDS {
-        if matches!(soporte(g, Harness::Codex), Soporte::NoSoportado(_)) {
+        if matches!(
+            soporte(g, Harness::Codex),
+            Soporte::NoSoportado(_) | Soporte::Documentado(_)
+        ) {
             continue;
         }
         let kind = g.evento();
@@ -223,7 +229,11 @@ fn capacidad_con_campos() {
             .collect();
     for (h, golden) in [(Harness::Claude, &claude), (Harness::Codex, &codex)] {
         for g in GUARDS {
-            if matches!(soporte(g, h), Soporte::NoSoportado(_)) {
+            // `Documentado` no tiene golden por definición: lo cubre `documentado_es_sin_golden`.
+            if matches!(
+                soporte(g, h),
+                Soporte::NoSoportado(_) | Soporte::Documentado(_)
+            ) {
                 continue;
             }
             let kind = g.evento();
@@ -248,4 +258,45 @@ fn capacidad_con_campos() {
             );
         }
     }
+}
+
+/// `Documentado` es la única forma de tener activo un guard cuyo evento el golden congelado no
+/// trae, y no es un comodín: (1) el golden de verdad no lo trae (si lo trae, es `Soportado`);
+/// (2) el payload construido según la doc del harness parsea a ese evento; (3) no pide campos
+/// que nadie ha observado; (4) no decide nada sobre el agente (solo efecto lateral).
+#[test]
+fn documentado_es_sin_golden() {
+    let codex: Vec<serde_json::Value> =
+        include_str!("fixtures/hook/codex/codex-0.166.0-probe.jsonl")
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+    let claude = fixtures_claude();
+    let mut vistos = vec![];
+    for (h, golden) in [(Harness::Claude, &claude), (Harness::Codex, &codex)] {
+        for g in GUARDS {
+            if !matches!(soporte(g, h), Soporte::Documentado(_)) {
+                continue;
+            }
+            vistos.push((g, h));
+            let kind = g.evento();
+            let ev = kind.nombre();
+            assert!(
+                !golden.iter().any(|v| v["hook_event_name"] == ev),
+                "{} está Documentado en {} pero el golden ya trae {ev}: pásalo a Soportado",
+                g.nombre(),
+                h.nombre()
+            );
+            let payload = format!(r#"{{"session_id":"s","cwd":"/tmp","hook_event_name":"{ev}"}}"#);
+            let parseado = match h {
+                Harness::Claude => exo::hook::claude::parse(ev, payload.as_bytes()),
+                Harness::Codex => exo::hook::codex::parse(ev, payload.as_bytes()),
+            }
+            .unwrap();
+            assert_eq!(parseado.kind, kind, "{}", g.nombre());
+            assert!(g.requiere().is_empty(), "{}", g.nombre());
+            assert_eq!(g.decisiones(), ["Allow"], "{}", g.nombre());
+        }
+    }
+    assert_eq!(vistos, [(Guard::CapturaCierre, Harness::Claude)]);
 }

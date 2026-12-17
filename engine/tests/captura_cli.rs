@@ -141,6 +141,7 @@ fn barre_y_tasa_emiten_envelope_y_salen_con_0_aunque_no_haya_nada() {
     assert!(o.status.success());
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
     assert_eq!(v["data"]["asientos"].as_array().unwrap().len(), 0);
+    assert_eq!(v["data"]["aplazados"].as_array().unwrap().len(), 0);
 
     let o = corre(&fx, &["captura", "tasa", "--json"]);
     assert!(o.status.success());

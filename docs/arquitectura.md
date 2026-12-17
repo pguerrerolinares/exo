@@ -568,15 +568,20 @@ produce `plugins/exo/scripts/reflex-fp-review.sh`.
 
 **Captura automática de sesiones.** Cada `Stop` guarda un borrador de la sesión
 fuera de la KB; `SessionEnd` lo cierra y lanza, desacoplado, el barrendero
-(`exo captura barre`) solo donde el guard esté Soportado (en Claude, hoy no: falta un
-`SessionEnd` observado en el golden y promueve la ociosidad); el barrendero promueve los borradores cerrados u ociosos a la
+(`exo captura barre`), que promueve los borradores cerrados u ociosos a la
 bandeja `log/sesiones-<autor>.md` (tier log) con `escribe_append` y un commit
 scoped. El guard marca-kb deja `kb-escrita.ok` junto al journal cuando la sesión
 escribe en la KB a mano. `exo captura tasa` lee `memoria-log.jsonl` (una línea
 por sesión, con denominador «sesiones con trabajo» y numerador «con memoria»)
 y también mide con la captura apagada, de modo que da la línea base. La
 consolidación al canon sigue siendo `/document` y `/distill`: la captura solo
-alimenta la bandeja.
+alimenta la bandeja. En la matriz, captura-cierre está `Documentado` en Claude:
+el evento sale de la doc de hooks y el golden 2.1.317 no lo trae, así que el
+guard actúa pero no se declara observado; si `SessionEnd` no llegara, promueve
+la ociosidad. Un borrador con trabajo solo sale de la cola cuando su entrada
+está en la bandeja: si la KB no está o la escritura falla, vuelve a
+`captura/pendientes/` y lo reintenta el siguiente barrido (a los 7 días se
+asienta sin memoria y el borrador queda en `captura/caducados/`).
 
 **`exo hook`, por dentro.** Cada invocación lee el JSON del agente por stdin,
 lo normaliza a un evento neutral (adapter `claude`), anota en el journal si es
@@ -657,6 +662,8 @@ que cada celda sea una decisión explícita):
 | Recall tras `compact` | Soportado | Soportado |
 | Detección de superpowers, testigo `ss-<sid>` | Soportado | No soportado (leen `~/.claude/`) |
 | Inyección de reglas, marca post-compact | No soportado (lo hace el mod) | Soportado |
+| captura, captura-arranque, marca-kb | Soportado | Soportado |
+| captura-cierre (`SessionEnd`) | Documentado (activo; el golden 2.1.317 no trae el evento) | No soportado (no emite `SessionEnd`: promueve la ociosidad) |
 
 **Instalación.** Los pasos de usuario están en `docs/instalacion.md` §5.1:
 `exo setup codex` registra los roles `exo-consultor` y `exo-executor`

@@ -2,7 +2,10 @@
 //! barrendero desacoplado lo promueve a una bandeja `tier: log` por autor
 //! (`log/sesiones-<autor>.md`). Todo es best-effort: nada de aquí puede romper un hook.
 //!
-//! Dos invariantes que el resto del módulo da por sentados:
+//! Tres invariantes que el resto del módulo da por sentados:
+//! - un borrador con trabajo solo sale de la cola cuando su entrada está en la bandeja o no
+//!   hay nada que escribir; lo decide `destino`, y solo `barrido` retira borradores. Cualquier
+//!   otro desenlace (KB ausente, escritura fallida, rechazo) lo devuelve a `pendientes/`;
 //! - la KB (ruta, nombre, `activa`) la fija la sesión al anotar el borrador; el barrendero
 //!   hereda el entorno de OTRA sesión y no vuelve a resolverla (`docs/instalacion.md`: varias
 //!   KB comparten `~/.exo/state`);
@@ -28,6 +31,9 @@ use std::time::{Duration, Instant, SystemTime};
 const MENSAJE_MAX_BYTES: usize = 2000;
 const OCIOSA_DEFECTO_S: u64 = 1800;
 const RECLAMO_CADUCA_S: u64 = 3600;
+/// Tope de reintentos de un borrador que no llega a la KB: la mitad de la vida del journal
+/// (14 días), para que cada reintento aún tenga de dónde componer la entrada.
+const APLAZADO_CADUCA_S: i64 = 7 * 86_400;
 /// Mismo techo caliente que `exo rotate`.
 const BANDEJA_MAX_BYTES: u64 = 40960;
 const CANDADO_ESPERA: Duration = Duration::from_secs(30);
@@ -287,15 +293,16 @@ fn recupera_reclamos(en: &Entorno, ahora: i64) {
         let vuelta = base.join("pendientes").join(&nombre);
         let _ = fs::create_dir_all(base.join("pendientes"));
         if vuelta.exists() {
-            aparta_roto(en, &p);
+            aparta(en, &p, "rotos");
         } else {
             let _ = fs::rename(&p, vuelta);
         }
     }
 }
 
-fn aparta_roto(en: &Entorno, p: &Path) {
-    let dir = dir_captura(en).join("rotos");
+/// Saca `p` de la cola sin borrarlo: `rotos/` (ilegible o pisado) o `caducados/`.
+fn aparta(en: &Entorno, p: &Path, a: &str) {
+    let dir = dir_captura(en).join(a);
     let _ = fs::create_dir_all(&dir);
     let nombre = p.file_name().unwrap_or_default().to_string_lossy();
     let _ = fs::rename(p, dir.join(format!("{}-{nombre}", ahora_epoch())));
@@ -335,19 +342,72 @@ fn toma_candado(en: &Entorno) -> Option<File> {
     }
 }
 
+/// Qué hace el barrendero con un borrador ya procesado.
+#[derive(Debug, PartialEq, Eq)]
+enum Destino {
+    /// Asentado: la memoria existe o no hay nada que escribir. El borrador se borra.
+    Retira,
+    /// Había trabajo y no llegó a la KB: vuelve a `pendientes/` sin asiento.
+    Reintenta,
+    /// Lleva `APLAZADO_CADUCA_S` sin llegar: se asienta sin memoria y va a `caducados/`.
+    Caduca,
+}
+
+/// ÚNICO sitio que decide si un borrador sale de la cola. Lista cerrada de desenlaces que lo
+/// permiten; una razón nueva en `promueve` cae en reintento sin que nadie se acuerde de ella.
+fn destino(a: &Asiento, b: &Borrador, ahora: i64) -> Destino {
+    let nada_pendiente = !a.trabajo
+        || matches!(a.memoria.as_str(), "manual" | "auto")
+        || matches!(a.razon.as_deref(), Some("desactivada" | "sin-kb"));
+    if nada_pendiente {
+        Destino::Retira
+    } else if ahora - epoch_de_ts(&b.ultimo_ts).unwrap_or(0) >= APLAZADO_CADUCA_S {
+        Destino::Caduca
+    } else {
+        Destino::Reintenta
+    }
+}
+
+/// Devuelve un reclamo a `pendientes/` sin pisar un borrador más nuevo de la misma sesión
+/// (un `Stop` durante el barrido): ese ya cubre el mismo journal, así que el viejo sobra.
+fn devuelve(en_curso: &Path, pendiente: &Path) {
+    match fs::hard_link(en_curso, pendiente) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
+            let _ = fs::rename(en_curso, pendiente);
+        }
+        _ => {
+            let _ = fs::remove_file(en_curso);
+        }
+    }
+}
+
+/// Resultado de un barrido: lo asentado en el libro y lo que vuelve a la cola.
+#[derive(Debug, Default, Serialize)]
+pub struct Barrido {
+    pub asientos: Vec<Asiento>,
+    /// Borradores con trabajo que no llegaron a la KB (`razon` dice por qué). Siguen en
+    /// `pendientes/`, no están en el libro y los reintenta el siguiente barrido.
+    pub aplazados: Vec<Asiento>,
+}
+
+/// Solo lo asentado; ver `barrido`.
+pub fn barre(en: &Entorno, ahora: i64) -> Vec<Asiento> {
+    barrido(en, ahora).asientos
+}
+
 /// Promueve a la KB los borradores elegibles y asienta cada uno. Sin elegibles, no toca nada
 /// ni toma el candado; si no consigue el candado en 30 s sale vacío y lo reintenta el
 /// siguiente hook.
-pub fn barre(en: &Entorno, ahora: i64) -> Vec<Asiento> {
+pub fn barrido(en: &Entorno, ahora: i64) -> Barrido {
+    let mut r = Barrido::default();
     let ociosa_s = ajustes(en).ociosa_s;
     recupera_reclamos(en, ahora);
     if elegibles(en, ahora, ociosa_s).is_empty() {
-        return Vec::new();
+        return r;
     }
     let Some(_candado) = toma_candado(en) else {
-        return Vec::new();
+        return r;
     };
-    let mut asientos = Vec::new();
     for p in elegibles(en, ahora, ociosa_s) {
         let en_curso = dir_captura(en)
             .join("en-curso")
@@ -363,15 +423,28 @@ pub fn barre(en: &Entorno, ahora: i64) -> Vec<Asiento> {
             .ok()
             .and_then(|x| serde_json::from_slice::<Borrador>(&x).ok())
         else {
-            aparta_roto(en, &en_curso);
+            aparta(en, &en_curso, "rotos");
             continue;
         };
         let a = promueve(en, &b, ahora);
-        anexa_asiento(en, &a);
-        let _ = fs::remove_file(&en_curso);
-        asientos.push(a);
+        match destino(&a, &b, ahora) {
+            Destino::Retira => {
+                anexa_asiento(en, &a);
+                let _ = fs::remove_file(&en_curso);
+                r.asientos.push(a);
+            }
+            Destino::Reintenta => {
+                devuelve(&en_curso, &p);
+                r.aplazados.push(a);
+            }
+            Destino::Caduca => {
+                anexa_asiento(en, &a);
+                aparta(en, &en_curso, "caducados");
+                r.asientos.push(a);
+            }
+        }
     }
-    asientos
+    r
 }
 
 fn anexa_asiento(en: &Entorno, a: &Asiento) {
@@ -456,13 +529,17 @@ fn promueve(en: &Entorno, b: &Borrador, ahora: i64) -> Asiento {
         a.razon = Some("desactivada".into());
         return a;
     }
-    let (Some(kb), Some(nombre_kb)) = (
-        b.kb.as_deref().map(PathBuf::from).filter(|p| p.is_dir()),
-        b.kb_nombre.as_deref(),
-    ) else {
+    // La sesión no tenía KB: no hay dónde escribir ni lo habrá (definitivo, ver `destino`).
+    let (Some(kb), Some(nombre_kb)) = (b.kb.as_deref().map(PathBuf::from), b.kb_nombre.as_deref())
+    else {
         a.razon = Some("sin-kb".into());
         return a;
     };
+    // La tenía y ahora no está (desmontada, movida, a medio clonar): se reintenta.
+    if !kb.is_dir() {
+        a.razon = Some("kb-ausente".into());
+        return a;
+    }
 
     let inicio = registros
         .first()
@@ -954,4 +1031,71 @@ pub fn tasa(en: &Entorno, dias: i64, ahora: i64) -> Tasa {
         "vigente"
     };
     t
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn caso(trabajo: bool, memoria: &str, razon: Option<&str>) -> Asiento {
+        Asiento {
+            trabajo,
+            memoria: memoria.into(),
+            razon: razon.map(str::to_string),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn destino_solo_retira_lo_escrito_o_lo_que_no_hay_que_escribir() {
+        let reciente = Borrador {
+            ultimo_ts: formatea_rfc3339_utc(1_000_000),
+            ..Default::default()
+        };
+        let d = |a: Asiento| destino(&a, &reciente, 1_000_000 + 60);
+        assert_eq!(
+            d(caso(false, "ninguna", Some("sin-trabajo"))),
+            Destino::Retira
+        );
+        assert_eq!(d(caso(true, "manual", None)), Destino::Retira);
+        assert_eq!(d(caso(true, "auto", None)), Destino::Retira);
+        assert_eq!(
+            d(caso(true, "ninguna", Some("desactivada"))),
+            Destino::Retira
+        );
+        assert_eq!(d(caso(true, "ninguna", Some("sin-kb"))), Destino::Retira);
+        // Todo lo demás, incluida una razón que aún no existe o ninguna, se reintenta.
+        for r in [
+            Some("kb-ausente"),
+            Some("error-crear-nota"),
+            Some("error-rotacion"),
+            Some("error-escritura"),
+            Some("rechazo-secreto"),
+            Some("razon-del-futuro"),
+            None,
+        ] {
+            assert_eq!(d(caso(true, "ninguna", r)), Destino::Reintenta, "{r:?}");
+        }
+        let a = caso(true, "ninguna", Some("kb-ausente"));
+        assert_eq!(
+            destino(&a, &reciente, 1_000_000 + APLAZADO_CADUCA_S),
+            Destino::Caduca
+        );
+    }
+
+    #[test]
+    fn devuelve_no_pisa_un_borrador_mas_nuevo() {
+        let dir = tempfile::tempdir().unwrap();
+        let (en_curso, pendiente) = (dir.path().join("c.json"), dir.path().join("p.json"));
+        fs::write(&en_curso, "viejo").unwrap();
+        devuelve(&en_curso, &pendiente);
+        assert_eq!(fs::read_to_string(&pendiente).unwrap(), "viejo");
+        assert!(!en_curso.exists());
+
+        fs::write(&en_curso, "viejo").unwrap();
+        fs::write(&pendiente, "nuevo").unwrap();
+        devuelve(&en_curso, &pendiente);
+        assert_eq!(fs::read_to_string(&pendiente).unwrap(), "nuevo");
+        assert!(!en_curso.exists());
+    }
 }

@@ -157,23 +157,130 @@ fn la_kb_la_fija_la_sesion_no_el_barrendero() {
 }
 
 #[test]
-fn borrador_sin_kb_o_con_kb_borrada_da_sin_kb_aunque_el_barrendero_tenga() {
+fn borrador_de_sesion_sin_kb_da_sin_kb_aunque_el_barrendero_tenga() {
     let fx = Fx::nuevo(1800);
     fx.sesion_cerrada("nula", "x");
     fx.reescribe_borrador("nula", |v| v["kb"] = serde_json::Value::Null);
-    fx.sesion_cerrada("borrada", "x");
-    fx.reescribe_borrador("borrada", |v| v["kb"] = "/no/existe/jamas".into());
 
     let a = captura::barre(&fx.en, ahora());
 
-    assert_eq!(a.len(), 2);
-    for x in &a {
-        assert_eq!(
-            (x.memoria.as_str(), x.razon.as_deref()),
-            ("ninguna", Some("sin-kb"))
-        );
-    }
+    assert_eq!(a.len(), 1);
+    assert_eq!(
+        (a[0].trabajo, a[0].memoria.as_str(), a[0].razon.as_deref()),
+        (true, "ninguna", Some("sin-kb"))
+    );
     assert!(!fx.kb.join("log").exists());
+    assert!(
+        !fx.pendiente("nula").exists(),
+        "sin KB no hay nada que reintentar"
+    );
+}
+
+/// EL INVARIANTE de la cola: un borrador con trabajo solo sale de `pendientes/` cuando su
+/// entrada está en la bandeja. Tres caminos distintos por los que la escritura no llega (KB
+/// ausente, la bandeja no se puede crear, el escritor la rechaza) y en los tres el borrador
+/// sigue ahí, no hay asiento, y el barrido siguiente a quitar el obstáculo lo escribe.
+#[test]
+fn un_borrador_con_trabajo_solo_sale_de_la_cola_con_su_entrada_en_la_bandeja() {
+    type Paso = fn(&Fx);
+    let casos: [(&str, &str, Paso, Paso); 3] = [
+        (
+            "kb-ausente",
+            "kb-ausente",
+            |fx| std::fs::rename(&fx.kb, fx.dir.path().join("kb.fuera")).unwrap(),
+            |fx| std::fs::rename(fx.dir.path().join("kb.fuera"), &fx.kb).unwrap(),
+        ),
+        (
+            "bandeja-increable",
+            "error-crear-nota",
+            |fx| std::fs::write(fx.kb.join("log"), "un fichero donde va el directorio").unwrap(),
+            |fx| std::fs::remove_file(fx.kb.join("log")).unwrap(),
+        ),
+        (
+            "rechazo-del-escritor",
+            "rechazo-",
+            |fx| {
+                std::fs::create_dir_all(fx.kb.join("log")).unwrap();
+                std::fs::write(
+                    fx.kb.join("log/sesiones-ana.md"),
+                    "---\ntier: canon\n---\n# no es una bandeja\n",
+                )
+                .unwrap();
+            },
+            |fx| std::fs::remove_file(fx.kb.join("log/sesiones-ana.md")).unwrap(),
+        ),
+    ];
+    for (sid, razon, rompe, arregla) in casos {
+        let fx = Fx::nuevo(1800);
+        fx.sesion_cerrada(sid, "Trabajo que no puede perderse.");
+        rompe(&fx);
+
+        for vuelta in 0..2 {
+            let b = captura::barrido(&fx.en, ahora());
+            assert!(b.asientos.is_empty(), "{sid} vuelta {vuelta}: {b:?}");
+            assert_eq!(b.aplazados.len(), 1, "{sid} vuelta {vuelta}");
+            let r = b.aplazados[0].razon.clone().unwrap_or_default();
+            assert!(r.starts_with(razon), "{sid}: razón {r}");
+            assert!(fx.pendiente(sid).exists(), "{sid}: el borrador se perdió");
+            assert!(fx.libro().is_empty(), "{sid}: asentado sin memoria");
+            assert_eq!(
+                std::fs::read_dir(fx.en.state_dir.join("captura/en-curso"))
+                    .map_or(0, Iterator::count),
+                0,
+                "{sid}: reclamo colgado"
+            );
+            assert_eq!(captura::tasa(&fx.en, 14, ahora()).pendientes, 1, "{sid}");
+        }
+
+        arregla(&fx);
+        let a = captura::barre(&fx.en, ahora());
+        assert_eq!(a.len(), 1, "{sid}");
+        assert_eq!((a[0].memoria.as_str(), a[0].tramo), ("auto", 1), "{sid}");
+        assert!(
+            fx.bandeja().contains("Trabajo que no puede perderse."),
+            "{sid}: {}",
+            fx.bandeja()
+        );
+        assert!(!fx.pendiente(sid).exists(), "{sid}");
+        assert_eq!(fx.libro().len(), 1, "{sid}");
+    }
+}
+
+#[test]
+fn un_aplazado_caduca_a_los_7_dias_con_asiento_y_sin_borrar_el_borrador() {
+    let fx = Fx::nuevo(1800);
+    fx.sesion_cerrada("vieja", "No llegó nunca.");
+    std::fs::rename(&fx.kb, fx.dir.path().join("kb.fuera")).unwrap();
+    let seis = ahora() + 6 * 86_400;
+    let siete = ahora() + 7 * 86_400 + 1;
+
+    assert_eq!(captura::barrido(&fx.en, seis).aplazados.len(), 1);
+    assert!(fx.pendiente("vieja").exists());
+
+    let b = captura::barrido(&fx.en, siete);
+    assert!(b.aplazados.is_empty());
+    assert_eq!(
+        (
+            b.asientos[0].trabajo,
+            b.asientos[0].memoria.as_str(),
+            b.asientos[0].razon.as_deref()
+        ),
+        (true, "ninguna", Some("kb-ausente"))
+    );
+    assert!(!captura::hay_pendientes(&fx.en));
+    let caducados: Vec<_> = std::fs::read_dir(fx.en.state_dir.join("captura/caducados"))
+        .unwrap()
+        .flatten()
+        .collect();
+    assert_eq!(caducados.len(), 1);
+    let guardado = std::fs::read_to_string(caducados[0].path()).unwrap();
+    assert!(guardado.contains("No llegó nunca."), "{guardado}");
+    // Cuenta en el denominador como sesión con trabajo y sin memoria.
+    let t = captura::tasa(&fx.en, 14, siete);
+    assert_eq!(
+        (t.sesiones_con_trabajo, t.ninguna, t.razones["kb-ausente"]),
+        (1, 1, 1)
+    );
 }
 
 #[test]

@@ -25,8 +25,13 @@ pub enum Guard {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Soporte {
+    /// Observado: el golden del harness trae el evento (lo exige `hook_matriz`).
     Soportado,
     Degradado(&'static str),
+    /// El harness documenta el evento y el guard está cableado y actúa, pero el golden
+    /// congelado no lo trae. No se inventa la línea en el golden ni se desconecta el guard:
+    /// se dice aquí. Al recapturar el golden con el evento, pasa a `Soportado`.
+    Documentado(&'static str),
     NoSoportado(&'static str),
 }
 
@@ -196,10 +201,11 @@ pub fn soporte(g: Guard, h: Harness) -> Soporte {
         // Codex trae UserPromptSubmit con additionalContext (golden 0.166.0 y codex.json).
         (Guard::Compromiso, _) => Soporte::Soportado,
         (Guard::Captura | Guard::CapturaArranque | Guard::MarcaKb, _) => Soporte::Soportado,
-        // Soportado exige un SessionEnd observado en el golden (hook_matriz); el de 2.1.317 no lo
-        // trae. Al recapturarlo con scripts/smoke-claude.sh, pasar esto a Soportado.
-        (Guard::CapturaCierre, Harness::Claude) => Soporte::NoSoportado(
-            "SessionEnd sin observar en el golden 2.1.317: promueve el barrendero por ociosidad",
+        // Soportado exige un SessionEnd observado en el golden y el de 2.1.317 no lo trae
+        // (`scripts/smoke-claude.sh` no lo capturaba). El evento está en la doc de hooks de
+        // Claude Code; si no llegara, el borrador lo promueve igualmente la ociosidad.
+        (Guard::CapturaCierre, Harness::Claude) => Soporte::Documentado(
+            "SessionEnd documentado, sin observar en el golden 2.1.317: si no llega, promueve la ociosidad",
         ),
         (Guard::CapturaCierre, Harness::Codex) => {
             Soporte::NoSoportado("no emite SessionEnd: promueve el barrendero por ociosidad")

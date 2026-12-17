@@ -184,10 +184,11 @@ fn stop_de_un_subagente_no_deja_borrador() {
     assert!(!e.pendiente("s1").exists());
 }
 
-// captura-cierre está NoSoportado en Claude hasta que el golden traiga un SessionEnd observado:
-// el borrador queda abierto y lo promueve el barrendero por ociosidad.
+// Un cierre limpio no espera a la ociosidad (1800 s aquí): SessionEnd cierra el borrador y el
+// barrendero desacoplado lo deja en la bandeja. Si esto cae, mira `soporte(CapturaCierre, Claude)`
+// y el bloque `SessionEnd` de hooks.json antes que el barrendero.
 #[test]
-fn session_end_de_claude_no_cierra_el_borrador_hasta_tener_golden() {
+fn session_end_cierra_y_la_entrada_llega_a_la_bitacora_sin_esperar_al_hijo() {
     let e = Entorno::nuevo();
     e.edita("s1", &e.repo.join("a.txt"));
     e.stop("s1", "Cerré el hueco del parser", "1800");
@@ -197,8 +198,12 @@ fn session_end_de_claude_no_cierra_el_borrador_hasta_tener_golden() {
     assert!(o.status.success());
     assert!(o.stdout.is_empty(), "{o:?}");
     assert!(dur < Duration::from_millis(500), "SessionEnd tardó {dur:?}");
-    let b: Value = serde_json::from_slice(&std::fs::read(e.pendiente("s1")).unwrap()).unwrap();
-    assert_ne!(b["cerrada"], true, "{b}");
+    let b: Value = serde_json::from_slice(&std::fs::read(e.pendiente("s1")).unwrap_or_default())
+        .unwrap_or(Value::Null);
+    // El barrendero puede haber retirado ya el borrador; si sigue, está cerrado.
+    assert!(b.is_null() || b["cerrada"] == true, "{b}");
+    let bandeja = e.espera_bandeja("Cerré el hueco del parser");
+    assert!(bandeja.contains("Cerré el hueco del parser"), "{bandeja}");
 }
 
 #[test]
