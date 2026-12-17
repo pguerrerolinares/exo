@@ -145,7 +145,12 @@ enum ComandoCaptura {
     /// Tasa de sesiones con trabajo que dejaron memoria (manual o automática)
     /// en los últimos días, con el veredicto: `sin-datos` (menos de 20
     /// sesiones con trabajo), `invalidada` (tasa < 0,80 o más del 30 % de las
-    /// entradas automáticas solo con rutas) o `vigente`.
+    /// entradas automáticas solo con rutas) o `vigente`. Mide también la entrega de
+    /// apuntes al arrancar (objeto `entrega`): alcance, con veredicto propio
+    /// (`invalidada` si menos del 30 % de las sesiones con entrega activa
+    /// recibió apuntes, con al menos 20), y acierto (sesiones que luego editan un
+    /// fichero entregado), que se publica como dato y no decide. No mide que el
+    /// apunte sirva ni causalidad.
     Tasa(ArgsCapturaTasa),
     /// Muestra los apuntes de sesiones previas que se entregarían al arrancar
     /// una sesión en un repo, con la KB configurada. Solo lee: no escribe en la
@@ -2081,6 +2086,19 @@ fn captura_tasa_cmd(args: ArgsCapturaTasa) {
     );
     for (r, n) in &t.razones {
         println!("  sin memoria por {r}: {n}");
+    }
+    let e = &t.entrega;
+    println!(
+        "entrega: {} arranques ({} con entrega apagada) · alcance {:.2} · acierto {:.2} (dato, sin veredicto) · veredicto {}",
+        e.arranques, e.desactivadas, e.alcance, e.acierto, e.veredicto
+    );
+    if e.veredicto == "invalidada" {
+        println!(
+            "  invalidada por alcance: {} de {} sesiones recibieron apuntes ({:.2} < 0,30)",
+            e.con_apuntes,
+            e.arranques - e.desactivadas,
+            e.alcance
+        );
     }
 }
 

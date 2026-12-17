@@ -20,7 +20,7 @@ use crate::hook::evento::{Clase, Entorno, Evento, Harness};
 use crate::hook::journal;
 use crate::obsolescencia::{epoch_utc_de_iso8601, formatea_rfc3339_utc};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -53,12 +53,16 @@ const COMMIT_INTENTOS: u32 = 5;
 const CUERPO_MAX_LINEAS: usize = 14;
 const MIN_SESIONES_VEREDICTO: usize = 20;
 const TASA_MINIMA: f64 = 0.80;
+/// Alcance (sesiones que recibieron apuntes / con arranque y entrega activa) por debajo del
+/// cual la entrega se da por invalidada. El acierto se publica como dato, sin umbral.
+const ALCANCE_MINIMO: f64 = 0.30;
 const SOLO_RUTAS_MAXIMO: f64 = 0.30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ajustes {
     pub activa: bool,
     pub ociosa_s: u64,
+    pub entrega: bool,
 }
 
 /// Env (`EXO_CAPTURA`, `EXO_CAPTURA_OCIOSA_S`, ya leídas en `Seams`) > `[captura]` > default.
@@ -71,6 +75,7 @@ pub fn ajustes(en: &Entorno) -> Ajustes {
             .captura_ociosa_s
             .or(cfg.ociosa_s)
             .unwrap_or(OCIOSA_DEFECTO_S),
+        entrega: en.seams.captura_entrega.or(cfg.entrega).unwrap_or(true),
     }
 }
 
@@ -123,6 +128,9 @@ pub struct Asiento {
     pub secreto_omitido: bool,
     /// Último `ts` del journal que este tramo consumió: el siguiente tramo empieza después.
     pub corte: Option<String>,
+    /// Si el tramo editó algún fichero de los entregados al arrancar (solo rutas bajo la raíz
+    /// del repo). `None`: no hubo entrega con ficheros.
+    pub retoma: Option<bool>,
 }
 
 fn dir_captura(en: &Entorno) -> PathBuf {
@@ -329,11 +337,11 @@ fn elegible(en: &Entorno, b: &Borrador, ahora: i64, ociosa_s: u64) -> bool {
     if b.cerrada {
         return true;
     }
-    let ociosa = ociosa_s as i64;
     let ultimo = epoch_de_ts(&b.ultimo_ts).unwrap_or(0);
     let journal = harness_de(&b.harness)
         .and_then(|h| mtime_epoch(&journal::ruta(en, h, &b.session_id)))
         .unwrap_or(0);
+    let ociosa = ociosa_s as i64;
     if journal > ultimo {
         return ahora - journal >= ociosa;
     }
@@ -582,6 +590,7 @@ fn promueve(en: &Entorno, b: &Borrador, ahora: i64) -> Asiento {
         a.razon = Some("sin-trabajo".into());
         return a;
     }
+    a.retoma = retoma_de(en, b, &ediciones);
     if registros
         .iter()
         .any(|r| r.kind == "mark" && r.code == "kb-escrita")
@@ -657,6 +666,28 @@ fn promueve(en: &Entorno, b: &Borrador, ahora: i64) -> Asiento {
     a.nota = Some(ruta_rel);
     a.commit = commitea(&kb, &rutas_git, &b.session_id);
     a
+}
+
+/// ¿Editó el tramo algún fichero de los entregados a esta sesión? Compara solo rutas bajo la
+/// raíz del repo: una absoluta de fuera (una nota de la KB) nunca cuenta.
+fn retoma_de(en: &Entorno, b: &Borrador, ediciones: &[&journal::Registro]) -> Option<bool> {
+    let entregados: BTreeSet<String> = crate::apuntes::lee_entregas(en)
+        .into_iter()
+        .filter(|e| e.harness == b.harness && e.session_id == b.session_id)
+        .find(|e| !e.ficheros.is_empty())?
+        .ficheros
+        .into_iter()
+        .collect();
+    let raiz = repo_de(Path::new(&b.cwd), Duration::from_secs(en.seams.git_timeout_s)).raiz;
+    let raices = [fs::canonicalize(&raiz).unwrap_or_else(|_| raiz.clone()), raiz];
+    Some(ediciones.iter().flat_map(|r| &r.paths).any(|p| {
+        let p = Path::new(p);
+        raices.iter().any(|base| {
+            p.strip_prefix(base)
+                .ok()
+                .is_some_and(|rel| entregados.contains(&rel.to_string_lossy().replace('\\', "/")))
+        })
+    }))
 }
 
 /// `ts` RFC3339 desplazado `s` segundos (para no repetir el commit del corte anterior).
@@ -1134,6 +1165,63 @@ fn compone_entrada(
     }
 }
 
+fn mide_entrega(
+    en: &Entorno,
+    desde: i64,
+    sesiones: &BTreeMap<(String, String), Vec<Asiento>>,
+) -> TasaEntrega {
+    let mut por_sesion: BTreeMap<(String, String), Vec<crate::apuntes::Entrega>> = BTreeMap::new();
+    for e in crate::apuntes::lee_entregas(en) {
+        if epoch_de_ts(&e.ts).is_some_and(|t| t >= desde) {
+            por_sesion
+                .entry((e.harness.clone(), e.session_id.clone()))
+                .or_default()
+                .push(e);
+        }
+    }
+    let mut m = TasaEntrega {
+        veredicto: "sin-datos",
+        ..Default::default()
+    };
+    for lineas in por_sesion.values() {
+        m.arranques += 1;
+        m.cierres_candidatos += lineas.iter().map(|e| e.cierres_candidatos).sum::<usize>();
+        m.cierres_admitidos += lineas.iter().map(|e| e.cierres_admitidos).sum::<usize>();
+        if lineas.iter().any(|e| e.razon.as_deref() == Some("desactivada")) {
+            m.desactivadas += 1;
+        } else if lineas.iter().any(|e| e.entregadas > 0) {
+            m.con_apuntes += 1;
+        } else if let Some(r) = lineas.last().and_then(|e| e.razon.clone()) {
+            *m.razones.entry(r).or_default() += 1;
+        }
+    }
+    let activas = m.arranques - m.desactivadas;
+    if activas > 0 {
+        m.alcance = m.con_apuntes as f64 / activas as f64;
+    }
+    for tramos in sesiones.values() {
+        let retomas: Vec<bool> = tramos.iter().filter_map(|a| a.retoma).collect();
+        if retomas.is_empty() {
+            continue;
+        }
+        m.con_trabajo_y_ficheros += 1;
+        if retomas.contains(&true) {
+            m.retomadas += 1;
+        }
+    }
+    if m.con_trabajo_y_ficheros > 0 {
+        m.acierto = m.retomadas as f64 / m.con_trabajo_y_ficheros as f64;
+    }
+    m.veredicto = if activas < MIN_SESIONES_VEREDICTO {
+        "sin-datos"
+    } else if m.alcance < ALCANCE_MINIMO {
+        "invalidada"
+    } else {
+        "vigente"
+    };
+    m
+}
+
 #[derive(Debug, Serialize)]
 pub struct Tasa {
     pub dias: i64,
@@ -1149,6 +1237,29 @@ pub struct Tasa {
     pub pendientes: usize,
     pub activa: bool,
     /// `sin-datos` | `vigente` | `invalidada`.
+    pub veredicto: &'static str,
+    pub entrega: TasaEntrega,
+}
+
+/// Medida de la entrega de apuntes al arrancar (libro `entrega-log.jsonl`) y de si luego se
+/// retoma lo entregado. No mide que el apunte sea útil ni causalidad.
+#[derive(Debug, Serialize, Default)]
+pub struct TasaEntrega {
+    /// Sesiones distintas con línea en el libro.
+    pub arranques: usize,
+    /// Con `razon = desactivada`: fuera de los denominadores.
+    pub desactivadas: usize,
+    pub con_apuntes: usize,
+    pub alcance: f64,
+    /// Sesiones sin entrega, por razón.
+    pub razones: BTreeMap<String, usize>,
+    pub cierres_candidatos: usize,
+    pub cierres_admitidos: usize,
+    pub con_trabajo_y_ficheros: usize,
+    pub retomadas: usize,
+    /// retomadas / con_trabajo_y_ficheros dentro de la raíz del repo; dato sin veredicto.
+    pub acierto: f64,
+    /// `sin-datos` | `vigente` | `invalidada` (solo por alcance).
     pub veredicto: &'static str,
 }
 
@@ -1184,7 +1295,12 @@ pub fn tasa(en: &Entorno, dias: i64, ahora: i64) -> Tasa {
             .sum(),
         activa: ajustes(en).activa,
         veredicto: "sin-datos",
+        entrega: TasaEntrega {
+            veredicto: "sin-datos",
+            ..Default::default()
+        },
     };
+    t.entrega = mide_entrega(en, desde, &sesiones);
     let mut asientos_auto = 0usize;
     for tramos in sesiones.values() {
         let con_trabajo: Vec<&Asiento> = tramos.iter().filter(|a| a.trabajo).collect();

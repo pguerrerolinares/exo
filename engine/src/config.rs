@@ -93,6 +93,8 @@ pub struct Captura {
     pub activa: Option<bool>,
     /// Segundos sin actividad tras los que un borrador sin cerrar se promueve.
     pub ociosa_s: Option<u64>,
+    /// Entregar al arrancar los apuntes de sesiones previas (bloque de `SessionStart`).
+    pub entrega: Option<bool>,
 }
 
 /// `[captura]` de la config en `ruta`, tolerante como `uso_con_error`: ausente,

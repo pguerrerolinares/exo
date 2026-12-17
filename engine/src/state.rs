@@ -58,6 +58,8 @@ pub struct Seams {
     pub captura_activa: Option<bool>,
     /// `EXO_CAPTURA_OCIOSA_S`; un valor que no parsea se ignora.
     pub captura_ociosa_s: Option<u64>,
+    /// `EXO_CAPTURA_ENTREGA` (`0`/`1`); cualquier otro valor se ignora.
+    pub captura_entrega: Option<bool>,
     /// Piezas `[captura]` inyectadas (tests); `None` = leer la config.
     pub captura: Option<crate::config::Captura>,
     pub bloque_cap: usize,
@@ -93,6 +95,11 @@ impl Seams {
             mapa_cap_invalido,
             uso: None,
             captura_activa: match texto("EXO_CAPTURA").as_deref().map(str::trim) {
+                Some("0") => Some(false),
+                Some("1") => Some(true),
+                _ => None,
+            },
+            captura_entrega: match texto("EXO_CAPTURA_ENTREGA").as_deref().map(str::trim) {
                 Some("0") => Some(false),
                 Some("1") => Some(true),
                 _ => None,

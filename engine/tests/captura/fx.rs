@@ -56,6 +56,7 @@ pub fn entorno(state: &Path, kb: Option<&Path>, ociosa_s: u64, activa: Option<bo
     seams.captura = Some(Captura {
         activa,
         ociosa_s: Some(ociosa_s),
+        ..Default::default()
     });
     Entorno {
         state_dir: state.to_path_buf(),

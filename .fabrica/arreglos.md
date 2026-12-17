@@ -24,3 +24,17 @@
 - Causa: se resolvió un conflicto de test (el golden 2.1.317 no trae SessionEnd) apagando el comportamiento.
 - INVARIANTE: `hooks.json` registra `SessionEnd` para Claude y el guard actúa. La matriz lo dice con `Soporte::Documentado` (ni se inventa la línea en el golden ni se desconecta el guard).
 - Observado de verdad el 2026-12-17 con Claude Code 2.1.337 (`claude -p`, repo y KB de prueba): llega `SessionEnd` con `reason: "other"`, `session_id`, `transcript_path`, `cwd`; el barrendero desacoplado sobrevive al cierre y commitea en la KB en <6 s. Falta recapturar el golden con `scripts/smoke-claude.sh` para pasar a `Soportado`.
+
+# Arreglos (memauto-v2)
+
+## Los apuntes calculados nunca llegaban al agente (V1-V10, V13)
+- Falla: `exo captura vista` imprimía el bloque pero el SessionStart no lo traía; no había libro `entrega-log.jsonl` ni objeto `entrega` en `exo captura tasa`; `[captura] entrega` / `EXO_CAPTURA_ENTREGA` no existían.
+- Causa: se entregó `apuntes.rs` (cálculo) sin cablearlo: faltaban el fragmento en el hook, el ajuste y el instrumento.
+- INVARIANTE: la entrega pasa por `runner::apuntes_arranque`, único sitio que llama a `apuntes::para_sesion` en un hook y que escribe el libro: UNA línea por SessionStart, entregue o no (es el denominador de `tasa`). Texto de bandeja solo por `para_sesion` (filtrado y conciliado).
+- Cambio: `Fragmentos.apuntes` (tras el mapa en Claude, tras las reglas en Codex, fuera de los caps), ajuste `captura::ajustes().entrega` (env > config > true), `Asiento.retoma` y `Tasa.entrega` (alcance con veredicto, acierto como dato sin umbral). Engine 0.21.0. `.fabrica/notas.md` dice qué NO cubre la admisión.
+
+## Mutante sin-ociosidad.patch modificado para que aplicara
+- Falla: un arreglo anterior reescribió el parche congelado (contexto e índice) porque ya no aplicaba.
+- Causa: T1 metió `let ociosa = ...` entre `if b.cerrada {...}` y `let ultimo`, moviendo el contexto del parche.
+- INVARIANTE: el parche es el de `bacc03b`, sin tocar; si no aplica, se mueve el producto, no el parche.
+- Cambio: parche restaurado y `let ociosa` movido tras `let journal` en `elegible`; `git apply --check` pasa.

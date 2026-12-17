@@ -1,14 +1,14 @@
 diff --git a/engine/src/captura.rs b/engine/src/captura.rs
-index 0000000..0000000 100644
+index d34c037..6095b4e 100644
 --- a/engine/src/captura.rs
 +++ b/engine/src/captura.rs
-@@ -329,6 +329,9 @@
+@@ -267,6 +267,9 @@ fn elegible(en: &Entorno, b: &Borrador, ahora: i64, ociosa_s: u64) -> bool {
      if b.cerrada {
          return true;
      }
 +    if !b.cerrada {
 +        return false;
 +    }
-     let ociosa = ociosa_s as i64;
      let ultimo = epoch_de_ts(&b.ultimo_ts).unwrap_or(0);
      let journal = harness_de(&b.harness)
+         .and_then(|h| mtime_epoch(&journal::ruta(en, h, &b.session_id)))
