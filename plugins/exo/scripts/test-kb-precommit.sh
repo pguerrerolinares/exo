@@ -261,5 +261,109 @@ else
   fail "precommit_sin_snapshot: checkout-index falla ⇒ aviso, exit 0 y sin rules --check" "rc=$RC out=$OUT marca=$(cat "$TMP/marca-reglas" 2>/dev/null)"
 fi
 
+# ------------------- secretos: `exo secrets --kb <KB> --staged` ------------
+# `exo` falso: ante `secrets` deja los args en EXO_FAKE_ARGS, imprime un
+# hallazgo y sale con EXO_FAKE_RC_SECRETS; ratchet sale con EXO_FAKE_RC_RATCHET.
+EXO_SEC="$TMP/exo-secretos"
+cat > "$EXO_SEC" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+  secrets)
+    [ -n "${EXO_FAKE_ARGS:-}" ] && echo "$*" > "$EXO_FAKE_ARGS"
+    # Lo que imprime el engine real: hallazgos y resumen en stdout; con exit 3,
+    # además el rechazo (con la marca) en stderr.
+    echo "n.md:3 github-token ghp_…(40)"
+    [ -n "${EXO_FAKE_SALIDA_SECRETS:-}" ] && printf '%s\n' "$EXO_FAKE_SALIDA_SECRETS"
+    [ "${EXO_FAKE_RC_SECRETS:-0}" = 3 ] && echo "rechazado: secrets: 1 hallazgo(s) de nivel A; marca la línea con \`exo:allow-secret\` si es intencionado" >&2
+    exit "${EXO_FAKE_RC_SECRETS:-0}" ;;
+  ratchet)
+    [ -n "${EXO_FAKE_RC_RATCHET:-}" ] && echo "ratchet: techo subido" >&2
+    exit "${EXO_FAKE_RC_RATCHET:-0}" ;;
+esac
+exit 0
+EOF
+chmod +x "$EXO_SEC"
+KS="$TMP/sec"; mkdir -p "$KS"; git -C "$KS" init -q
+git -C "$KS" -c user.email=t@t.local -c user.name=t commit -q --allow-empty -m init
+corre_sec() { # $1=rc de secrets [$2=rc de ratchet] [$3=salida extra de secrets]; deja OUT/RC
+  rm -f "$TMP/args-sec"
+  OUT="$(cd "$KS" && EXO_BIN="$EXO_SEC" EXO_FAKE_ARGS="$TMP/args-sec" EXO_FAKE_RC_SECRETS="$1" EXO_FAKE_RC_RATCHET="${2:-}" EXO_FAKE_SALIDA_SECRETS="${3:-}" "$HOOK" 2>&1)"; RC=$?
+}
+
+corre_sec 3
+ARGS_SEC="$(cat "$TMP/args-sec" 2>/dev/null || echo "<sin llamada>")"
+if [ "$RC" -ne 0 ] && contains "$OUT" "n.md:3 github-token"; then
+  pass "secreto staged bloquea: exit 3 ⇒ hook falla y reenvía la salida"
+else
+  fail "secreto staged bloquea: exit 3 ⇒ hook falla y reenvía la salida" "rc=$RC out=$OUT"
+fi
+if [ "$ARGS_SEC" = "secrets --kb $KS --staged" ]; then
+  pass "secretos: se llama sobre la KB con --staged (el index), no sobre el snapshot"
+else
+  fail "secretos: se llama sobre la KB con --staged (el index), no sobre el snapshot" "args=$ARGS_SEC"
+fi
+if contains "$OUT" "exo:allow-secret" && ! contains "$OUT" "QUÉ NO HACER"; then
+  pass "el mensaje de bloqueo nombra la marca (sin el pie de presupuestos)"
+else
+  fail "el mensaje de bloqueo nombra la marca (sin el pie de presupuestos)" "out=$OUT"
+fi
+
+corre_sec 0
+if [ "$RC" -eq 0 ] && ! contains "$OUT" "n.md:3"; then
+  pass "sin secretos pasa: exit 0 ⇒ el hook no falla ni imprime"
+else
+  fail "sin secretos pasa: exit 0 ⇒ el hook no falla ni imprime" "rc=$RC out=$OUT"
+fi
+
+corre_sec 2
+if [ "$RC" -eq 0 ] && contains "$OUT" "kb-precommit: el engine no conoce «secrets»; secretos sin verificar"; then
+  pass "engine viejo avisa y pasa: exit 2 ⇒ aviso, exit 0"
+else
+  fail "engine viejo avisa y pasa: exit 2 ⇒ aviso, exit 0" "rc=$RC out=$OUT"
+fi
+
+corre_sec 1
+if [ "$RC" -ne 0 ]; then
+  pass "error del engine bloquea: exit 1 ⇒ el hook falla"
+else
+  fail "error del engine bloquea: exit 1 ⇒ el hook falla" "rc=$RC out=$OUT"
+fi
+
+corre_sec 3 3
+if [ "$RC" -ne 0 ] && contains "$OUT" "ratchet: techo subido" && contains "$OUT" "n.md:3 github-token" \
+   && contains "$OUT" "exo:allow-secret" && contains "$OUT" "QUÉ NO HACER"; then
+  pass "secretos + otro gate: se muestran los dos motivos"
+else
+  fail "secretos + otro gate: se muestran los dos motivos" "rc=$RC out=$OUT"
+fi
+
+corre_sec 3
+if [ "$(printf '%s\n' "$OUT" | grep -c 'exo:allow-secret')" -eq 1 ]; then
+  pass "la marca se nombra una sola vez en el bloqueo"
+else
+  fail "la marca se nombra una sola vez en el bloqueo" "out=$OUT"
+fi
+
+corre_sec 0 "" "$(printf 'aviso: n.md:2 generic-assignment generic-assignment\nsecrets: 0 hallazgos, 1 avisos, 0 permitidas')"
+if [ "$RC" -eq 0 ] && contains "$OUT" "aviso: n.md:2 generic-assignment" && contains "$OUT" "0 hallazgos, 1 avisos, 0 permitidas"; then
+  pass "nivel B con exit 0: el commit pasa y el aviso se ve"
+else
+  fail "nivel B con exit 0: el commit pasa y el aviso se ve" "rc=$RC out=$OUT"
+fi
+
+corre_sec 0 "" "secrets: 0 hallazgos, 0 avisos, 2 permitidas"
+if [ "$RC" -eq 0 ] && contains "$OUT" "0 hallazgos, 0 avisos, 2 permitidas"; then
+  pass "permitidas con exit 0: el commit pasa y el recuento se ve"
+else
+  fail "permitidas con exit 0: el commit pasa y el recuento se ve" "rc=$RC out=$OUT"
+fi
+
+corre_sec 0 "" "secrets: 0 hallazgos, 0 avisos, 0 permitidas"
+if [ "$RC" -eq 0 ] && ! contains "$OUT" "secrets:" && ! contains "$OUT" "kb-precommit"; then
+  pass "sin hallazgos, avisos ni permitidas el hook no imprime nada"
+else
+  fail "sin hallazgos, avisos ni permitidas el hook no imprime nada" "rc=$RC out=$OUT"
+fi
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

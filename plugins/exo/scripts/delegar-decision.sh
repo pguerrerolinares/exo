@@ -10,6 +10,13 @@
 # tiene la línea final: ver R23). Si dispara y no se
 # ha bloqueado ya para ese mensaje humano, emite `decision: block`.
 #
+# Modo libre (exo:libre, 1.37.0): el gate se queda tal cual. Pedir visto bueno para algo que no es
+# del usuario es justo lo que ese modo quita, y el detector no distingue modos. Solo cambia el
+# texto del bloqueo, que añade la salida «decide tú y deja el Ruling». La condición no se toca:
+# la precisión (17/22) está medida sobre cierres sin Agent en el segmento y evals/uso-real/
+# backtest_delegar.py reproduce esas cifras importando delegar-decision.py; extenderla a turnos
+# con Agent bloquearía una población sin medir.
+#
 # Abstención (exit 0, sin salida): subagente (`agent_id`), `stop_hook_active`, sin jq o
 # python3, transcript ilegible, excepción del detector (R16), sentinel ya consumido.
 # El sentinel es best-effort (R7): si no se puede escribir, el siguiente Stop vuelve a bloquear.
@@ -62,5 +69,5 @@ fi
 
 log "delegar-decision" "kind=${KIND} patron=${PATRON} reserva_fuera=${FUERA} tail=${TAIL}"
 
-REASON='Cerraste con propuesta + petición de visto bueno sin delegar. Lanza ahora el consultor (skills/brainstorm/consultor-brief.md) o el ejecutor y cierra con su resultado; o, si la pregunta es del usuario, reescribe el cierre empezando por [reserva: externo|irreversible|re-scope|hecho-del-usuario|pedido].'
+REASON='Cerraste con propuesta + petición de visto bueno sin delegar. Lanza ahora el consultor (skills/brainstorm/consultor-brief.md) o el ejecutor y cierra con su resultado; en modo libre (exo:libre), decide tú, deja la línea Ruling: <decisión> — <porqué> — <coste si está mal> y sigue; o, si la pregunta es del usuario, reescribe el cierre empezando por [reserva: externo|irreversible|re-scope|hecho-del-usuario|pedido].'
 jq -n --arg r "$REASON" '{decision: "block", reason: $r}'

@@ -70,5 +70,24 @@ printf '# Plan D\n\n## Task 1: a\n\n**Files:**\n- `x`\n\n## Task 2: b\n\n**Files
 out="$("$TB" plan-d.md 1 2>&1)"; r=$?
 if [ "$r" = 4 ]; then pass "DAG error: exit 4"; else fail "DAG error: exit 4" "r=$r $out"; fi
 
+# --adelanta: solo en planes libres y solo si la tarea no comparte ficheros con una anterior
+L='# Plan E\n\n**Modo:** libre\n\n## Task 1: uno\n\n**Files:**\n- Create: `a`\n\n## Task 2: dos\n\n**Files:**\n- Create: `b`\n\n**Interfaces:**\n- Consumes: x @Task 1\n\n## Task 3: tres\n\n**Files:**\n- Modify: `a`\n'
+printf '%b' "$L" > "$TMP/plan-e.md"
+"$TB" plan-e.md 2 >/dev/null 2>&1; r=$?
+if [ "$r" = 4 ]; then pass "plan libre sin --adelanta: el gate de ola sigue"; else fail "plan libre sin --adelanta: el gate de ola sigue" "r=$r"; fi
+out="$("$TB" --adelanta plan-e.md 2 2>&1)"; r=$?
+if [ "$r" = 0 ] && [ -s "$TMP/.superpowers/sdd/plan-e/task-2-brief.md" ] \
+   && grep -q '^Task 2: adelantada (ola 2 antes del cierre de la ola 1' "$TMP/.superpowers/sdd/plan-e/progress.md"; then
+  pass "--adelanta con dependencia solo de interfaz: brief y línea en el ledger"
+else fail "--adelanta con dependencia solo de interfaz: brief y línea en el ledger" "r=$r $out"; fi
+out="$("$TB" --adelanta plan-e.md 3 2>&1)"; r=$?
+if [ "$r" = 4 ] && [[ "$out" == *"comparte ficheros"* ]] && [ ! -e "$TMP/.superpowers/sdd/plan-e/task-3-brief.md" ]; then
+  pass "--adelanta con fichero compartido: exit 4"
+else fail "--adelanta con fichero compartido: exit 4" "r=$r $out"; fi
+out="$("$TB" --adelanta plan-c.md 2 2>&1)"; r=$?
+printf 'Ola 1: cierre — ROJO (1/2) @abd\n' > "$ledger"
+out="$("$TB" --adelanta plan-c.md 2 2>&1)"; r=$?
+if [ "$r" = 4 ] && [[ "$out" == *"Modo:** libre"* ]]; then pass "--adelanta en plan guiado: exit 4"; else fail "--adelanta en plan guiado: exit 4" "r=$r $out"; fi
+
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

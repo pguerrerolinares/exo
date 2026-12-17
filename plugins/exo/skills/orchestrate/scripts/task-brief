@@ -5,15 +5,22 @@
 # implementer reads in one call, so the task text never has to be pasted
 # through the controller's context.
 #
-# Usage: task-brief PLAN_FILE TASK_NUMBER [OUTFILE]
+# Usage: task-brief [--adelanta] PLAN_FILE TASK_NUMBER [OUTFILE]
+# --adelanta: emite el brief de una tarea de la ola K>1 sin esperar el cierre de la ola K-1,
+# para construirla en paralelo en su worktree. Solo en planes `**Modo:** libre` y solo si la
+# tarea no comparte ficheros con ninguna anterior (ola 1 de `task-dag --solo-ficheros`): su
+# única dependencia es de interfaz, y la firma ya está en el plan. Deja `Task N: adelantada`
+# en el ledger. El merge de esa tarea sigue esperando al cierre verde de la ola anterior.
 # Default OUTFILE: <repo-root>/.superpowers/sdd/<plan-basename>/task-<N>-brief.md
 # (per plan and per worktree; concurrent runs of the SAME plan in the same
 # working tree share it).
 # Exit 4: DAG inválido o la ola anterior sin cierre verde (gate de ola).
 set -euo pipefail
 
+adelanta=0
+if [ "${1:-}" = "--adelanta" ]; then adelanta=1; shift; fi
 if [ $# -lt 2 ] || [ $# -gt 3 ]; then
-  echo "usage: task-brief PLAN_FILE TASK_NUMBER [OUTFILE]" >&2
+  echo "usage: task-brief [--adelanta] PLAN_FILE TASK_NUMBER [OUTFILE]" >&2
   exit 2
 fi
 
@@ -35,7 +42,20 @@ k=$(printf '%s\n' "$dag" | awk -v n="$n" '{
   for (i = 1; i <= w; i++) { g = ws[i]; gsub(/[^0-9,]/, "", g); c = split(g, ids, ",")
     for (j = 1; j <= c; j++) if (ids[j] == n) { print i; exit } } }')
 dir=$("$here/sdd-workspace" "$plan")
-if [ -n "$k" ] && [ "$k" -gt 1 ]; then
+# ola_de JSON -> ola de la tarea $n
+ola_de() { printf '%s\n' "$1" | awk -v n="$n" '{
+  s = $0; sub(/^\{"olas": \[/, "", s); sub(/\], "avisos".*/, "", s)
+  w = split(s, ws, /\], \[/)
+  for (i = 1; i <= w; i++) { g = ws[i]; gsub(/[^0-9,]/, "", g); c = split(g, ids, ",")
+    for (j = 1; j <= c; j++) if (ids[j] == n) { print i; exit } } }'; }
+if [ "$adelanta" = 1 ] && [ -n "$k" ] && [ "$k" -gt 1 ]; then
+  awk '/^```/ { f = !f; next } f { next } /^#+[ \t]+Task[ \t]+[0-9]/ { exit }
+       tolower($0) ~ /^\*\*modo:\*\*[ \t]*libre[ \t]*$/ { ok = 1 } END { exit !ok }' "$plan" \
+    || { echo "--adelanta solo vale en planes con '**Modo:** libre' en el header: en el flujo guiado la ola ${k} espera al cierre verde de la $((k - 1))" >&2; exit 4; }
+  kf=$(ola_de "$("$here/task-dag" --solo-ficheros "$plan")")
+  [ "$kf" = 1 ] || { echo "Task ${n} comparte ficheros con una tarea anterior: no se adelanta, espera al cierre verde de la ola $((k - 1))" >&2; exit 4; }
+  printf 'Task %s: adelantada (ola %s antes del cierre de la ola %s; se mergea tras ese cierre)\n' "$n" "$k" "$((k - 1))" >> "$dir/progress.md" 2>/dev/null || true
+elif [ -n "$k" ] && [ "$k" -gt 1 ]; then
   prev=$((k - 1))
   last=$(awk -v k="$prev" 'index($0, "Ola " k ": cierre — ") == 1 && ($0 ~ /cierre — (verde|ROJO) /) { l = $0 } END { print l }' "$dir/progress.md" 2>/dev/null || true)
   case "$last" in

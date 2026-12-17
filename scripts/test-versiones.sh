@@ -65,7 +65,10 @@ elif [ -n "$engine" ]; then
   fi
 fi
 
-# ENGINE_MIN 0.18.0 (plugin 1.36.0): hooks.json llama `exo hook claude
+# ENGINE_MIN 0.19.0 (plugin 1.37.1): kb-precommit.sh llama `exo secrets --staged`
+# y el skill document cuenta con el gate de secretos de `exo write`; un engine
+# < 0.19 no conoce `secrets` (clap, rc=2) y deja el gate apagado. Antes, 0.18.0
+# (plugin 1.36.0): hooks.json llama `exo hook claude
 # UserPromptSubmit` y el arranque lee `[uso]` (mapa, compromiso, bloqueo), que
 # un engine < 0.18 ignora o no conoce. Antes, 0.15.0 (plugin 1.33.0): B mueve el estado al engine, y hooks.json
 # pasa a necesitar `exo hook claude SessionStart --min` y `exo hook claude Stop`
@@ -73,8 +76,8 @@ fi
 # A diferencia de las reglas (#184, 0.10.0, que los consumidores toleran
 # ausentes), un `exo` más viejo deja SessionStart/Stop sin efecto; ENGINE_MIN lo
 # avisa en SessionStart. Se sube solo con un cambio que lo exija de verdad.
-if [ "$engine_min" != "0.18.0" ]; then
-  echo "[FAIL] ENGINE_MIN es '$engine_min', esperado 0.18.0: subirlo deja en engine-stale a los engines anteriores; si el cambio lo exige de verdad, actualiza esta guardia con el porqué" >&2
+if [ "$engine_min" != "0.19.0" ]; then
+  echo "[FAIL] ENGINE_MIN es '$engine_min', esperado 0.19.0: subirlo deja en engine-stale a los engines anteriores; si el cambio lo exige de verdad, actualiza esta guardia con el porqué" >&2
   fallos=1
 fi
 

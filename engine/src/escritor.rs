@@ -10,6 +10,7 @@
 //! parsea headings.
 
 use crate::nota::comilla_simple_yaml;
+use crate::secretos::{Hallazgo, MARCA_PERMITE, Nivel, escanea};
 use anyhow::{Context, Result};
 use serde::Serialize;
 use std::io::{Seek, SeekFrom, Write};
@@ -39,6 +40,9 @@ pub enum Rechazo {
         cabeceras: Vec<String>,
         generica: bool,
     },
+    /// El texto trae un secreto de nivel A (token, clave privada, tarjeta).
+    /// `--force` no lo salta: el único escape es la marca en la línea.
+    Secreto { hallazgos: Vec<Hallazgo> },
 }
 
 impl std::fmt::Display for Rechazo {
@@ -88,6 +92,17 @@ impl std::fmt::Display for Rechazo {
                 },
                 cabeceras.join("; ")
             ),
+            Rechazo::Secreto { hallazgos } => write!(
+                f,
+                "el texto lleva un secreto ({}). Quítalo; si es un ejemplo o un valor de \
+                 prueba, añade `{}` en esa línea",
+                hallazgos
+                    .iter()
+                    .map(|h| format!("{} en línea {}: {}", h.regla, h.linea, h.muestra))
+                    .collect::<Vec<_>>()
+                    .join("; "),
+                MARCA_PERMITE
+            ),
         }
     }
 }
@@ -126,6 +141,17 @@ impl Rechazo {
             } => serde_json::json!({
                 "reason": if *generica { "generic_header" } else { "bad_header" },
                 "cabeceras": cabeceras,
+            }),
+            Rechazo::Secreto { hallazgos } => serde_json::json!({
+                "reason": "secret",
+                "findings": hallazgos
+                    .iter()
+                    .map(|h| serde_json::json!({
+                        "rule": h.regla,
+                        "line": h.linea,
+                        "sample": h.muestra,
+                    }))
+                    .collect::<Vec<_>>(),
             }),
         }
     }
@@ -304,6 +330,20 @@ pub fn dup_candidatas(slug_nuevo: &str, permalinks: &[String]) -> Vec<(String, f
     encontradas
 }
 
+/// Rechaza si el texto tiene algún hallazgo de nivel A; el nivel B solo se informa.
+pub fn gate_secretos(texto: &str) -> Result<()> {
+    let hallazgos: Vec<Hallazgo> = escanea(texto)
+        .hallazgos
+        .into_iter()
+        .filter(|h| h.nivel == Nivel::A)
+        .collect();
+    if hallazgos.is_empty() {
+        Ok(())
+    } else {
+        Err(Rechazo::Secreto { hallazgos }.into())
+    }
+}
+
 /// Parámetros de `escribe_nueva` (Ola 1 G Task 6, backlog:637-647): antes
 /// eran 8 argumentos posicionales contra el umbral de 7 de clippy, con
 /// `#[allow(clippy::too_many_arguments)]` declarado como deuda desde G5a
@@ -326,6 +366,9 @@ pub struct NuevaNota<'a> {
 /// correcto ante una colisión es append o edit. Si `dup_candidatas` llega no
 /// vacío, `Rechazo::Duplicada` sin tocar el disco.
 pub fn escribe_nueva(n: &NuevaNota) -> Result<Escritura> {
+    // El título va como línea 1 y el cuerpo desde la 2. Ni `forzado` salta este gate.
+    gate_secretos(&format!("{}\n{}", n.titulo, n.cuerpo))?;
+
     if !n.dup_candidatas.is_empty() {
         return Err(Rechazo::Duplicada {
             candidatas: n
@@ -396,6 +439,10 @@ pub fn escribe_nueva(n: &NuevaNota) -> Result<Escritura> {
 /// Para leer el `tier` toca el head del fichero; para las cabeceras recorre la
 /// nota línea a línea con `BufRead`, sin cargarla entera.
 pub fn escribe_append(kb: &Path, ruta_rel: &str, texto: &str, forzar: bool) -> Result<Escritura> {
+    // Primero y fuera de `!forzar`: un PEM largo debe salir como secreto, no
+    // como `CuerpoLargo` (cuyo mensaje ofrece `--force`).
+    gate_secretos(texto)?;
+
     let ruta_abs = kb.join(ruta_rel);
     if !ruta_abs.exists() {
         anyhow::bail!(
