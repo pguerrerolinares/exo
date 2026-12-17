@@ -3,6 +3,7 @@
 
 use super::evento::{Decision, Entorno, Evento, EventoKind, Harness, combinar};
 use super::guards::{
+    captura::{captura, captura_arranque, captura_cierre, marca_kb},
     compromiso::compromiso,
     git_c::git_c,
     index::index,
@@ -146,6 +147,9 @@ fn interno(en: &Entorno, harness: &str, evento: &str, min: Option<&str>, stdin: 
             let ok = (h == Harness::Claude).then_some(true);
             let _ = registra_tool(en, &ev, ok);
             anota_red(en, h, &ev);
+            if activo(Guard::MarcaKb, h, &ev) {
+                guarda(Guard::MarcaKb.nombre(), &ev, en, || marca_kb(&ev, en), ());
+            }
             vacio()
         }
         EventoKind::PostToolUseFailure => {
@@ -164,7 +168,22 @@ fn interno(en: &Entorno, harness: &str, evento: &str, min: Option<&str>, stdin: 
                     Decision::Allow,
                 );
             }
+            if activo(Guard::Captura, h, &ev) {
+                guarda(Guard::Captura.nombre(), &ev, en, || captura(&ev, en), ());
+            }
             vacio()
+        }
+        EventoKind::SessionEnd => {
+            if activo(Guard::CapturaCierre, h, &ev) {
+                guarda(
+                    Guard::CapturaCierre.nombre(),
+                    &ev,
+                    en,
+                    || captura_cierre(&ev, en),
+                    (),
+                );
+            }
+            String::new()
         }
         EventoKind::UserPromptSubmit => user_prompt_submit(en, h, &ev),
         EventoKind::PostCompact => {
@@ -280,6 +299,15 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
         }
     }
     guarda("migracion", ev, en, || migra(en, ev), ());
+    if activo(Guard::CapturaArranque, h, ev) {
+        guarda(
+            Guard::CapturaArranque.nombre(),
+            ev,
+            en,
+            || captura_arranque(ev, en),
+            (),
+        );
+    }
 
     let (uso, uso_err) = en.uso_con_error();
     if let Some(e) = uso_err {

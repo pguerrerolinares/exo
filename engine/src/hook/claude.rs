@@ -37,6 +37,7 @@ fn kind(evento: &str) -> EventoKind {
         "PostToolUse" => EventoKind::PostToolUse,
         "PostToolUseFailure" => EventoKind::PostToolUseFailure,
         "SessionStart" => EventoKind::SessionStart,
+        "SessionEnd" => EventoKind::SessionEnd,
         "Stop" => EventoKind::Stop,
         "UserPromptSubmit" => EventoKind::UserPromptSubmit,
         "PostCompact" => EventoKind::PostCompact,

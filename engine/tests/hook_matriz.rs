@@ -132,6 +132,12 @@ fn matriz_tabla_6_2() {
     assert_eq!(soporte(Guard::ReglasInyecta, Codex), Soporte::Soportado);
     assert_eq!(soporte(Guard::Compromiso, Claude), Soporte::Soportado);
     assert_eq!(soporte(Guard::Compromiso, Codex), Soporte::Soportado);
+    for g in [Guard::Captura, Guard::CapturaArranque, Guard::MarcaKb] {
+        assert_eq!(soporte(g, Claude), Soporte::Soportado, "{}", g.nombre());
+        assert_eq!(soporte(g, Codex), Soporte::Soportado, "{}", g.nombre());
+    }
+    assert_eq!(soporte(Guard::CapturaCierre, Claude), Soporte::Soportado);
+    assert!(no(Guard::CapturaCierre, Codex));
     assert!(no(Guard::MarcaCompact, Claude));
     assert_eq!(soporte(Guard::MarcaCompact, Codex), Soporte::Soportado);
 }
@@ -142,6 +148,11 @@ fn eventos_de_los_guards_nuevos() {
     assert_eq!(ev(Guard::Index), EventoKind::Stop);
     assert_eq!(ev(Guard::MarcaCompact), EventoKind::PostCompact);
     assert_eq!(ev(Guard::Compromiso), EventoKind::UserPromptSubmit);
+    assert_eq!(ev(Guard::Captura), EventoKind::Stop);
+    assert_eq!(ev(Guard::CapturaCierre), EventoKind::SessionEnd);
+    assert_eq!(ev(Guard::CapturaArranque), EventoKind::SessionStart);
+    assert_eq!(ev(Guard::MarcaKb), EventoKind::PostToolUse);
+    assert_eq!(GUARDS.len(), 17);
     for g in [
         Guard::RecallContrato,
         Guard::RecallCompact,

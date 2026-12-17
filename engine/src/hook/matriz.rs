@@ -17,6 +17,10 @@ pub enum Guard {
     ReglasInyecta,
     MarcaCompact,
     Compromiso,
+    Captura,
+    CapturaCierre,
+    CapturaArranque,
+    MarcaKb,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,7 +30,7 @@ pub enum Soporte {
     NoSoportado(&'static str),
 }
 
-pub const GUARDS: [Guard; 13] = [
+pub const GUARDS: [Guard; 17] = [
     Guard::GitC,
     Guard::ZeroResiduo,
     Guard::Verify,
@@ -40,6 +44,10 @@ pub const GUARDS: [Guard; 13] = [
     Guard::ReglasInyecta,
     Guard::MarcaCompact,
     Guard::Compromiso,
+    Guard::Captura,
+    Guard::CapturaCierre,
+    Guard::CapturaArranque,
+    Guard::MarcaKb,
 ];
 
 impl Guard {
@@ -59,6 +67,10 @@ impl Guard {
             Guard::ReglasInyecta => "reglas-inyecta",
             Guard::MarcaCompact => "marca-compact",
             Guard::Compromiso => "compromiso",
+            Guard::Captura => "captura",
+            Guard::CapturaCierre => "captura-cierre",
+            Guard::CapturaArranque => "captura-arranque",
+            Guard::MarcaKb => "marca-kb",
         }
     }
 
@@ -67,13 +79,16 @@ impl Guard {
             Guard::GitC | Guard::ZeroResiduo | Guard::Verify | Guard::SearchFirst => {
                 EventoKind::PreToolUse
             }
-            Guard::Index => EventoKind::Stop,
+            Guard::Index | Guard::Captura => EventoKind::Stop,
+            Guard::CapturaCierre => EventoKind::SessionEnd,
+            Guard::MarcaKb => EventoKind::PostToolUse,
             Guard::RecallContrato
             | Guard::RecallCompact
             | Guard::RecallSuperpowers
             | Guard::RecallGatePendiente
             | Guard::ReglasTestigo
-            | Guard::ReglasInyecta => EventoKind::SessionStart,
+            | Guard::ReglasInyecta
+            | Guard::CapturaArranque => EventoKind::SessionStart,
             Guard::MarcaCompact => EventoKind::PostCompact,
             Guard::Compromiso => EventoKind::UserPromptSubmit,
         }
@@ -102,8 +117,15 @@ impl Guard {
             (Guard::SearchFirst, Harness::Codex) => {
                 &["apply_patch", "spawn_agent", "collaborationspawn_agent"]
             }
+            (Guard::MarcaKb, Harness::Claude) => {
+                &["Bash", "PowerShell", "Edit", "Write", "NotebookEdit"]
+            }
+            (Guard::MarcaKb, Harness::Codex) => &["Bash", "apply_patch"],
             (
                 Guard::Index
+                | Guard::Captura
+                | Guard::CapturaCierre
+                | Guard::CapturaArranque
                 | Guard::RecallContrato
                 | Guard::RecallCompact
                 | Guard::RecallSuperpowers
@@ -125,9 +147,14 @@ impl Guard {
             Guard::Verify => &["Allow"],
             Guard::SearchFirst => &["Deny", "Steer", "Allow"],
             Guard::Compromiso => &["Steer", "Allow"],
-            Guard::Index | Guard::RecallContrato | Guard::RecallCompact | Guard::MarcaCompact => {
-                &["Allow"]
-            }
+            Guard::Index
+            | Guard::RecallContrato
+            | Guard::RecallCompact
+            | Guard::MarcaCompact
+            | Guard::Captura
+            | Guard::CapturaCierre
+            | Guard::CapturaArranque
+            | Guard::MarcaKb => &["Allow"],
             Guard::RecallSuperpowers
             | Guard::RecallGatePendiente
             | Guard::ReglasTestigo
@@ -168,5 +195,10 @@ pub fn soporte(g: Guard, h: Harness) -> Soporte {
         (Guard::MarcaCompact, Harness::Codex) => Soporte::Soportado,
         // Codex trae UserPromptSubmit con additionalContext (golden 0.166.0 y codex.json).
         (Guard::Compromiso, _) => Soporte::Soportado,
+        (Guard::Captura | Guard::CapturaArranque | Guard::MarcaKb, _) => Soporte::Soportado,
+        (Guard::CapturaCierre, Harness::Claude) => Soporte::Soportado,
+        (Guard::CapturaCierre, Harness::Codex) => {
+            Soporte::NoSoportado("no emite SessionEnd: promueve el barrendero por ociosidad")
+        }
     }
 }

@@ -1,0 +1,153 @@
+//! Guards de captura automática: alimentan `crate::captura` desde los eventos del harness.
+//! Todo es best-effort y ninguno espera al barrendero: el hijo se lanza desacoplado.
+
+use super::index::lanza_desacoplado;
+use crate::captura;
+use crate::hook::evento::{Clase, Entorno, Evento, EventoKind};
+use crate::hook::journal::{centinela_existe, escribe_centinela, registra_marca};
+use crate::hook::reflex::registra;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+
+const MARCA_KB: &str = "kb-escrita";
+const CENTINELA_CAPTURA: &str = "captura";
+
+fn lanza_barrido(en: &Entorno, ev: &Evento) {
+    let bin = match &en.seams.exo_bin {
+        Some(b) => b.clone(),
+        None => match std::env::current_exe() {
+            Ok(b) => b,
+            Err(e) => {
+                registra(
+                    en,
+                    "captura-fallback",
+                    ev,
+                    &format!("reason=no-bin err={e}"),
+                );
+                return;
+            }
+        },
+    };
+    let log = en.state_dir.join("captura.log");
+    let args = [OsStr::new("captura"), OsStr::new("barre")];
+    if let Err(e) = lanza_desacoplado(&bin, &args, &log) {
+        registra(
+            en,
+            "captura-fallback",
+            ev,
+            &format!("reason=detach-failed bin={} err={e}", bin.display()),
+        );
+    }
+}
+
+fn barre_si_hay(en: &Entorno, ev: &Evento) {
+    if captura::hay_pendientes(en) {
+        lanza_barrido(en, ev);
+    }
+}
+
+/// `Stop`: deja el borrador de la sesión (solo del agente principal) y despierta al barrendero.
+pub fn captura(ev: &Evento, en: &Entorno) {
+    if ev.session_id.is_empty() || !ev.agent_id.is_empty() {
+        return;
+    }
+    if let Err(e) = captura::anota_borrador(en, ev) {
+        registra(
+            en,
+            "captura-fallback",
+            ev,
+            &format!("reason=borrador err={e}"),
+        );
+    }
+    barre_si_hay(en, ev);
+}
+
+/// `SessionEnd`: cierra el borrador (elegible sin esperar a la ociosidad) y despierta al barrendero.
+pub fn captura_cierre(ev: &Evento, en: &Entorno) {
+    if ev.session_id.is_empty() {
+        return;
+    }
+    if let Err(e) = captura::cierra_borrador(en, ev.harness, &ev.session_id) {
+        registra(
+            en,
+            "captura-fallback",
+            ev,
+            &format!("reason=cierre err={e}"),
+        );
+    }
+    barre_si_hay(en, ev);
+}
+
+/// `SessionStart`: centinela de que esta sesión tiene captura y barrido de las que murieron sin `SessionEnd`.
+pub fn captura_arranque(ev: &Evento, en: &Entorno) {
+    if !ev.session_id.is_empty() && captura::ajustes(en).activa && captura::kb_de(en).is_some() {
+        escribe_centinela(en, ev.harness, &ev.session_id, CENTINELA_CAPTURA);
+    }
+    barre_si_hay(en, ev);
+}
+
+fn canon(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p)
+        .or_else(|_| {
+            let nombre = p.file_name().unwrap_or_default();
+            std::fs::canonicalize(p.parent().unwrap_or(p)).map(|d| d.join(nombre))
+        })
+        .unwrap_or_else(|_| p.to_path_buf())
+}
+
+fn bajo_kb(kb: &Path, cwd: &Path, ruta: &str) -> bool {
+    let p = Path::new(ruta);
+    let abs = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        cwd.join(p)
+    };
+    abs.starts_with(kb) || canon(&abs).starts_with(canon(kb))
+}
+
+/// `exo write new|append` al inicio de algún tramo del comando completo (el journal lo trunca a 200 B).
+fn invoca_exo_write(cmd: &str) -> bool {
+    cmd.split([';', '&', '|', '\n', '(', ')']).any(|tramo| {
+        let mut t = tramo.split_whitespace();
+        let bin = t.next().unwrap_or("").trim_matches(['"', '\'']);
+        let base = bin.rsplit(['/', '\\']).next().unwrap_or(bin);
+        matches!(base, "exo" | "exo.exe")
+            && t.next() == Some("write")
+            && matches!(t.next(), Some("new" | "append"))
+    })
+}
+
+/// `PostToolUse`: una sesión que escribió en la KB a mano no necesita borrador automático.
+pub fn marca_kb(ev: &Evento, en: &Entorno) {
+    if ev.kind != EventoKind::PostToolUse || ev.session_id.is_empty() {
+        return;
+    }
+    let Some(tool) = &ev.tool else { return };
+    let escribio = match tool.clase {
+        Clase::FileEdit => captura::kb_de(en).is_some_and(|kb| {
+            let cwd = crate::hook::runner::cwd_de(ev);
+            tool.paths.iter().any(|p| bajo_kb(&kb, &cwd, p))
+        }),
+        Clase::Shell => tool.command.as_deref().is_some_and(invoca_exo_write),
+        _ => false,
+    };
+    if escribio && !centinela_existe(en, ev.harness, &ev.session_id, MARCA_KB) {
+        let _ = registra_marca(en, ev, MARCA_KB);
+        escribe_centinela(en, ev.harness, &ev.session_id, MARCA_KB);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::invoca_exo_write;
+
+    #[test]
+    fn detecta_exo_write_solo_new_y_append() {
+        assert!(invoca_exo_write("exo write append --path x"));
+        assert!(invoca_exo_write("cd /kb && /usr/bin/exo write new a"));
+        assert!(invoca_exo_write("echo hi | \"exo\" write new a"));
+        assert!(!invoca_exo_write("exo write replace a"));
+        assert!(!invoca_exo_write("exo search write new"));
+        assert!(!invoca_exo_write("echo exo write append"));
+    }
+}

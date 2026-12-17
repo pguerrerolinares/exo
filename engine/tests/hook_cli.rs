@@ -1220,8 +1220,12 @@ fn ejecutable(ruta: &Path, texto: &str) {
 fn stop_lanza_index() {
     let m = Mundo::nuevo();
     let stub = m.dir.path().join("exo-stub");
-    let volcado = m.dir.path().join("args.txt");
-    ejecutable(&stub, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$VOLCADO\"\n");
+    // Stop también despierta al barrendero de captura: cada subcomando vuelca a su fichero.
+    let volcado = m.dir.path().join("args.txt.index");
+    ejecutable(
+        &stub,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$VOLCADO.$1\"\n",
+    );
     for (h, esperado) in [("claude", ""), ("codex", "{}")] {
         let _ = std::fs::remove_file(&volcado);
         let o = m.corre(
@@ -1229,7 +1233,7 @@ fn stop_lanza_index() {
             &evt("Stop", "s", &m.kb, json!({})),
             &[
                 ("EXO_BIN", stub.to_str().unwrap()),
-                ("VOLCADO", volcado.to_str().unwrap()),
+                ("VOLCADO", m.dir.path().join("args.txt").to_str().unwrap()),
             ],
         );
         assert_eq!(o.status.code(), Some(0));

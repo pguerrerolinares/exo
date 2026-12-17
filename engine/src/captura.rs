@@ -151,7 +151,7 @@ fn trunca_utf8(s: &str, max: usize) -> &str {
     &s[..fin]
 }
 
-fn kb_de(en: &Entorno) -> Option<PathBuf> {
+pub(crate) fn kb_de(en: &Entorno) -> Option<PathBuf> {
     let p = en
         .seams
         .exo_kb

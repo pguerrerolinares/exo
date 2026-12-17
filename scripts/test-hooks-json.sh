@@ -42,7 +42,7 @@ if [ "$N_HOOKS" -eq 0 ]; then
 fi
 
 FALLOS=0
-EVENTOS_VALIDOS="PreToolUse PostToolUse PostToolUseFailure SessionStart UserPromptSubmit Stop SubagentStart SubagentStop"
+EVENTOS_VALIDOS="PreToolUse PostToolUse PostToolUseFailure SessionStart SessionEnd UserPromptSubmit Stop SubagentStart SubagentStop"
 
 for evento in $(jq -r '.hooks | keys[]' "$HOOKS" | tr -d '\r'); do
   if ! printf '%s\n' "$EVENTOS_VALIDOS" | tr ' ' '\n' | grep -qx "$evento"; then
@@ -76,7 +76,7 @@ while IFS=$'\t' read -r cmd timeout; do
       fi
       continue
     fi
-    if ! printf '%s' "$cmd" | grep -qE '^exo hook claude (PreToolUse|PostToolUse|PostToolUseFailure|UserPromptSubmit|Stop) \|\| exit 0$'; then
+    if ! printf '%s' "$cmd" | grep -qE '^exo hook claude (PreToolUse|PostToolUse|PostToolUseFailure|UserPromptSubmit|Stop|SessionEnd) \|\| exit 0$'; then
       echo "[FAIL] $HOOKS: command exo hook no casa con 'exo hook claude <evento> || exit 0': $cmd" >&2
       FALLOS=1
     fi
@@ -117,6 +117,6 @@ for ev in SessionStart UserPromptSubmit Stop; do
 done
 
 if [ "$FALLOS" -eq 0 ]; then
-  echo "[OK] test-hooks-json: eventos, type=command, exo hook (SessionStart --min sin || exit 0 y timeout 10; resto || exit 0 y timeout 5), scripts referenciados 100755"
+  echo "[OK] test-hooks-json: eventos, type=command, exo hook (SessionStart --min sin || exit 0 y timeout 10; resto, SessionEnd incluido, || exit 0 y timeout 5), scripts referenciados 100755"
 fi
 exit "$FALLOS"
