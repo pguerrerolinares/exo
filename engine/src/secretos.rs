@@ -112,10 +112,34 @@ fn candidato_a_valor(palabra: &str) -> bool {
 /// de tokens y cite un modelo o una versión. Es para texto sin revisar (`captura::filtra`),
 /// donde perder una línea de más cuesta menos que repartir una credencial.
 ///
-/// Lo que NO ve: un valor sin la palabra que lo nombra en su línea, uno de menos de 6
-/// caracteres, o uno solo de letras o solo de dígitos.
+/// Es un detector, no una prueba: lo que no ve (un valor corto, solo de dígitos, o solo de
+/// letras sin guiones) pasa. Por eso la entrega de apuntes no confía en él para el `cierre`.
 pub fn prosa_con_credencial(linea: &str) -> bool {
-    NOMBRE_CREDENCIAL.is_match(linea) && linea.split_whitespace().any(candidato_a_valor)
+    let nombra = NOMBRE_CREDENCIAL.is_match(linea);
+    linea
+        .split_whitespace()
+        .any(|p| valor_opaco(p) || (nombra && (candidato_a_valor(p) || frase_de_paso(p))))
+}
+
+/// Una palabra pegada de >= 8 caracteres con mayúscula, minúscula y dígito (`Zx9Qw7Lm2k`):
+/// no es prosa ni un identificador habitual, y se descarta aunque la línea no diga qué es.
+fn valor_opaco(palabra: &str) -> bool {
+    let p = palabra.trim_matches(BORDES);
+    p.chars().count() >= 8
+        && p.chars().all(|c| c.is_ascii_alphanumeric())
+        && p.chars().any(|c| c.is_ascii_lowercase())
+        && p.chars().any(|c| c.is_ascii_uppercase())
+        && p.chars().any(|c| c.is_ascii_digit())
+}
+
+/// Palabras unidas por guiones, solo letras (`correct-horse-battery`): >= 12 caracteres y al
+/// menos dos separadores.
+fn frase_de_paso(palabra: &str) -> bool {
+    let p = palabra.trim_matches(BORDES);
+    p.chars().count() >= 12
+        && p.chars().filter(|c| matches!(c, '-' | '_')).count() >= 2
+        && p.chars()
+            .all(|c| c.is_alphabetic() || matches!(c, '-' | '_'))
 }
 
 pub fn escanea(texto: &str) -> Escaneo {

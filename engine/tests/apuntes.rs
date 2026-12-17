@@ -276,7 +276,7 @@ fn un_symlink_que_apunta_fuera_del_repo_no_se_entrega() {
 }
 
 #[test]
-fn el_cierre_solo_se_entrega_con_commit_conciliado_y_sin_url() {
+fn el_cierre_no_se_entrega_con_ningun_commit_url_ni_texto() {
     let m = Mundo::nuevo();
     m.commit("hecho bien");
     m.fichero("a.txt");
@@ -320,10 +320,11 @@ fn el_cierre_solo_se_entrega_con_commit_conciliado_y_sin_url() {
         ),
     );
     let v = m.vista("zzzzzzzz");
-    assert!(v.bloque.contains("Terminé la parte A"), "{}", v.bloque);
-    assert!(!v.bloque.contains("https"), "{}", v.bloque);
-    assert!(!v.bloque.contains("sin commit real"), "{}", v.bloque);
-    assert_eq!((v.cierres_candidatos, v.cierres_admitidos), (3, 1));
+    for t in ["Terminé la parte A", "https", "sin commit real", "cierre:"] {
+        assert!(!v.bloque.contains(t), "{t}: {}", v.bloque);
+    }
+    assert!(v.bloque.contains("commits: hecho bien"), "{}", v.bloque);
+    assert_eq!((v.cierres_candidatos, v.cierres_admitidos), (3, 0));
 }
 
 #[test]
@@ -471,6 +472,9 @@ fn una_credencial_en_prosa_no_se_entrega_por_ninguna_pieza() {
         format!("usa {S} como contraseña en staging"),
         format!("the staging password ({S}) still works"),
         format!("el token de prod es {S}"),
+        "la contraseña de staging es correct-horse-battery, úsala".to_string(),
+        "usa Zx9Qw7Lm2k en staging, es la de siempre".to_string(),
+        "la clave es solodeletras, tal cual".to_string(),
         // La palabra que la delata queda más allá del recorte: se filtra antes de recortar.
         format!("usa {S} en staging {} es la contraseña", "x ".repeat(110)),
     ]
@@ -526,7 +530,7 @@ fn una_credencial_en_prosa_no_se_entrega_por_ninguna_pieza() {
 }
 
 #[test]
-fn un_cierre_que_solo_habla_de_credenciales_si_se_entrega() {
+fn ni_un_cierre_inocuo_se_entrega() {
     let m = Mundo::nuevo();
     m.commit("fix: seis 1");
     m.fichero("c.txt");
@@ -544,9 +548,6 @@ fn un_cierre_que_solo_habla_de_credenciales_si_se_entrega() {
         ),
     );
     let v = m.vista("zzzzzzzz");
-    assert!(
-        v.bloque.contains("cierre: Arreglé la rotación del token"),
-        "{}",
-        v.bloque
-    );
+    assert!(!v.bloque.contains("cierre"), "{}", v.bloque);
+    assert!(v.bloque.contains("commits: fix: seis 1"), "{}", v.bloque);
 }

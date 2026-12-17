@@ -49,3 +49,9 @@
 
 ## sin-ociosidad.patch: ya estaba restaurado
 - El blob de HEAD es el de `bacc03b` y el del commit del plan `79077a0` (`9de1be9`); `git apply --check` pasa y `memauto-v1-mutante.sh` lo caza. No se tocó en esta ronda.
+
+## Credencial en prosa solo de letras / sin palabra que la nombre: pasaba por captura y entrega (3.ª ronda)
+- Falla: `la contraseña de staging es correct-horse-battery, úsala` y `usa Zx9Qw7Lm2k en staging` salían en el SessionStart / `exo captura vista` (vía `cierre:`) y la primera se commiteaba en la bandeja de la KB.
+- Causa: la ronda anterior dejó escrito que el detector no garantiza nada sobre prosa y que la salida honesta era dejar de entregar el `cierre`, y se siguió parcheando el detector.
+- INVARIANTE: `apuntes` NO entrega el `cierre:` (único texto del modelo sin libro de conciliación): ni se guarda en `Entrada` ni se compone en la línea; `cierres_candidatos` cuenta, `cierres_admitidos` queda en 0. No reintroducirlo detrás de otro filtro.
+- Cambio: se quita el cierre de `apuntes.rs`. En captura (que sí escribe el cierre en la bandeja) `secretos::prosa_con_credencial` suma `valor_opaco` (>=8 alfanum con mayúscula, minúscula y dígito, aunque la línea no diga qué es) y `frase_de_paso` (con palabra de credencial: >=12 chars, >=2 guiones, solo letras). Sigue siendo un detector: un valor corto o solo de letras sin guiones aún pasa a la bandeja (no a la entrega). Tests: `ni_un_cierre_inocuo_se_entrega`, casos nuevos en `una_credencial_en_prosa_no_se_entrega_por_ninguna_pieza`, `prosa_que_nombra_una_credencial_y_trae_su_valor`, `la_credencial_en_prosa_sin_digitos_o_sin_nombre_tampoco_llega_a_la_bandeja`.

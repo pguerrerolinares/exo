@@ -66,7 +66,10 @@ fn vista_json_entrega_y_no_escribe_nada() {
     assert_eq!(j["command"], "captura vista");
     assert!(j["data"]["entregadas"].as_u64().unwrap() >= 1, "{j}");
     assert!(
-        j["data"]["bloque"].as_str().unwrap().contains("Hecho A"),
+        j["data"]["bloque"]
+            .as_str()
+            .unwrap()
+            .contains("ficheros: a.txt"),
         "{j}"
     );
     assert_eq!(git(&kb, &["status", "--porcelain"]), "");

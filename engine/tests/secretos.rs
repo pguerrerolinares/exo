@@ -404,6 +404,8 @@ fn prosa_que_nombra_una_credencial_y_trae_su_valor() {
         "el pwd de root es Passw0rd!",
         "rotated the access key, new one is AbCd1234EfGh",
         "la contraseña es hunter2",
+        "la contraseña de staging es correct-horse-battery, úsala",
+        "usa Zx9Qw7Lm2k en staging, es la de siempre",
     ] {
         assert!(prosa_con_credencial(l), "{l}");
     }

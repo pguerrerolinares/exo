@@ -976,3 +976,16 @@ fn la_credencial_en_prosa_del_cierre_y_de_un_hito_no_llega_a_la_bandeja() {
     assert!(!b.contains("Hunter2Secreto99"), "{b}");
     assert!(b.contains("cierre: Desplegado en staging."), "{b}");
 }
+
+#[test]
+fn la_credencial_en_prosa_sin_digitos_o_sin_nombre_tampoco_llega_a_la_bandeja() {
+    let fx = Fx::nuevo(1800);
+    fx.sesion_cerrada(
+        "s1",
+        "Listo. La contraseña de staging es correct-horse-battery, úsala.\nusa Zx9Qw7Lm2k en staging\n",
+    );
+    let a = captura::barre(&fx.en, ahora());
+    assert!(a[0].secreto_omitido);
+    let b = fx.bandeja();
+    assert!(!b.contains("correct-horse") && !b.contains("Zx9Qw7"), "{b}");
+}
