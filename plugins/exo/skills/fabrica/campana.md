@@ -1,0 +1,132 @@
+# Campaña con Workflow
+
+Recorrido de `exo:fabrica` para producto nuevo y grande, o cuando el usuario
+pide campaña. Entrega versiones que funcionan cuando alguien las usa: apunta
+más alto de lo que la idea pide literalmente, decide rápido, y si una versión
+no sirve, tírala y reconstrúyela desde el plan. El código es desechable; lo
+que dura es la idea, los escenarios, los guiones y lo aprendido.
+
+«Qué decides tú» y «Pide aprobación antes de» son los de `SKILL.md`; no se
+repiten aquí. Las decisiones del usuario-querría-conocer van en una línea a
+`.fabrica/notas.md`: `Decisión: <qué> — <por qué> — <qué cuesta si está mal>`.
+Para las de gusto, busca antes `exo search "<tema>"` y cita la nota; sin nota,
+lo mínimo y reversible. El cierre sigue `## Cierre` de `SKILL.md`.
+
+## El bucle
+
+Una vuelta por versión. Por defecto UNA versión por invocación; varias solo en
+repo personal o con `merge: auto` en `.fabrica/config.md`, o las que el
+usuario diga.
+
+1. **Sitúate.** Lee `.fabrica/config.md` si existe (opcional: `merge: auto|pr`,
+   `push: no|si`, límites del repo), `.fabrica/notas.md`, `.fabrica/arreglos.md`
+   y los tags `fabrica/v*`. Entra en un worktree nuevo (`EnterWorktree`, nombre
+   `fabrica-vN`) y comprueba que parte de la punta local de la rama principal
+   (`git merge --ff-only <principal>`): los worktrees nacen del remoto y la
+   versión anterior solo está mergeada en local. La primera vez, copia los dos
+   scripts de `workflows/` a tu scratchpad: Workflow rechaza un `scriptPath`
+   dentro del directorio del plugin.
+2. **Planifica.** Workflow con `scriptPath` = tu copia de `plan.js` y
+   `args: {idea, estado, notas, caro}`, siempre como objeto. `estado` es un
+   párrafo tuyo sobre lo que ya existe; `notas`, lo aprendido que venga al
+   caso; `caro: true` solo si la versión se juega algo difícil de deshacer. El
+   plan vuelve ya cerrado: los cambios del deductivo que traen evidencia están
+   aplicados.
+3. **Guarda sin reescribir.** El resultado está en el fichero de salida que
+   nombra la notificación; sácalo con `jq`, no lo copies a mano:
+
+   ```
+   jq '(.result // .) | if type=="string" then fromjson else . end'
+   ```
+
+   `.plan` a `.fabrica/plan-vN.json`, `.escenarios` a
+   `~/.fabrica/<repo>/escenarios-vN.json` (fuera del repo: quien construye no
+   los ve ni los edita). Lee `.contraste`: `sin_aplicar` son sospechas sin
+   evidencia; anota las que importen y sigue.
+4. **Construye, evalúa y arregla.** Workflow con tu copia de `build.js` y
+   `args: {plan, escenarios, guiones, rama, tareas, ids}`: las dos rutas
+   absolutas de antes, `guiones` = `~/.fabrica/<repo>/guiones-vN` (absoluta), la
+   rama del worktree, y `tareas` e `ids` tal como vienen en `.build`. El script
+   construye por olas y corre dentro el bucle evaluar → arreglar, hasta cuatro
+   evaluaciones. No arregles ni evalúes con agentes sueltos: si tocas algo
+   después, o el bucle se corta con pendientes que quieres seguir, relanza
+   `build.js` sin `tareas` y con `continuar` = el `continuar` que devolvió
+   (reanuda repitiendo guiones, que es barato).
+5. **Decide.** `pasan/total` no se compara entre versiones: los escenarios
+   cambian. La regla es `mergeable`: arranca, sin hallazgos de pérdida de
+   datos, seguridad o regresión, y evaluado limpio. Sigue `## Cierre` de
+   `SKILL.md`:
+   - `mergeable` y `git rev-parse HEAD` = `commit_evaluado`. Con `merge: pr`
+     (por defecto): abre el PR con `pasan/total` y los fallos abiertos, y no
+     etiquetes hasta que se mergee; el tag `fabrica/vN` va después sobre ese
+     commit. Con `merge: auto` o en repo personal: mergea a la principal y
+     etiqueta `fabrica/vN` sobre ese commit exacto, con `pasan/total` y los
+     fallos abiertos en el mensaje del tag. Nunca push sin `push: si`. Después
+     del tag copia los guiones en verde a `e2e/fabrica/vN/` y commitea: son la
+     regresión de la versión siguiente.
+   - No `mergeable`, o pasa menos de la mitad: un relanzamiento del bucle. Si
+     sigue igual, tira la rama y reconstruye la versión desde el plan con lo
+     aprendido. Dos reconstrucciones fallidas seguidas cierran la campaña con
+     informe.
+6. **Aprende y sigue.** Añade a `.fabrica/notas.md` qué funcionó, qué falló y
+   por qué, las decisiones, y `replay.guiones_fragiles` sobre `replay.rojos`.
+   Los `fallos` y `hallazgos` que quedan abiertos son la primera tarea de la
+   versión siguiente: pásalos en `estado`. Elige tú la siguiente apuesta y
+   vuelve al paso 2.
+
+Mientras un Workflow corre no hagas polling ni programes despertares: la
+notificación de fin te reinvoca. Aprovecha para lo que no dependa de él.
+
+Si Workflow no arranca o los ejecutores no reciben el contexto del repo:
+sigue por «Carril grande sin Workflow» de `SKILL.md` con lo aprendido, evalúa
+con un subagente aparte usando el prompt de evaluador de `workflows/build.js`
+y anótalo en las notas.
+
+## Por qué cada pieza
+
+- **El divergente no ve ningún plan** y el **deductivo entrega una prueba, no
+  una opinión**: originaron y corrigieron las tres apuestas de la primera
+  campaña. El deductivo pasa sus propias reglas por sus contraejemplos,
+  porque el script aplica sus cambios sin que nadie los revise.
+- **Los escenarios y guiones viven fuera del repo.** Quien construye no los ve
+  ni los edita; el evaluador es la única señal de que la versión funciona.
+  Tests en verde no cuentan: 264 pasaban con un campo que ignoraba el
+  teclado, porque `fill()` no teclea.
+- **Puntuación y hallazgos van separados.** Un escenario pasa si se observó lo
+  escrito; lo demás es un hallazgo con gravedad, y todos vuelven acumulados.
+- **Evaluar entero solo una vez.** Una evaluación fresca cuesta 13-23 min
+  aunque el arreglo dure uno; las siguientes repiten guiones y miran a mano
+  solo lo que el arreglo tocó.
+- **Lo que reincide se rediseña.** Un escenario que vuelve a caer tras darse
+  por arreglado no recibe otro parche: se enuncia el invariante y se
+  garantiza en un solo sitio. Queda en `.fabrica/arreglos.md`, que es la
+  memoria de quien arregla después y de las versiones siguientes.
+- **Sin caps de dispatches ni registro de cada dispatch.** Se midió que no
+  aportaban y frenaban.
+
+## Apuestas sin medir
+
+Si una se cumple al revés, cambia el mecanismo y anótalo; no lo sostengas por
+inercia.
+
+- *Repetir guiones es fiable.* La invalida un guion en verde con el escenario
+  roto al usarlo a mano, o que más de un tercio de `replay.rojos` sean
+  `guiones_fragiles`. Entonces lanza con `replay: false` (evaluación fresca en
+  cada ronda).
+- *Escribir guiones no encarece la primera evaluación.* La invalida que pase
+  de ~25 min de forma sostenida. Entonces pide guion solo para los
+  escenarios que fallan.
+- *Los guiones heredados en `e2e/fabrica/` cazan regresiones.* Los invalida
+  que caigan más veces por cambios queridos que por roturas. Entonces borra el
+  directorio.
+- *El rediseño converge.* Lo invalida un corte «ni rediseñando bajan los
+  pendientes» en dos versiones. Entonces el invariante es del plan, no del
+  arreglo: replanifica.
+
+## Al terminar
+
+Un solo mensaje al usuario: versiones con su tag, su commit y su
+`pasan/total`; fallos y hallazgos que quedan abiertos; las decisiones de
+`.fabrica/notas.md` ordenadas por lo que cuesta equivocarse; lo aparcado
+esperando su aprobación (incluido el push); y qué has visto correr y qué no.
+Lo roto fuera del alcance de la idea va a una issue del repo.

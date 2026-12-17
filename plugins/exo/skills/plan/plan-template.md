@@ -121,6 +121,8 @@ que fija la spec. Si no hay, omite el campo.]
   (cada bullet con veredicto, o `ninguno — <motivo>`) y `## Aceptación` (algún
   bullet, o `n/a — <motivo>`).
 - Modo libre: la línea `**Modo:** libre` va en el header, como `**Spec:**`
-  (línea propia, antes de la primera tarea), y solo en planes de `exo:libre`.
+  (línea propia, antes de la primera tarea), y solo en planes de `exo:fabrica` sin Workflow (carril grande sin
+  Workflow): `**Modo:** libre` es el plan de `exo:fabrica` cuando no se usa
+  Workflow.
 - Un plan que no cumple esto no rompe nada: `orchestrate` cae a secuencial y
   lo deja visible.

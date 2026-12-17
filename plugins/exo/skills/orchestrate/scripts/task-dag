@@ -25,7 +25,7 @@
 # Comprueba el contrato del plan (header y campos por tarea). Stdout: una línea
 # `fichero:línea — falta X` por hueco. Exit 4 con huecos, 0 sin ellos. El 4 es
 # distinto del 2 (uso) para que un lint rojo no se esquive "calculando a mano".
-# Con `**Modo:** libre` en el header (planes de exo:libre) no exige `**Spec:**` y sí
+# Con `**Modo:** libre` en el header (planes de exo:fabrica) no exige `**Spec:**` y sí
 # `## Prior art` (cada bullet con veredicto adoptar|forkear|inspirarse|ignorar, o
 # `ninguno — <motivo>`) y `## Aceptación` (algún bullet, o `n/a — <motivo>`); `## Mutación` y
 # `## Recursos compartidos` pasan a opcionales.
