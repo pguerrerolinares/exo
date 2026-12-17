@@ -149,4 +149,19 @@ fi
 
 # Supera umbral y no hay sentinel: marcamos y recordamos una sola vez.
 touch "$SENTINEL" 2>/dev/null
-emit "💾 ¿Cierras sesión? Usa /document para guardar decisiones y aprendizajes en la KB."
+
+# Centinelas de T2 junto al journal; mismo saneado de session_id que red-gate.sh.
+SAFE_SID="$(printf '%s' "$SESSION_ID" | tr -c 'A-Za-z0-9_-' '_')"
+JOURNAL="$EXO_STATE_DIR/sessions/claude-${SAFE_SID}.jsonl"
+if [ -f "$JOURNAL.kb-escrita.ok" ]; then
+  VARIANTE="callado"; TEXTO=""
+elif [ -f "$JOURNAL.captura.ok" ]; then
+  VARIANTE="captura"
+  TEXTO="💾 exo apuntará esta sesión en la bitácora al cerrar. Si hubo decisiones que deban ir al canon, usa /document."
+else
+  VARIANTE="clasico"
+  TEXTO="💾 ¿Cierras sesión? Usa /document para guardar decisiones y aprendizajes en la KB."
+fi
+# Antes solo la rama del testigo cargaba el helper; sin esto el efecto no es medible.
+{ . "$SCRIPT_DIR/_reflex-log.sh" 2>/dev/null && reflex_log "document-remind" "$INPUT" "variante=${VARIANTE}"; } || true
+emit "$TEXTO"

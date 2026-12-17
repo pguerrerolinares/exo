@@ -375,6 +375,27 @@ orden, está en [`instalar-con-agente.md`](instalar-con-agente.md) (paso 4).
    en `register.ts`): si no lo hace, el comando no tiene efecto. Tras
    usarla, comprueba que el aviso desaparece.
 
+### Captura automática
+
+Con el plugin instalado y una KB configurada, toda sesión con trabajo (al menos
+un `Edit`/`Write` con éxito) deja un apunte en la KB sin que nadie teclee
+`/document`.
+
+- **Qué escribe y dónde.** Una entrada por sesión en `log/sesiones-<autor>.md`
+  de la KB: tier `log`, sin revisar, con commit local scoped. Nunca hace push.
+  Lo que merezca el canon sigue yendo por `/document`.
+- **Filtro de secretos.** El texto de cierre pasa por un filtro de secretos que
+  omite el fragmento afectado; no lo redacta.
+- **Apagarla.** `[captura] activa = false` en `config.toml`, o `EXO_CAPTURA=0`
+  en el entorno. `exo captura tasa` sigue midiendo con ella apagada.
+- **Leer `exo captura tasa`.** Cuenta, en una ventana de días (`--dias`, 14 por
+  defecto), las sesiones con trabajo y cuántas dejaron memoria, manual o
+  automática, y da un veredicto: `sin-datos` (menos de 20 sesiones),
+  `invalidada` o `vigente`. `exo captura barre` fuerza a mano la promoción.
+- **Cuándo se da por mala.** Con tasa menor de 0,80 y al menos 20 sesiones, o si
+  más del 30 % de las entradas automáticas solo traen rutas, la captura no
+  cumple y hay que rediseñarla.
+
 ## 6. Correr los tests
 
 ```bash

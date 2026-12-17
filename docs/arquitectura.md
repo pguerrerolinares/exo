@@ -548,8 +548,9 @@ rompe lo que instrumenta, para medir falsos positivos a posteriori. No son
 | Recall de arranque | `SessionStart` | `exo hook <h> SessionStart --min <ENGINE_MIN>` | **Inyecta** el contrato de memoria y avisos (§4.1); `systemMessage` visible si hay anomalía de reglas. Ante índice ausente, engine bajo `--min` o bloque vacío/sin la frase-guarda `Contrato de memoria`, cae a un texto embebido y deja un evento con la razón (`no-index`, `engine-stale`, `empty`, `truncated`, `no-contract`); sin el binario `exo` no hay hook | 1.500 B |
 | Estilo directo | `SessionStart` | `estilo-directo.sh` | **Inyecta** una directiva de estilo fija | – |
 | Inyección a subagentes | `SubagentStart` | `subagent-inject.sh` | **Inyecta** el bloque por perfil (§4.1) | 3.072 B |
+| Captura de sesión | `Stop`, `SessionEnd`, `SessionStart`; `PostToolUse` | `exo hook claude <evento>` | **Efecto lateral** (guards captura, captura-cierre, captura-arranque, marca-kb): ver el flujo bajo la tabla | – |
 | Reindexado | `Stop` | `exo hook <h> Stop` | **Efecto lateral** (guard `Index`): lanza `exo index` desacoplado (`process_group(0)` en Unix, `DETACHED_PROCESS` en Windows) para sobrevivir al kill del process group; no habla con el agente | – |
-| Testigo y recordatorio | `Stop` | `document-remind.sh` | **Aviso** (`systemMessage`): el testigo de reglas (§4.2) y el recordatorio de `/document` si hubo trabajo real | 1 por sesión cada uno |
+| Testigo y recordatorio | `Stop` | `document-remind.sh` | **Aviso** (`systemMessage`): el testigo de reglas (§4.2) y el recordatorio de `/document` si hubo trabajo real. El texto depende de los centinelas de captura: con captura activa anuncia el apunte automático, con la KB ya escrita a mano calla; deja `document-remind` en el reflex-log con `variante=clasico\|captura\|callado` | 1 por sesión cada uno |
 | Despertar de olas SDD | `Stop` | `sdd-wake-guard.sh` | **Block**: con un ledger SDD tocado en las últimas 6 h, tareas de fondo vivas y ningún cron, bloquea el cierre y pide un `CronCreate` one-shot (`skills/orchestrate/despertar.md`). Cubre un hueco del harness: el aviso de fin de una tarea de fondo de un teammate idle no reinvoca a nadie | No en subagentes; no si `stop_hook_active` |
 | Delegar decisión | `Stop` | `delegar-decision.sh` | **Block**: si el último texto del turno es propuesta + «¿te parece?» y no hubo `Agent`/`Task` en el segmento, pide lanzar el consultor o el ejecutor, o en modo libre decidir y dejar el `Ruling`. Si la pregunta es del usuario, el cierre empieza por `[reserva: externo\|irreversible\|re-scope\|hecho-del-usuario\|pedido]` | 1 bloqueo por mensaje humano; sin mensaje humano (`-p`/SDK), el segundo Stop (`stop_hook_active`) pasa |
 | Fondo propio de subagente | `SubagentStop` | `subagent-bg-guard.sh` | **Block**: un subagente no termina con tareas de fondo propias vivas; la lista le pide `TaskStop` o reportar BLOCKED | No si `stop_hook_active` |
@@ -564,6 +565,17 @@ cableados en `hooks.json` con `|| exit 0` y `timeout` 5 para que un `exo`
 ausente no bloquee la herramienta. Sus suites viven en `engine/tests/paridad/`
 y `engine/scripts/paridad-hook.sh` las compara con un baseline. El digest de falsos positivos de los reflejos lo
 produce `plugins/exo/scripts/reflex-fp-review.sh`.
+
+**Captura automática de sesiones.** Cada `Stop` guarda un borrador de la sesión
+fuera de la KB; `SessionEnd` lo cierra y lanza, desacoplado, el barrendero
+(`exo captura barre`), que promueve los borradores cerrados u ociosos a la
+bandeja `log/sesiones-<autor>.md` (tier log) con `escribe_append` y un commit
+scoped. El guard marca-kb deja `kb-escrita.ok` junto al journal cuando la sesión
+escribe en la KB a mano. `exo captura tasa` lee `memoria-log.jsonl` (una línea
+por sesión, con denominador «sesiones con trabajo» y numerador «con memoria»)
+y también mide con la captura apagada, de modo que da la línea base. La
+consolidación al canon sigue siendo `/document` y `/distill`: la captura solo
+alimenta la bandeja.
 
 **`exo hook`, por dentro.** Cada invocación lee el JSON del agente por stdin,
 lo normaliza a un evento neutral (adapter `claude`), anota en el journal si es
