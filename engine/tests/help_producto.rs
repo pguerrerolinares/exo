@@ -57,6 +57,7 @@ const PANTALLAS: &[&[&str]] = &[
     &["captura"],
     &["captura", "barre"],
     &["captura", "tasa"],
+    &["captura", "vista"],
 ];
 
 /// Líneas de una sección (`Commands:`, `Options:`, `Arguments:`) hasta la

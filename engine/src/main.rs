@@ -147,6 +147,10 @@ enum ComandoCaptura {
     /// sesiones con trabajo), `invalidada` (tasa < 0,80 o más del 30 % de las
     /// entradas automáticas solo con rutas) o `vigente`.
     Tasa(ArgsCapturaTasa),
+    /// Muestra los apuntes de sesiones previas que se entregarían al arrancar
+    /// una sesión en un repo, con la KB configurada. Solo lee: no escribe en la
+    /// KB ni en el libro de entregas.
+    Vista(ArgsCapturaVista),
 }
 
 #[derive(clap::Args)]
@@ -164,6 +168,16 @@ struct ArgsCapturaTasa {
     /// Ventana en días contados hacia atrás desde ahora.
     #[arg(long, default_value_t = 14)]
     dias: i64,
+    /// Emite el resultado como envelope JSON en stdout.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(clap::Args)]
+struct ArgsCapturaVista {
+    /// Directorio de trabajo de la sesión (por defecto: el actual).
+    #[arg(long)]
+    dir: Option<PathBuf>,
     /// Emite el resultado como envelope JSON en stdout.
     #[arg(long)]
     json: bool,
@@ -649,6 +663,7 @@ fn quiere_json(c: &Comando) -> bool {
         Comando::Hook(_) | Comando::Setup(_) => false,
         Comando::Captura(ComandoCaptura::Barre(a)) => a.json,
         Comando::Captura(ComandoCaptura::Tasa(a)) => a.json,
+        Comando::Captura(ComandoCaptura::Vista(a)) => a.json,
         Comando::Write(w) => match w {
             ComandoWrite::New(a) => a.json,
             ComandoWrite::Append(a) => a.json,
@@ -689,6 +704,7 @@ fn ejecuta(comando: Comando) -> Result<()> {
             captura_tasa_cmd(args);
             Ok(())
         }
+        Comando::Captura(ComandoCaptura::Vista(args)) => captura_vista_cmd(args),
         Comando::Write(sub) => match sub {
             ComandoWrite::New(args) => write_new_cmd(args),
             ComandoWrite::Append(args) => write_append_cmd(args),
@@ -2066,6 +2082,29 @@ fn captura_tasa_cmd(args: ArgsCapturaTasa) {
     for (r, n) in &t.razones {
         println!("  sin memoria por {r}: {n}");
     }
+}
+
+fn captura_vista_cmd(args: ArgsCapturaVista) -> Result<()> {
+    let cwd = match args.dir {
+        Some(d) => d,
+        None => std::env::current_dir().context("no se pudo leer el directorio actual")?,
+    };
+    let kb = exo::resuelve_kb(None).ok();
+    let v = exo::apuntes::para_sesion(
+        kb.as_deref(),
+        &cwd,
+        "",
+        reloj_captura(None),
+        std::time::Duration::from_secs(5),
+    );
+    if args.json {
+        exo::envelope::emite("captura vista", serde_json::json!(v));
+    } else if v.bloque.is_empty() {
+        println!("nada que entregar: {}", v.razon.as_deref().unwrap_or("-"));
+    } else {
+        println!("{}", v.bloque);
+    }
+    Ok(())
 }
 
 fn rotate_cmd(args: ArgsRotate) -> Result<()> {

@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, Once};
 
+pub mod apuntes;
 pub mod aristas;
 pub mod buscador;
 pub mod captura;
