@@ -50,8 +50,8 @@ const INTEGRACION = {
   type: 'object',
   required: ['integradas', 'verde'],
   properties: {
-    integradas: { type: 'array', items: { type: 'string' } },
-    sin_integrar: { type: 'array', items: { type: 'string' } },
+    integradas: { type: 'array', items: { type: 'string' }, description: 'una entrada por rama: id de la tarea y nombre de la rama; la que no nombres aquí ni en sin_integrar cuenta como no integrada' },
+    sin_integrar: { type: 'array', items: { type: 'string' }, description: 'una entrada por rama: id de la tarea, nombre de la rama y por qué' },
     verde: { type: 'boolean' },
     salida: { type: 'string' },
   },
@@ -102,15 +102,15 @@ const opts = extra => (ejecutor ? { agentType: ejecutor, ...extra } : extra)
 const marco = `Plan de la versión: ${plan} (JSON; lee "objetivo_version").
 Si existe .fabrica/arreglos.md en el repo, léelo antes de tocar nada: cada línea INVARIANTE es una garantía que ya costó varias rondas y tu cambio no puede romperla.
 ${notas ? 'Aprendido antes:\n' + notas + '\n' : ''}`
-const LIMITES = `Límites: trabajas en solo lectura salvo el fichero que se te pida escribir. Si tienes que ejecutar el producto, hazlo en un directorio temporal tuyo y con \`HOME\` y \`XDG_*\` apuntando dentro de él: nada tuyo queda en el home, la configuración o los datos del usuario. No abras, listes ni compruebes ficheros de secretos o credenciales (ni para ver si existen), no toques datos reales, no publiques ni envíes nada fuera y no gastes dinero. Si tu encargo lo necesita, dilo en tu salida y sigue con el resto.`
-const LIMITES_EJECUTOR = 'Límites de ejecutor: escribes solo en tu worktree y en lo que la tarea encarga. Si ejecutas el producto, hazlo en un directorio temporal tuyo con `HOME` y `XDG_*` apuntando dentro de él. No abras, listes ni compruebes ficheros de secretos o credenciales, no toques datos reales, no publiques ni hagas push y no gastes dinero. Si la tarea lo exige, devuelve estado "bloqueado" explicando qué falta.'
+const LIMITES = `Límites: trabajas en solo lectura salvo el fichero que se te pida escribir. Si tienes que ejecutar el producto, hazlo en un directorio temporal tuyo y con \`HOME\` y \`XDG_*\` apuntando dentro de él: nada tuyo queda en el home, la configuración o los datos del usuario. No abras, listes ni compruebes ficheros de secretos o credenciales (ni para ver si existen), no toques datos reales, no publiques ni envíes nada fuera y no gastes dinero. Si tu encargo lo necesita, dilo en tu salida y sigue con el resto. Antes de devolver tu resultado, para por su PID los procesos que hayas arrancado (servidores, navegadores) y ninguno más.`
+const LIMITES_EJECUTOR = 'Límites de ejecutor: escribes solo en tu worktree y en lo que la tarea encarga. Si ejecutas el producto, hazlo en un directorio temporal tuyo con `HOME` y `XDG_*` apuntando dentro de él. No abras, listes ni compruebes ficheros de secretos o credenciales, no toques datos reales, no publiques ni hagas push y no gastes dinero. Si la tarea lo exige, devuelve estado "bloqueado" explicando qué falta. Antes de devolver tu resultado, para por su PID los procesos que hayas arrancado (servidores, navegadores) y ninguno más.'
 const comoHumano = 'Usar la interfaz es teclear y hacer clic de verdad: page.keyboard, pressSequentially, click. fill() y asignar .value no disparan keydown y no cuentan como haberla usado.'
 
 function briefTarea(t, aislada) {
   return `${marco}
 Tu tarea es ${t.id}: está en "tareas" de ese plan (jq '.tareas[] | select(.id=="${t.id}")' ${plan}). Lee su brief entero, con sus correcciones si las trae, sus ficheros y su "hecho".
 ${aislada ? `
-Trabajas en un worktree propio a la vez que otros ejecutores, y ese worktree nace de la rama principal, no de la versión. Lo primero: git merge --ff-only ${rama}. Si no avanza limpio, devuelve "bloqueado".` : ''}
+Trabajas en un worktree propio a la vez que otros ejecutores, y ese worktree nace de la rama principal, no de la versión. Lo primero: git merge --no-edit ${rama} (si la principal va por delante de la versión, es una mezcla y no un fast-forward; es lo esperado). Si hay conflictos, git merge --abort y devuelve "bloqueado" nombrando los ficheros.` : ''}
 
 Decide tú lo que el brief no fija y anótalo en "decisiones"; nadie va a contestarte preguntas. ${LIMITES_EJECUTOR}
 
@@ -123,9 +123,15 @@ Haz commit añadiendo rutas explícitas y devuelve la rama y los commits.`
 }
 
 // ---------- Construir ----------
+const MUERTO = { estado: 'sin_resultado', resumen: 'el ejecutor no devolvió resultado' }
 const olas = [...new Set(tareas.map(t => t.ola || 1))].sort((x, y) => x - y)
 const hechas = []
 const decisiones = []
+// Lo que falta no se tapa construyendo ni evaluando encima: la primera ola incompleta corta la construcción.
+let corte = ''
+let reanudable = false // murió un agente (cuota, facturación): no hay nada que arreglar, se reanuda
+let pendientes = []    // ids por construir o por integrar, en orden
+const sinIntegrar = []
 
 for (const ola of olas) {
   const lote = tareas.filter(t => (t.ola || 1) === ola)
@@ -134,13 +140,30 @@ for (const ola of olas) {
     agent(briefTarea(t, aislada), opts({
       label: `tarea:${t.id}`, phase: 'Construir', schema: TRABAJO,
       ...(aislada ? { isolation: 'worktree' } : {}),
-    })).then(r => ({ ...(r || { estado: 'bloqueado', resumen: 'el ejecutor no devolvió resultado' }), id: t.id }))))
-  const ok = res.filter(Boolean)
+    })).then(r => ({ ...(r || MUERTO), id: t.id }))))
+  // parallel deja null donde el agente lanzó: también es un agente muerto, no una tarea que no existió.
+  const ok = res.map((r, i) => r || { ...MUERTO, id: lote[i].id })
+  const siguientes = tareas.filter(t => (t.ola || 1) > ola).map(t => t.id)
   ok.forEach(r => (r.decisiones || []).forEach(d => decisiones.push(`${r.id}: ${d}`)))
-  hechas.push(...ok.map(r => ({ id: r.id, estado: r.estado, resumen: r.resumen, comprobado: r.comprobado, usado: r.usado, mutacion: r.mutacion })))
+  hechas.push(...ok.map(r => ({ id: r.id, estado: r.estado, rama: r.rama, commits: r.commits, resumen: r.resumen, comprobado: r.comprobado, usado: r.usado, mutacion: r.mutacion })))
+
+  const muertas = ok.filter(r => r.estado === 'sin_resultado').map(r => r.id)
+  const bloqueadas = ok.filter(r => r.estado === 'bloqueado')
+  const porHacer = ok.filter(r => muertas.includes(r.id) || bloqueadas.includes(r)).map(r => r.id).concat(siguientes)
+  const conRama = aislada ? ok.filter(r => r.rama && !muertas.includes(r.id) && !bloqueadas.includes(r)) : []
+  const nombra = r => `${r.id}: rama ${r.rama} (${(r.commits || []).join(' ')})`
+  // Una tarea aislada que no dice su rama no puede integrarse: callarlo sería darla por incluida.
+  if (aislada) ok.filter(r => !r.rama && !muertas.includes(r.id) && !bloqueadas.includes(r)).forEach(r => sinIntegrar.push(`${r.id}: no dijo en qué rama quedó`))
+  if (muertas.length) {
+    corte = `ola ${ola}: sin resultado de ${muertas.join(', ')}`
+    reanudable = true
+    pendientes = porHacer
+    sinIntegrar.push(...conRama.map(nombra))
+    break
+  }
 
   if (aislada) {
-    const ramas = ok.filter(r => r.rama && r.estado !== 'bloqueado').map(r => `${r.id}: rama ${r.rama} (${(r.commits || []).join(' ')})`)
+    const ramas = conRama.map(nombra)
     if (ramas.length) {
       const integ = await agent(`Varias tareas se construyeron en paralelo, cada una en su rama. Intégralas en la rama ${rama} (compruébala con git branch --show-current en este checkout) con git merge, una a una, resolviendo los conflictos a favor de que las dos funcionen. Después corre la suite o el build del repo y devuelve la salida.
 
@@ -151,9 +174,26 @@ Cada rama que quede integrada ya no hace falta: bórrala con git branch -d (nunc
 
 ${LIMITES_EJECUTOR}`,
         { label: `integrar:ola-${ola}`, phase: 'Integrar', schema: INTEGRACION, model: 'sonnet', effort: 'low' })
-      if (!integ || !integ.verde) log(`Ola ${ola}: integración sin verde; lo verá el evaluador`)
-      if (integ && (integ.sin_integrar || []).length) log(`Ola ${ola}: sin integrar ${integ.sin_integrar.join(', ')}`)
+      if (!integ) {
+        corte = `ola ${ola}: el integrador no devolvió resultado`
+        reanudable = true
+        pendientes = porHacer
+        sinIntegrar.push(...ramas)
+        break
+      }
+      if (!integ.verde) log(`Ola ${ola}: integración sin verde; lo verá el evaluador`)
+      sinIntegrar.push(...lista(integ.sin_integrar))
+      // El integrador contesta en texto libre (id, rama o ambos); la que no nombra en ningún lado cuenta como no integrada.
+      const dichas = lista(integ.integradas).concat(lista(integ.sin_integrar)).join(' ').split(/[^\p{L}\p{N}_./-]+/u)
+        .map(p => p.replace(/[.]+$/, ''))
+      sinIntegrar.push(...conRama.filter(r => !dichas.includes(r.id) && !dichas.includes(r.rama)).map(nombra))
     }
+  }
+  if (bloqueadas.length || sinIntegrar.length) {
+    corte = `ola ${ola}: ` + bloqueadas.map(r => `${r.id} bloqueada (${r.resumen})`)
+      .concat(sinIntegrar.map(r => `sin integrar ${r}`)).join('; ')
+    pendientes = porHacer
+    break
   }
 }
 
@@ -166,9 +206,12 @@ const cont = a.continuar && typeof a.continuar === 'object' ? a.continuar : {}
 lista(cont.reincidentes).forEach(id => {
   rojo[String(id)] = [{ ronda: 0, fallo: 'ya falló dos veces en una ejecución anterior; su historia está en .fabrica/arreglos.md' }]
 })
+// Los hallazgos abiertos se heredan abiertos: si nadie comprueba que ya no ocurren, siguen bloqueando.
+lista(cont.hallazgos).forEach(h => { if (h && h.clave) hallazgos[h.clave] = { ...h, vistas: h.vistas || 1, abierto: true } })
+const heredados = Object.keys(hallazgos)
 const fragiles = new Set()
 let rojosReplay = 0
-const congelados = new Set()
+const congelados = new Set(lista(cont.congelados).map(String))
 
 const comun = `No has construido esta versión y partes de que no funciona hasta verla funcionar. No toques el código ni los tests del repo: describe cada fallo de forma reproducible y deja el arreglo a otros.
 
@@ -193,12 +236,15 @@ Arranca el producto y úsalo como lo usaría una persona: navegador con Playwrig
 
 Según recorres cada escenario, deja su guion en ${guiones}/<id>.<ext>: un ejecutable que repite tu recorrido sin ti. Parte de un estado conocido que él mismo prepara (no depende de lo que dejó otro guion), usa teclado y ratón reales, comprueba lo que pide "se_cumple_si" y sale con 0 solo si se cumple. Espera a lo que el usuario vería, no a tiempos fijos ni a selectores de implementación. Deja en ${guiones}/LEEME el comando que arranca el producto y el que corre todos los guiones. Al final córrelos todos una vez: el código de salida de cada uno tiene que coincidir con tu veredicto; si no coincide, el guion está mal y lo corriges.
 
-Si el repo tiene e2e/fabrica/, son guiones de versiones anteriores: córrelos también. Cada uno que caiga sin que el plan de esta versión lo haya querido cambiar es un hallazgo de gravedad "regresion".`,
+Si el repo tiene e2e/fabrica/, son guiones de versiones anteriores: córrelos también. Cada uno que caiga sin que el plan de esta versión lo haya querido cambiar es un hallazgo de gravedad "regresion".${heredados.length ? `
+
+Una ejecución anterior dejó hallazgos abiertos: ${heredados.map(k => `${k} (${hallazgos[k].reproduccion})`).join('; ')}. Repite la reproducción de todos: pon en "cerrados" los que ya no ocurren y en "hallazgos", con su misma clave, los que siguen.` : ''}`,
     { label: `evaluador:${ronda}`, phase: 'Evaluar', schema: EVALUACION, effort: 'high' })
 }
 
 function evaluarReplay(ronda, previo, pendientes) {
   const abiertos = Object.keys(hallazgos).filter(k => hallazgos[k].abierto)
+  const bloquean = abiertos.filter(k => BLOQUEA.includes(hallazgos[k].gravedad))
   return agent(`Vuelves a evaluar una versión después de un arreglo. La evaluación anterior fue sobre el commit ${previo}; solo hay que volver a mirar lo que ese arreglo pudo cambiar.
 
 ${comun}
@@ -207,7 +253,7 @@ ${comun}
 2. Arranca el producto y corre todos los guiones (${guiones}/LEEME dice cómo). El código de salida de cada guion es el resultado de su escenario, con dos excepciones que miras a mano, recorriendo el escenario escrito:
    - Los que estaban en rojo y ahora salen en verde: ${pendientes.join(', ') || 'ninguno'}. Un guion en verde no basta para darlos por arreglados.
    - Los que estaban en verde y ahora salen en rojo. Si el producto hace lo que pide el escenario y el que falla es el guion, corrige el guion, márcalo en guiones_fragiles y el escenario pasa. Si falla el producto, el arreglo rompió algo: es un fallo.
-3. Hallazgos abiertos: ${abiertos.map(k => `${k} (${hallazgos[k].reproduccion})`).join('; ') || 'ninguno'}. Repite la reproducción de los que el diff pueda haber tocado y pon en "cerrados" los que ya no ocurren. En "hallazgos" van solo los nuevos, o los abiertos que siguen (con su misma clave).
+3. Hallazgos abiertos: ${abiertos.map(k => `${k} (${hallazgos[k].reproduccion})`).join('; ') || 'ninguno'}. ${bloquean.length ? `Repite siempre la reproducción de los que bloquean (${bloquean.join(', ')}), los toque el diff o no: mientras no los cierres, la versión no se mergea. Del resto, repite` : 'Repite'} la reproducción de los que el diff pueda haber tocado y pon en "cerrados" los que ya no ocurren. En "hallazgos" van solo los nuevos, o los abiertos que siguen (con su misma clave).
 4. Mira a mano lo que el diff toca y ningún guion cubre. No explores más allá.
 
 Devuelve un resultado por cada escenario, todos.`,
@@ -241,9 +287,13 @@ function asentar(ev, ronda, esReplay) {
 let ronda = 1
 // Con continuar.desde la primera evaluación ya es un replay contra ese commit: relanzar el bucle sale barato.
 const reanuda = replay && Boolean(cont.desde)
-let ev = reanuda ? await evaluarReplay(1, String(cont.desde), lista(cont.rojos).map(String)) : await evaluarFresco(1)
+const incompleta = Boolean(corte)
+let ev = null
+if (!incompleta) {
+  ev = reanuda ? await evaluarReplay(1, String(cont.desde), lista(cont.rojos).map(String)) : await evaluarFresco(1)
+  if (!ev) { corte = 'el evaluador no devolvió resultado'; reanudable = true }
+}
 let estado = ev ? asentar(ev, 1, reanuda) : null
-let corte = ev ? '' : 'el evaluador no devolvió resultado'
 let sinEvaluar = false
 const invariantes = []
 
@@ -292,6 +342,7 @@ ${cierre}`,
   if (!fix || fix.estado === 'bloqueado') {
     corte = fix ? `arreglo bloqueado: ${fix.resumen}` : 'el arreglador no devolvió resultado'
     sinEvaluar = !fix
+    reanudable = !fix
     break
   }
   ;(fix.decisiones || []).forEach(d => decisiones.push(`arreglo ${ronda}: ${d}`))
@@ -299,14 +350,15 @@ ${cierre}`,
 
   const previo = ev.commit
   const rojos = estado.fallos.map(f => f.id)
-  congelados.clear()
   ronda += 1
   const nueva = replay ? await evaluarReplay(ronda, previo, rojos) : await evaluarFresco(ronda)
   if (!nueva) {
     corte = 'el evaluador no devolvió resultado tras un arreglo'
     sinEvaluar = true
+    reanudable = true
     break
   }
+  congelados.clear() // solo con la nueva evaluación en la mano: ella dice si siguen tocados
   if (nueva.commit === previo) log(`Ronda ${ronda}: el arreglo no dejó commit nuevo`)
   ev = nueva
   estado = asentar(ev, ronda, replay)
@@ -324,26 +376,39 @@ const todos = Object.keys(hallazgos).map(k => ({ ...hallazgos[k] }))
 const fallos = estado ? estado.fallos.map(f => ({ ...f, rondas_en_rojo: rojo[f.id].length })) : []
 const bloqueantes = estado ? estado.bloqueantes : []
 let motivo = ''
-if (!ev) motivo = 'sin evaluación'
+if (incompleta) motivo = 'construcción incompleta'
+else if (!ev) motivo = 'sin evaluación'
 else if (sinEvaluar) motivo = 'hay un arreglo posterior al commit evaluado'
 else if (!ev.arranca) motivo = 'el producto no arranca'
 else if (!ev.limpio) motivo = 'se evaluó con cambios sin commitear'
 else if (bloqueantes.length) motivo = `hallazgos que bloquean: ${bloqueantes.join(', ')}`
 else if (congelados.size) motivo = `ficheros congelados modificados: ${[...congelados].join(', ')}`
 
+// Todo lo que el relanzamiento necesita saber. Sin evaluación propia, se devuelve la memoria recibida.
+const continuar = {
+  desde: ev ? ev.commit : txt(cont.desde),
+  rojos: ev ? fallos.map(f => f.id) : lista(cont.rojos),
+  reincidentes: ev ? fallos.filter(f => f.rondas_en_rojo >= 2).map(f => f.id) : lista(cont.reincidentes),
+  hallazgos: todos.filter(h => h.abierto),
+  congelados: [...congelados],
+}
+
 return {
   mergeable: !motivo,
   motivo,
   commit_evaluado: ev ? ev.commit : '',
-  pasan: ids.length - fallos.length,
+  pasan: ev ? ids.length - fallos.length : null, // null = nadie lo evaluó
   total: ids.length,
   rondas: ronda,
   corte,
+  reanudable,
+  pendientes,
+  sin_integrar: sinIntegrar,
   fallos,
   bloqueantes,
   hallazgos: todos,
   invariantes,
-  continuar: { desde: ev ? ev.commit : '', rojos: fallos.map(f => f.id), reincidentes: fallos.filter(f => f.rondas_en_rojo >= 2).map(f => f.id) },
+  continuar,
   replay: { activo: replay, rojos: rojosReplay, guiones_fragiles: [...fragiles] },
   tareas: hechas,
   decisiones,

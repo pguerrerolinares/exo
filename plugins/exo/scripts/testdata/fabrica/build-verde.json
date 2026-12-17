@@ -37,5 +37,13 @@
    }
   ],
   "hallazgos": []
+ },
+ "integrar:ola-1": {
+  "integradas": [
+   "T1 (wt-T1)",
+   "T2 (wt-T2)"
+  ],
+  "sin_integrar": [],
+  "verde": true
  }
 }

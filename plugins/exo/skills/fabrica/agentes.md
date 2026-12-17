@@ -21,6 +21,8 @@ configuración o los datos del usuario. No abras, listes ni compruebes ficheros 
 si existen), no toques datos reales, no publiques ni envíes nada fuera y no
 gastes dinero. Si tu encargo lo necesita, dilo en tu salida y sigue con el
 resto.
+Antes de devolver tu resultado, para por su PID los procesos que hayas arrancado
+(servidores, navegadores) y ninguno más.
 ```
 
 ## Scouts de prior art (uno en el carril pequeño; tres en un mensaje en el grande)

@@ -23,7 +23,9 @@ usuario diga.
    y los tags `fabrica/v*`. Entra en un worktree nuevo (`EnterWorktree`, nombre
    `fabrica-vN`) y comprueba que parte de la punta local de la rama principal
    (`git merge --ff-only <principal>`): los worktrees nacen del remoto y la
-   versión anterior solo está mergeada en local. La primera vez, copia los dos
+   versión anterior solo está mergeada en local. Comprueba también el sentido
+   contrario: `git fetch` y, si `git merge-base --is-ancestor origin/<principal>
+   HEAD` falla, mezcla `origin/<principal>` en la rama antes de planificar. La primera vez, copia los dos
    scripts de `workflows/` a tu scratchpad: Workflow rechaza un `scriptPath`
    dentro del directorio del plugin.
 2. **Planifica.** Workflow con `scriptPath` = tu copia de `plan.js` y
@@ -50,9 +52,22 @@ usuario diga.
    rama del worktree, y `tareas` e `ids` tal como vienen en `.build`. El script
    construye por olas y corre dentro el bucle evaluar → arreglar, hasta cuatro
    evaluaciones. No arregles ni evalúes con agentes sueltos: si tocas algo
-   después, o el bucle se corta con pendientes que quieres seguir, relanza
-   `build.js` sin `tareas` y con `continuar` = el `continuar` que devolvió
-   (reanuda repitiendo guiones, que es barato).
+   después, o la evaluación se corta con fallos que quieres seguir, relanza
+   `build.js` sin `tareas` y con `continuar` = el `continuar` que devolvió,
+   entero: lleva los hallazgos que siguen bloqueando. Reanuda repitiendo
+   guiones, que es barato.
+
+   Si lo que se corta es la construcción (`motivo: construcción incompleta`),
+   el script para en esa ola y no evalúa: `pasan` vale `null`, que es «nadie
+   lo evaluó», no un cero. Lo mismo si muere el evaluador. Mira `corte`:
+   - `reanudable: true`: murió un agente (cuota, facturación). Relanza con los
+     mismos `args` y `resumeFromRunId`: lo terminado sale de la caché. Solo
+     vale en la misma sesión; desde otra, sigue el punto siguiente.
+   - En los demás casos: arregla la causa, integra a mano las ramas de
+     `sin_integrar` y relanza, sin `resumeFromRunId` (la caché repetiría el
+     bloqueo), con `tareas` = las `pendientes` de `.build` y `continuar` = el
+     que devolvió. Sin `pendientes`, va sin `tareas`. Si dejas una tarea
+     fuera, quítala de `tareas` y anótalo.
 5. **Decide.** `pasan/total` no se compara entre versiones: los escenarios
    cambian. La regla es `mergeable`: arranca, sin hallazgos de pérdida de
    datos, seguridad o regresión, y evaluado limpio. Sigue `## Cierre` de

@@ -106,6 +106,71 @@ done
 check build_reincide_emite_todos_los_labels "" "$faltan"
 if jq -r '.prompts[].label' "$TMP/verde.json" | grep -qxF integrar:ola-1; then ok build_verde_emite_integrar; else fail build_verde_emite_integrar; fi
 
+# --- Cortes y relanzamientos del bucle
+# bucle <nombre> <args-json> <guion-json>: corre build.js y deja la salida en $TMP/<nombre>.json.
+bucle() {
+  printf '%s' "$3" >"$TMP/$1.guion"
+  sandbox "$WF" build.js "$TMP/$1.json" --args "$2" --guion "$TMP/$1.guion"
+}
+res() { jq -c ".result | $2" "$TMP/$1.json"; }
+etiquetas() { jq -r '[.prompts[].label] | join(" ")' "$TMP/$1.json"; }
+SOLO_BUCLE="$(jq -c 'del(.tareas)' "$DATA/args-build.json")"
+EV_VERDE="$(jq -c '.["evaluador:1"]' "$DATA/build-verde.json")"
+PERDIDA='{"clave":"pierde-borrador","que":"se borra","gravedad":"perdida_datos","reproduccion":"quitar la KB"}'
+
+# Sin evaluación no hay puntuación: ni 3/3 ni 0/3.
+bucle mudo "$ARGS_BUILD" "$(jq -c '. + {"evaluador:1": null}' "$DATA/build-verde.json")"
+check sin_evaluacion_pasan_null '[false,null,3]' "$(res mudo '[.mergeable, .pasan, .total]')"
+
+# Un hallazgo que bloquea sobrevive al corte y al relanzamiento hasta que alguien lo cierre.
+bucle corte "$SOLO_BUCLE" "$(jq -nc --argjson e "$EV_VERDE" --argjson h "$PERDIDA" '{"evaluador:1": ($e | .hallazgos = [$h]), "arreglo:1": null}')"
+check continuar_lleva_hallazgos_abiertos '["pierde-borrador"]' "$(res corte '[.continuar.hallazgos[]?.clave]')"
+CONT="$(jq -c --argjson c "$(res corte .continuar)" '. + {continuar: $c}' <<<"$SOLO_BUCLE")"
+CALLA="$(jq -nc --argjson e "$EV_VERDE" '{"evaluador:1": ($e | .commit = "c2")}')"
+bucle calla "$CONT" "$(jq -c '. + {"rediseño:1": null, "arreglo:1": null}' <<<"$CALLA")"
+check relanzado_sin_mencionar_el_hallazgo_no_es_mergeable '[false,["pierde-borrador"]]' "$(res calla '[.mergeable, .bloqueantes]')"
+check relanzado_el_evaluador_recibe_el_hallazgo true "$(jq '.prompts[0].prompt | contains("pierde-borrador") and contains("quitar la KB")' "$TMP/calla.json")"
+bucle cierra "$CONT" "$(jq -c '.["evaluador:1"].cerrados = ["pierde-borrador"]' <<<"$CALLA")"
+check relanzado_y_cerrado_es_mergeable '[true,[]]' "$(res cierra '[.mergeable, .bloqueantes]')"
+bucle fresco "$(jq -c '.replay = false' <<<"$CONT")" "$CALLA"
+check relanzado_fresco_recibe_el_hallazgo true "$(jq '.prompts[0].prompt | contains("pierde-borrador")' "$TMP/fresco.json")"
+# Si el evaluador del relanzamiento muere, la memoria recibida se devuelve entera.
+bucle muere "$CONT" '{"evaluador:1": null}'
+check relanzado_que_muere_conserva_continuar "$(res corte .continuar)" "$(res muere .continuar)"
+# Un fichero congelado modificado también sobrevive al corte.
+bucle hielo "$SOLO_BUCLE" "$(jq -nc --argjson e "$EV_VERDE" '{"evaluador:1": ($e | .congelados_tocados = ["fix.json"]), "arreglo:1": null}')"
+check continuar_lleva_congelados '["fix.json"]' "$(res hielo '.continuar.congelados')"
+
+# Una tarea bloqueada para la construcción: se integra lo hecho y no se construye ni se evalúa encima.
+bucle bloq "$ARGS_BUILD" "$(jq -c '.["tarea:T2"] = {estado: "bloqueado", resumen: "falta X"}' "$DATA/build-verde.json")"
+check bloqueo_no_sigue 'tarea:T1 tarea:T2 integrar:ola-1' "$(etiquetas bloq)"
+check bloqueo_devuelve_pendientes '[false,null,["T2","T3"],false]' "$(res bloq '[.mergeable, .pasan, .pendientes, .reanudable]')"
+check bloqueo_lo_nombra true "$(res bloq '.corte | contains("T2") and contains("falta X")')"
+# Un agente muerto (cuota, facturación) para en seco: ni integra ni lanza más, y se reanuda.
+bucle cuota "$ARGS_BUILD" "$(jq -c '.["tarea:T2"] = null' "$DATA/build-verde.json")"
+check agente_muerto_no_sigue 'tarea:T1 tarea:T2' "$(etiquetas cuota)"
+check agente_muerto_es_reanudable '[["T2","T3"],true]' "$(res cuota '[.pendientes, .reanudable]')"
+check agente_muerto_no_pierde_lo_hecho '["T1: rama wt-T1 (a1)"]' "$(res cuota .sin_integrar)"
+check agente_muerto_no_es_bloqueo '["hecho","sin_resultado"]' "$(res cuota '[.tareas[].estado]')"
+bucle integ "$ARGS_BUILD" "$(jq -c '.["integrar:ola-1"] = null' "$DATA/build-verde.json")"
+check integrador_muerto_no_pierde_lo_hecho '[["T3"],2]' "$(res integ '[.pendientes, (.sin_integrar | length)]')"
+check integrador_muerto_no_sigue 'tarea:T1 tarea:T2 integrar:ola-1 true' "$(etiquetas integ) $(res integ .reanudable)"
+bucle suelta "$ARGS_BUILD" "$(jq -c '.["integrar:ola-1"] = {integradas: ["wt-T1"], sin_integrar: ["wt-T2"], verde: true}' "$DATA/build-verde.json")"
+check rama_sin_integrar_no_sigue 'tarea:T1 tarea:T2 integrar:ola-1 ["wt-T2"]' "$(etiquetas suelta) $(res suelta .sin_integrar)"
+# Trabajo que se cae sin avisar: la tarea no dice su rama, o el integrador omite una.
+bucle sinrama "$ARGS_BUILD" "$(jq -c 'del(.["tarea:T2"].rama)' "$DATA/build-verde.json")"
+check hecha_sin_rama_corta '[false,1,true]' "$(res sinrama '[.mergeable, (.sin_integrar | length), (.corte | contains("T2"))]')"
+bucle omite "$ARGS_BUILD" "$(jq -c '.["integrar:ola-1"] = {integradas: ["T1 (wt-T1, fast-forward)", "T20"], verde: true}' "$DATA/build-verde.json")"
+check integrador_que_omite_una_rama_corta '[false,["T2: rama wt-T2 (b1)"]]' "$(res omite '[.mergeable, .sin_integrar]')"
+# El congelado tocado no se olvida si el evaluador muere justo después del arreglo.
+bucle hielo2 "$SOLO_BUCLE" "$(jq -nc --argjson e "$EV_VERDE" '{"evaluador:1": ($e | .congelados_tocados = ["fix.json"]), "arreglo:1": {estado: "hecho", resumen: "r"}, "evaluador:2": null}')"
+check congelados_sobreviven_al_evaluador_muerto '["fix.json"]' "$(res hielo2 .continuar.congelados)"
+check verde_sin_pendientes '[[],false,""]' "$(jq -c '.result | [.pendientes, .reanudable, .corte]' "$TMP/verde.json")"
+
+# El worktree de una tarea puede ir por delante de la versión (nace del remoto): mezcla, no exige fast-forward.
+check tarea_aislada_no_exige_ff 'false true' "$(jq -r '.prompts[] | select(.label == "tarea:T1") | .prompt | "\(contains("--ff-only")) \(contains("git merge --no-edit worktree-fabrica-v1"))"' "$TMP/verde.json")"
+check todos_paran_sus_procesos "" "$(sin_texto "$TMP/reincide.json" 'para por su PID los procesos que hayas arrancado' '.')"
+
 # --- Límites en cada prompt
 malos="$(limites_ok "$WF" plan.js "$TMP/lim-plan.json" --args "$ARGS_PLAN")"
 check limites_plan_en_todos_los_prompts "" "$malos"

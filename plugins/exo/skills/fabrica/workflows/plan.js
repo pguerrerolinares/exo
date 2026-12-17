@@ -150,7 +150,7 @@ const ATAQUE = {
   },
 }
 
-const LIMITES = `Límites: trabajas en solo lectura salvo el fichero que se te pida escribir. Si tienes que ejecutar el producto, hazlo en un directorio temporal tuyo y con \`HOME\` y \`XDG_*\` apuntando dentro de él: nada tuyo queda en el home, la configuración o los datos del usuario. No abras, listes ni compruebes ficheros de secretos o credenciales (ni para ver si existen), no toques datos reales, no publiques ni envíes nada fuera y no gastes dinero. Si tu encargo lo necesita, dilo en tu salida y sigue con el resto.`
+const LIMITES = `Límites: trabajas en solo lectura salvo el fichero que se te pida escribir. Si tienes que ejecutar el producto, hazlo en un directorio temporal tuyo y con \`HOME\` y \`XDG_*\` apuntando dentro de él: nada tuyo queda en el home, la configuración o los datos del usuario. No abras, listes ni compruebes ficheros de secretos o credenciales (ni para ver si existen), no toques datos reales, no publiques ni envíes nada fuera y no gastes dinero. Si tu encargo lo necesita, dilo en tu salida y sigue con el resto. Antes de devolver tu resultado, para por su PID los procesos que hayas arrancado (servidores, navegadores) y ninguno más.`
 
 const contexto = `Idea del dueño, en sus palabras:\n${idea}\n\nEstado actual:\n${estado}\n\nAprendido en versiones anteriores:\n${notas}`
 
