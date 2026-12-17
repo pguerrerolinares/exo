@@ -510,7 +510,17 @@ fn ajustes_env_manda_sobre_config_y_esta_sobre_el_default() {
         (Some(false), Some(7))
     );
     let basura = exo::state::Seams::resuelve(|k| (k == "EXO_CAPTURA").then(|| "quizas".into()));
-    assert_eq!(basura.captura_activa, None);
+    // Un valor que no se entiende apaga: quien define la variable con algo raro quería apagar.
+    assert_eq!(basura.captura_activa, Some(false));
+    let palabras = exo::state::Seams::resuelve(|k| match k {
+        "EXO_CAPTURA" => Some("TRUE".into()),
+        "EXO_CAPTURA_ENTREGA" => Some("false".into()),
+        _ => None,
+    });
+    assert_eq!(
+        (palabras.captura_activa, palabras.captura_entrega),
+        (Some(true), Some(false))
+    );
 }
 
 #[test]
@@ -982,10 +992,12 @@ fn la_credencial_en_prosa_sin_digitos_o_sin_nombre_tampoco_llega_a_la_bandeja() 
     let fx = Fx::nuevo(1800);
     fx.sesion_cerrada(
         "s1",
-        "Listo. La contraseña de staging es correct-horse-battery, úsala.\nusa Zx9Qw7Lm2k en staging\n",
+        "Listo. La contraseña de staging es correct-horse-battery, úsala.\nArreglé OAuth2Client.\n",
     );
     let a = captura::barre(&fx.en, ahora());
     assert!(a[0].secreto_omitido);
     let b = fx.bandeja();
-    assert!(!b.contains("correct-horse") && !b.contains("Zx9Qw7"), "{b}");
+    assert!(!b.contains("correct-horse"), "{b}");
+    // Un identificador con mayúsculas y dígito no es un secreto: la línea se conserva.
+    assert!(b.contains("OAuth2Client"), "{b}");
 }

@@ -115,9 +115,20 @@ pub fn captura_con_error(ruta: &Path) -> (Captura, Option<String>) {
 
 /// `[captura]` de la config por defecto (`$EXO_CONFIG` o `~/.exo/config.toml`).
 pub fn captura_efectiva() -> Captura {
-    ruta_config()
-        .map(|r| captura_con_error(&r).0)
-        .unwrap_or_default()
+    let Ok(r) = ruta_config() else {
+        return Captura::default();
+    };
+    match captura_con_error(&r) {
+        // Una sección `[captura]` con errata falla en cerrado: quien escribió `entrega = "no"`
+        // quería apagar, y lo automático escribe en un repo compartido. El resto de comandos
+        // no se entera (la sección sigue siendo tolerante).
+        (_, Some(_)) => Captura {
+            activa: Some(false),
+            entrega: Some(false),
+            ociosa_s: None,
+        },
+        (c, None) => c,
+    }
 }
 
 /// `[uso]` de la config por defecto (`$EXO_CONFIG` o `~/.exo/config.toml`).

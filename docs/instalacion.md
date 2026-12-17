@@ -387,10 +387,14 @@ un `Edit`/`Write` con éxito) deja un apunte en la KB sin que nadie teclee
 - **Filtro de secretos.** El texto de cierre pasa por un filtro de secretos que
   omite el fragmento afectado; no lo redacta.
 - **Apagarla.** `[captura] activa = false` en `config.toml`, o `EXO_CAPTURA=0`
-  en el entorno. `exo captura tasa` sigue midiendo con ella apagada.
+  en el entorno. `exo captura tasa` sigue midiendo con ella apagada. Los interruptores
+  fallan en cerrado: `EXO_CAPTURA` y `EXO_CAPTURA_ENTREGA` aceptan `0|false|no|off` y
+  `1|true|yes|si|on`, cualquier otro valor apaga, y una sección `[captura]` con errata
+  (p. ej. `entrega = "no"`) apaga captura y entrega en vez de caer a los defaults.
 - **Apuntes al arrancar.** Cada `SessionStart` entrega un bloque de hasta 800 B
   (`## Apuntes de sesiones previas en <repo>`) calculado de las bandejas, conciliado con
-  git y el árbol de trabajo; no escribe en la KB. Se apaga con `[captura] entrega = false`
+  git y el árbol de trabajo; no escribe en la KB. Entrega hechos (quién, cuándo, commits,
+  ficheros); el texto de cierre del agente se queda en la bandeja y no se entrega. Se apaga con `[captura] entrega = false`
   o `EXO_CAPTURA_ENTREGA=0` (exige engine >= 0.21.0: con uno anterior, una clave
   desconocida en `[captura]` hace caer toda la sección a sus defaults). `exo captura vista`
   enseña lo que se entregaría; el objeto `entrega` de `exo captura tasa` mide el alcance

@@ -94,16 +94,8 @@ impl Seams {
             mapa_cap,
             mapa_cap_invalido,
             uso: None,
-            captura_activa: match texto("EXO_CAPTURA").as_deref().map(str::trim) {
-                Some("0") => Some(false),
-                Some("1") => Some(true),
-                _ => None,
-            },
-            captura_entrega: match texto("EXO_CAPTURA_ENTREGA").as_deref().map(str::trim) {
-                Some("0") => Some(false),
-                Some("1") => Some(true),
-                _ => None,
-            },
+            captura_activa: interruptor(texto("EXO_CAPTURA")),
+            captura_entrega: interruptor(texto("EXO_CAPTURA_ENTREGA")),
             captura_ociosa_s: texto("EXO_CAPTURA_OCIOSA_S").and_then(|s| s.trim().parse().ok()),
             captura: None,
             bloque_cap: num(texto("RECALL_BLOQUE_CAP"), 1500),
@@ -329,4 +321,16 @@ pub fn migra_todo(home: &Path, r: &Rutas, ts: &str) -> Vec<(&'static str, Migrac
     .into_iter()
     .map(|(nombre, nuevo)| (nombre, migra(&home.join(".claude").join(nombre), nuevo, ts)))
     .collect()
+}
+
+/// Interruptor de entorno: `0|false|no|off` apagan y `1|true|yes|si|on` encienden, sin
+/// distinguir mayúsculas. Un valor que no se entiende APAGA: quien define la variable con
+/// algo raro casi siempre quería apagar, y lo que gobierna escribe en un repo compartido.
+fn interruptor(v: Option<String>) -> Option<bool> {
+    let v = v?;
+    match v.trim().to_ascii_lowercase().as_str() {
+        "" => None,
+        "1" | "true" | "yes" | "si" | "sí" | "on" => Some(true),
+        _ => Some(false),
+    }
 }

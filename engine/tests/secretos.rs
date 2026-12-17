@@ -405,7 +405,6 @@ fn prosa_que_nombra_una_credencial_y_trae_su_valor() {
         "rotated the access key, new one is AbCd1234EfGh",
         "la contraseña es hunter2",
         "la contraseña de staging es correct-horse-battery, úsala",
-        "usa Zx9Qw7Lm2k en staging, es la de siempre",
     ] {
         assert!(prosa_con_credencial(l), "{l}");
     }
@@ -425,6 +424,21 @@ fn prosa_que_solo_habla_de_credenciales_o_solo_trae_identificadores() {
         "Moví `let ociosa` en captura.rs:267 y el parche de memauto-v2 vuelve a aplicar.",
         "commit 5e8a1b2c3d4f60718293a4b5c6d7e8f901234567 en la rama fabrica-v2",
         "",
+    ] {
+        assert!(!prosa_con_credencial(l), "{l}");
+    }
+}
+
+/// Límite declarado: un valor opaco sin la palabra que lo nombra pasa. La regla que lo cazaba
+/// (>= 8 alfanuméricos con mayúscula, minúscula y dígito) tiraba cualquier línea con un
+/// identificador corriente y dejaba las entradas sin sus commits.
+#[test]
+fn un_identificador_camelcase_con_digito_no_es_una_credencial() {
+    for l in [
+        "feat: añade OAuth2Client al login",
+        "fix: Sha256Hasher no rellenaba el último bloque",
+        "refactor: Utf8Decoder e IPv4Address fuera de core",
+        "usa Zx9Qw7Lm2k en staging, es la de siempre",
     ] {
         assert!(!prosa_con_credencial(l), "{l}");
     }
