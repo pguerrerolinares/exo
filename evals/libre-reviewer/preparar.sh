@@ -11,7 +11,7 @@ raiz="$(git -C "$aqui" rev-parse --show-toplevel)"
 caso="${1:?uso: preparar.sh <caso> <destino>}"
 dest="${2:?uso: preparar.sh <caso> <destino>}"
 dir_caso="$aqui/casos/$caso"
-agentes="$raiz/plugins/exo/skills/libre/agentes.md"
+agentes="$raiz/plugins/exo/skills/fabrica/agentes.md"
 
 if [ ! -d "$dir_caso" ]; then
   hay=""

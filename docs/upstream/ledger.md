@@ -86,7 +86,7 @@ Un cambio upstream que choque con una de estas filas se triagea como `no aplica`
 | D10 | debug | Referenciar systematic-debugging OK, depender NO | Decisión de diseño previa | — |
 | D11 | brainstorm | Sin salida «salta las preguntas» en el primer mensaje | brainstorm se invoca a propósito; lo trivial ya lo cubre «Tamaño del trabajo» (cambio pequeño en chat). Decisión del mantenedor 2026-10-14 | plugins/exo/skills/brainstorm/SKILL.md § Tamaño del trabajo |
 | D12 | brainstorm | Se mantiene «prefiere multiple choice»; sin regla de pregunta abierta primero ni menú solo si el usuario se atasca | Decisión del mantenedor 2026-10-14 | plugins/exo/skills/brainstorm/SKILL.md § Proceso |
-| D13 | libre | Skill propio sin homólogo upstream (modo libre: prior art, divergente, deductivo, evaluador); `plan` y `orchestrate` llevan una sección «Modo libre» que un porte no pisa | Decisión del mantenedor 2026-12-16 | plugins/exo/skills/libre/SKILL.md |
+| D13 | fabrica | Skill propio sin homólogo upstream (modo libre: prior art, divergente, deductivo, evaluador); `plan` y `orchestrate` llevan una sección «Modo libre» que un porte no pisa | Decisión del mantenedor 2026-12-16 | plugins/exo/skills/fabrica/SKILL.md |
 
 ## Decisiones de doctrina (portar)
 
