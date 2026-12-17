@@ -399,5 +399,38 @@ PATH="$OLD_PATH"
 if [ "$(msg)" = "$EXP" ] && contains "$(witness_reasons)" "reason=no_entrego"; then pass "globales_perdidas_con_crlf: no_entrego con aviso"
 else fail "globales_perdidas_con_crlf: no_entrego con aviso" "out=$OUT log=$(witness_reasons)"; fi
 
+# centinelas de captura: tres variantes, cada una con su evento en el reflex-log
+SESS="$HOME/.exo/state/sessions"; mkdir -p "$SESS"
+variante_log() { jq -r --arg s "$1" 'select(.reflex=="document-remind" and .session_id==$s) | .payload' "$REFLEX_LOG_FILE" 2>/dev/null; }
+: > "$REFLEX_LOG_FILE"
+touch "$SESS/claude-vcap.jsonl.captura.ok"
+run vcap "$BIG"
+if contains "$(msg)" "exo apuntará esta sesión" && [ "$(variante_log vcap)" = "variante=captura" ]; then pass "captura.ok: texto nuevo y variante=captura"
+else fail "captura.ok: texto nuevo y variante=captura" "out=$OUT log=$(variante_log vcap)"; fi
+
+touch "$SESS/claude-vkb.jsonl.kb-escrita.ok" "$SESS/claude-vkb.jsonl.captura.ok"
+echo '{"status":"ok","n":3,"repo":"exo"}' > "$RULES/ss-vkb"
+run vkb "$BIG"
+if [ "$(msg)" = "$NOCARGO" ] && [ "$(variante_log vkb)" = "variante=callado" ]; then pass "kb-escrita.ok: sin recordatorio, el testigo sigue y variante=callado"
+else fail "kb-escrita.ok: sin recordatorio, el testigo sigue y variante=callado" "out=$OUT log=$(variante_log vkb)"; fi
+run vkb "$BIG"
+if [ "$(variante_log vkb | wc -l)" -eq 1 ]; then pass "kb-escrita.ok: se marca el sentinel, un solo evento"
+else fail "kb-escrita.ok: se marca el sentinel, un solo evento" "log=$(variante_log vkb)"; fi
+
+run vcla "$BIG"
+if [ "$OUT" = "{\"systemMessage\":\"$REMIND\"}" ] && [ "$(variante_log vcla)" = "variante=clasico" ]; then pass "sin centinelas: texto clásico y variante=clasico"
+else fail "sin centinelas: texto clásico y variante=clasico" "out=$OUT log=$(variante_log vcla)"; fi
+
+# session_id con barras: el centinela usa el mismo saneado que el journal
+touch "$SESS/claude-a_b.jsonl.captura.ok"
+run "a/b" "$BIG"
+if contains "$(msg)" "exo apuntará esta sesión"; then pass "session_id saneado como el journal"
+else fail "session_id saneado como el journal" "out=$OUT"; fi
+
+# logging roto no cambia la salida
+REFLEX_LOG_FILE=/proc/nada/x.jsonl run vlog "$BIG"
+if [ "$OUT" = "{\"systemMessage\":\"$REMIND\"}" ]; then pass "log roto: salida intacta"
+else fail "log roto: salida intacta" "out=$OUT"; fi
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
