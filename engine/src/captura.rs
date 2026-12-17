@@ -1,0 +1,946 @@
+//! Captura automática de sesiones: cada `Stop` deja un borrador fuera de la KB y un
+//! barrendero desacoplado lo promueve a una bandeja `tier: log` por autor
+//! (`log/sesiones-<autor>.md`). Todo es best-effort: nada de aquí puede romper un hook.
+//!
+//! Dos invariantes que el resto del módulo da por sentados:
+//! - la KB (ruta, nombre, `activa`) la fija la sesión al anotar el borrador; el barrendero
+//!   hereda el entorno de OTRA sesión y no vuelve a resolverla (`docs/instalacion.md`: varias
+//!   KB comparten `~/.exo/state`);
+//! - un solo barrendero escribe a la vez (`barre.lock`), o sus `git commit` chocan en
+//!   `.git/index.lock` y la bandeja queda modificada sin commitear.
+//!
+//! El libro de asientos (`<state_dir>/memoria-log.jsonl`) es la fuente de `exo captura tasa`:
+//! se escribe también con la captura apagada, porque esa es la línea base.
+
+use crate::config;
+use crate::hook::evento::{Clase, Entorno, Evento, Harness};
+use crate::hook::journal;
+use crate::obsolescencia::{epoch_utc_de_iso8601, formatea_rfc3339_utc};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::LazyLock;
+use std::time::{Duration, Instant, SystemTime};
+
+const MENSAJE_MAX_BYTES: usize = 2000;
+const OCIOSA_DEFECTO_S: u64 = 1800;
+const RECLAMO_CADUCA_S: u64 = 3600;
+/// Mismo techo caliente que `exo rotate`.
+const BANDEJA_MAX_BYTES: u64 = 40960;
+const CANDADO_ESPERA: Duration = Duration::from_secs(30);
+const GIT_LECTURA: Duration = Duration::from_secs(10);
+const GIT_COMMIT: Duration = Duration::from_secs(60);
+const COMMIT_INTENTOS: u32 = 5;
+const CUERPO_MAX_LINEAS: usize = 14;
+const MIN_SESIONES_VEREDICTO: usize = 20;
+const TASA_MINIMA: f64 = 0.80;
+const SOLO_RUTAS_MAXIMO: f64 = 0.30;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ajustes {
+    pub activa: bool,
+    pub ociosa_s: u64,
+}
+
+/// Env (`EXO_CAPTURA`, `EXO_CAPTURA_OCIOSA_S`, ya leídas en `Seams`) > `[captura]` > default.
+pub fn ajustes(en: &Entorno) -> Ajustes {
+    let cfg = en.seams.captura.unwrap_or_else(config::captura_efectiva);
+    Ajustes {
+        activa: en.seams.captura_activa.or(cfg.activa).unwrap_or(true),
+        ociosa_s: en
+            .seams
+            .captura_ociosa_s
+            .or(cfg.ociosa_s)
+            .unwrap_or(OCIOSA_DEFECTO_S),
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Borrador {
+    pub harness: String,
+    pub session_id: String,
+    pub cwd: String,
+    pub inicio_ts: String,
+    pub ultimo_ts: String,
+    pub cerrada: bool,
+    pub ultimo_mensaje: Option<String>,
+    /// Ruta absoluta de la KB de la sesión; `None` si no tenía.
+    pub kb: Option<String>,
+    pub kb_nombre: Option<String>,
+    pub activa: bool,
+}
+
+/// Una línea de `memoria-log.jsonl`: qué pasó con un tramo de una sesión.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Asiento {
+    pub ts: String,
+    pub harness: String,
+    pub session_id: String,
+    pub tramo: u32,
+    pub trabajo: bool,
+    /// `manual` | `auto` | `ninguna`.
+    pub memoria: String,
+    pub razon: Option<String>,
+    /// `resumen` | `commits` | `solo-rutas`; solo con `memoria=auto`.
+    pub contenido: Option<String>,
+    pub commit: bool,
+    pub nota: Option<String>,
+    pub secreto_omitido: bool,
+    /// Último `ts` del journal que este tramo consumió: el siguiente tramo empieza después.
+    pub corte: Option<String>,
+}
+
+fn dir_captura(en: &Entorno) -> PathBuf {
+    en.state_dir.join("captura")
+}
+
+fn dir_pendientes(en: &Entorno) -> PathBuf {
+    dir_captura(en).join("pendientes")
+}
+
+fn ruta_libro(en: &Entorno) -> PathBuf {
+    en.state_dir.join("memoria-log.jsonl")
+}
+
+fn limpio(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+fn nombre_borrador(harness: &str, sid: &str) -> String {
+    format!("{harness}-{}.json", limpio(sid))
+}
+
+fn ahora_epoch() -> i64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+fn escribe_atomico(destino: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let padre = destino.parent().expect("rutas de captura con padre");
+    fs::create_dir_all(padre)?;
+    let tmp = padre.join(format!(
+        ".{}.{}.tmp",
+        destino.file_name().unwrap_or_default().to_string_lossy(),
+        std::process::id()
+    ));
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, destino).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
+}
+
+fn trunca_utf8(s: &str, max: usize) -> &str {
+    let mut fin = s.len().min(max);
+    while !s.is_char_boundary(fin) {
+        fin -= 1;
+    }
+    &s[..fin]
+}
+
+fn kb_de(en: &Entorno) -> Option<PathBuf> {
+    let p = en
+        .seams
+        .exo_kb
+        .clone()
+        .or_else(|| crate::kb_desde_config().ok())?;
+    std::path::absolute(&p).ok().or(Some(p))
+}
+
+fn kb_nombre_de(en: &Entorno) -> Option<String> {
+    en.seams
+        .exo_kb_name
+        .clone()
+        .or_else(|| config::carga().ok().map(|c| c.kb.name))
+}
+
+/// Upsert atómico del borrador de la sesión de `ev` (un `Stop`). Conserva `inicio_ts`.
+/// Congela además la KB y `activa` de ESTA sesión: ver el invariante del módulo.
+pub fn anota_borrador(en: &Entorno, ev: &Evento) -> std::io::Result<()> {
+    let ajustes = ajustes(en);
+    let ruta = dir_pendientes(en).join(nombre_borrador(ev.harness.nombre(), &ev.session_id));
+    let ahora = formatea_rfc3339_utc(ahora_epoch());
+    let previo: Option<Borrador> = fs::read(&ruta)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok());
+    let mensaje = serde_json::from_str::<serde_json::Value>(&ev.crudo)
+        .ok()
+        .and_then(|v| {
+            v.get("last_assistant_message")
+                .and_then(|m| m.as_str())
+                .map(|m| trunca_utf8(m, MENSAJE_MAX_BYTES).to_string())
+        })
+        .filter(|_| ajustes.activa);
+    let b = Borrador {
+        harness: ev.harness.nombre().into(),
+        session_id: ev.session_id.clone(),
+        cwd: ev.cwd.clone(),
+        inicio_ts: previo
+            .map(|p| p.inicio_ts)
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| ahora.clone()),
+        ultimo_ts: ahora,
+        cerrada: false,
+        ultimo_mensaje: mensaje,
+        kb: kb_de(en).map(|p| p.display().to_string()),
+        kb_nombre: kb_nombre_de(en),
+        activa: ajustes.activa,
+    };
+    escribe_atomico(
+        &ruta,
+        &serde_json::to_vec(&b).map_err(std::io::Error::other)?,
+    )
+}
+
+/// Marca el borrador como cerrado (`SessionEnd`): elegible sin esperar a la ociosidad.
+/// Sin borrador no hace nada: no hubo ningún `Stop` que lo creara.
+pub fn cierra_borrador(en: &Entorno, harness: Harness, sid: &str) -> std::io::Result<()> {
+    let ruta = dir_pendientes(en).join(nombre_borrador(harness.nombre(), sid));
+    let Ok(bytes) = fs::read(&ruta) else {
+        return Ok(());
+    };
+    let mut b: Borrador = serde_json::from_slice(&bytes).map_err(std::io::Error::other)?;
+    b.cerrada = true;
+    escribe_atomico(
+        &ruta,
+        &serde_json::to_vec(&b).map_err(std::io::Error::other)?,
+    )
+}
+
+/// Un `read_dir`: el hook lo llama en cada evento.
+pub fn hay_pendientes(en: &Entorno) -> bool {
+    fs::read_dir(dir_pendientes(en)).is_ok_and(|d| {
+        d.flatten()
+            .any(|e| !e.file_name().to_string_lossy().starts_with('.'))
+    })
+}
+
+fn lista_json(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            let n = p.file_name().unwrap_or_default().to_string_lossy();
+            !n.starts_with('.') && n.ends_with(".json")
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+fn epoch_de_ts(ts: &str) -> Option<i64> {
+    epoch_utc_de_iso8601(ts).ok()
+}
+
+fn mtime_epoch(p: &Path) -> Option<i64> {
+    let t = fs::metadata(p).ok()?.modified().ok()?;
+    Some(t.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_secs() as i64)
+}
+
+fn harness_de(nombre: &str) -> Option<Harness> {
+    match nombre {
+        "claude" => Some(Harness::Claude),
+        "codex" => Some(Harness::Codex),
+        _ => None,
+    }
+}
+
+/// Cerrado, o sin latido desde hace `ociosa_s`. El latido es el máximo entre `ultimo_ts`
+/// (solo se mueve en `Stop`) y el mtime del journal (se mueve en cada herramienta y prompt,
+/// subagentes incluidos): sin él, un turno largo tras una pausa se barrería a medias.
+fn elegible(en: &Entorno, b: &Borrador, ahora: i64, ociosa_s: u64) -> bool {
+    if b.cerrada {
+        return true;
+    }
+    let ultimo = epoch_de_ts(&b.ultimo_ts).unwrap_or(0);
+    let journal = harness_de(&b.harness)
+        .and_then(|h| mtime_epoch(&journal::ruta(en, h, &b.session_id)))
+        .unwrap_or(0);
+    ahora - ultimo.max(journal) >= ociosa_s as i64
+}
+
+/// Devuelve a `pendientes/` los reclamos de más de 1 h (barrendero muerto a medias). Si ya
+/// hay un borrador más nuevo con ese nombre, el viejo va a `rotos/`: no se pisa.
+fn recupera_reclamos(en: &Entorno, ahora: i64) {
+    let base = dir_captura(en);
+    for p in lista_json(&base.join("en-curso")) {
+        let vieja = mtime_epoch(&p).is_some_and(|m| ahora - m >= RECLAMO_CADUCA_S as i64);
+        if !vieja {
+            continue;
+        }
+        let nombre = p.file_name().unwrap_or_default().to_owned();
+        let vuelta = base.join("pendientes").join(&nombre);
+        let _ = fs::create_dir_all(base.join("pendientes"));
+        if vuelta.exists() {
+            aparta_roto(en, &p);
+        } else {
+            let _ = fs::rename(&p, vuelta);
+        }
+    }
+}
+
+fn aparta_roto(en: &Entorno, p: &Path) {
+    let dir = dir_captura(en).join("rotos");
+    let _ = fs::create_dir_all(&dir);
+    let nombre = p.file_name().unwrap_or_default().to_string_lossy();
+    let _ = fs::rename(p, dir.join(format!("{}-{nombre}", ahora_epoch())));
+}
+
+/// Borradores elegibles (los ilegibles también: `barre` los aparta a `rotos/`).
+fn elegibles(en: &Entorno, ahora: i64, ociosa_s: u64) -> Vec<PathBuf> {
+    lista_json(&dir_pendientes(en))
+        .into_iter()
+        .filter(|p| match fs::read(p) {
+            Ok(bytes) => serde_json::from_slice::<Borrador>(&bytes)
+                .map(|b| elegible(en, &b, ahora, ociosa_s))
+                .unwrap_or(true),
+            Err(_) => false,
+        })
+        .collect()
+}
+
+fn toma_candado(en: &Entorno) -> Option<File> {
+    let ruta = dir_captura(en).join("barre.lock");
+    fs::create_dir_all(ruta.parent()?).ok()?;
+    let f = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&ruta)
+        .ok()?;
+    let limite = Instant::now() + CANDADO_ESPERA;
+    loop {
+        match f.try_lock() {
+            Ok(()) => return Some(f),
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < limite => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
+/// Promueve a la KB los borradores elegibles y asienta cada uno. Sin elegibles, no toca nada
+/// ni toma el candado; si no consigue el candado en 30 s sale vacío y lo reintenta el
+/// siguiente hook.
+pub fn barre(en: &Entorno, ahora: i64) -> Vec<Asiento> {
+    let ociosa_s = ajustes(en).ociosa_s;
+    recupera_reclamos(en, ahora);
+    if elegibles(en, ahora, ociosa_s).is_empty() {
+        return Vec::new();
+    }
+    let Some(_candado) = toma_candado(en) else {
+        return Vec::new();
+    };
+    let mut asientos = Vec::new();
+    for p in elegibles(en, ahora, ociosa_s) {
+        let en_curso = dir_captura(en)
+            .join("en-curso")
+            .join(p.file_name().unwrap_or_default());
+        if en_curso.exists() || fs::create_dir_all(en_curso.parent().unwrap()).is_err() {
+            continue;
+        }
+        // El rename es el reclamo: si otro barrendero se lo llevó, ENOENT y se salta.
+        if fs::rename(&p, &en_curso).is_err() {
+            continue;
+        }
+        let Some(b) = fs::read(&en_curso)
+            .ok()
+            .and_then(|x| serde_json::from_slice::<Borrador>(&x).ok())
+        else {
+            aparta_roto(en, &en_curso);
+            continue;
+        };
+        let a = promueve(en, &b, ahora);
+        anexa_asiento(en, &a);
+        let _ = fs::remove_file(&en_curso);
+        asientos.push(a);
+    }
+    asientos
+}
+
+fn anexa_asiento(en: &Entorno, a: &Asiento) {
+    let Ok(mut linea) = serde_json::to_vec(a) else {
+        return;
+    };
+    linea.push(b'\n');
+    let _ = fs::create_dir_all(&en.state_dir);
+    let _ = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(ruta_libro(en))
+        .and_then(|mut f| f.write_all(&linea));
+}
+
+fn lee_libro(en: &Entorno) -> Vec<Asiento> {
+    let mut s = String::new();
+    if let Ok(mut f) = File::open(ruta_libro(en)) {
+        let _ = f.read_to_string(&mut s);
+    }
+    s.lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
+}
+
+fn promueve(en: &Entorno, b: &Borrador, ahora: i64) -> Asiento {
+    let previos: Vec<Asiento> = lee_libro(en)
+        .into_iter()
+        .filter(|a| a.harness == b.harness && a.session_id == b.session_id)
+        .collect();
+    let tramo = previos.iter().map(|a| a.tramo).max().unwrap_or(0) + 1;
+    let corte_previo = previos
+        .iter()
+        .max_by_key(|a| a.tramo)
+        .map(|a| a.corte.clone().unwrap_or_else(|| a.ts.clone()));
+
+    let mut a = Asiento {
+        ts: formatea_rfc3339_utc(ahora),
+        harness: b.harness.clone(),
+        session_id: b.session_id.clone(),
+        tramo,
+        memoria: "ninguna".into(),
+        ..Default::default()
+    };
+
+    let registros: Vec<journal::Registro> = harness_de(&b.harness)
+        .and_then(|h| journal::lee_todos(en, h, &b.session_id).ok().flatten())
+        .map(|l| {
+            l.registros
+                .into_iter()
+                .filter(|r| {
+                    corte_previo
+                        .as_ref()
+                        .is_none_or(|c| r.ts.as_str() > c.as_str())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    a.corte = registros
+        .iter()
+        .map(|r| r.ts.clone())
+        .max()
+        .or(corte_previo.clone());
+
+    let ediciones: Vec<&journal::Registro> = registros
+        .iter()
+        .filter(|r| r.kind == "tool" && r.clase == Clase::FileEdit.nombre() && r.ok != Some(false))
+        .collect();
+    a.trabajo = !ediciones.is_empty();
+    if !a.trabajo {
+        a.razon = Some("sin-trabajo".into());
+        return a;
+    }
+    if registros
+        .iter()
+        .any(|r| r.kind == "mark" && r.code == "kb-escrita")
+    {
+        a.memoria = "manual".into();
+        return a;
+    }
+    if !b.activa {
+        a.razon = Some("desactivada".into());
+        return a;
+    }
+    let (Some(kb), Some(nombre_kb)) = (
+        b.kb.as_deref().map(PathBuf::from).filter(|p| p.is_dir()),
+        b.kb_nombre.as_deref(),
+    ) else {
+        a.razon = Some("sin-kb".into());
+        return a;
+    };
+
+    let inicio = registros
+        .first()
+        .map(|r| r.ts.clone())
+        .filter(|_| tramo == 1)
+        .or(corte_previo.map(|c| desplaza_ts(&c, 1)))
+        .unwrap_or_else(|| b.inicio_ts.clone());
+    let mut rutas_editadas: Vec<String> = Vec::new();
+    for r in &ediciones {
+        for p in &r.paths {
+            if !rutas_editadas.contains(p) {
+                rutas_editadas.push(p.clone());
+            }
+        }
+    }
+    let e = compone_entrada(b, tramo, &inicio, &rutas_editadas);
+    a.secreto_omitido = e.secreto_omitido;
+    a.contenido = Some(e.contenido.into());
+
+    let autor = autor_de(&kb);
+    let ruta_rel = format!("log/sesiones-{autor}.md");
+    let mut rutas_git = vec![ruta_rel.clone()];
+    if let Err(razon) = prepara_bandeja(&kb, &ruta_rel, &autor, nombre_kb, &mut rutas_git) {
+        a.memoria = "ninguna".into();
+        a.contenido = None;
+        a.razon = Some(razon);
+        return a;
+    }
+    match crate::escritor::escribe_append(&kb, &ruta_rel, &e.texto, false) {
+        Ok(_) => {}
+        Err(err) => match err.downcast_ref::<crate::escritor::Rechazo>() {
+            // Ya estaba: un barrido anterior murió tras escribir y antes de asentar.
+            Some(crate::escritor::Rechazo::CabeceraDuplicada { .. }) => {}
+            Some(r) => {
+                a.contenido = None;
+                a.razon = Some(format!(
+                    "rechazo-{}",
+                    r.data()["reason"].as_str().unwrap_or("desconocido")
+                ));
+                return a;
+            }
+            None => {
+                a.contenido = None;
+                a.razon = Some("error-escritura".into());
+                return a;
+            }
+        },
+    }
+    a.memoria = "auto".into();
+    a.nota = Some(ruta_rel);
+    a.commit = commitea(&kb, &rutas_git, &b.session_id);
+    a
+}
+
+/// `ts` RFC3339 desplazado `s` segundos (para no repetir el commit del corte anterior).
+fn desplaza_ts(ts: &str, s: i64) -> String {
+    epoch_de_ts(ts).map_or_else(|| ts.to_string(), |e| formatea_rfc3339_utc(e + s))
+}
+
+/// Crea la bandeja si falta y la rota si pasa del techo. Añade a `rutas_git` lo que la
+/// rotación toque. `Err` lleva la razón del asiento.
+fn prepara_bandeja(
+    kb: &Path,
+    ruta_rel: &str,
+    autor: &str,
+    nombre_kb: &str,
+    rutas_git: &mut Vec<String>,
+) -> Result<(), String> {
+    let abs = kb.join(ruta_rel);
+    if !abs.exists() {
+        let cuerpo = format!(
+            "---\ntags:\n- sesiones\n- captura-automatica\nkbx_orphan_ok: true\n---\n\
+             # Sesiones de {autor}: apuntes automáticos\n\n\
+             > Apuntes que exo escribe al cerrar cada sesión con trabajo, sin revisión humana.\n\
+             > No son canon: lo que valga se consolida a mano en las notas curadas.\n\
+             > Para apagarlos: `EXO_CAPTURA=0` en el entorno o `[captura] activa = false` en `~/.exo/config.toml`.\n"
+        );
+        let titulo = format!("sesiones-{autor}");
+        let r = crate::escritor::escribe_nueva(&crate::escritor::NuevaNota {
+            kb,
+            proyecto: nombre_kb,
+            dir: "log",
+            titulo: &titulo,
+            cuerpo: &cuerpo,
+            tier: Some("log"),
+            dup_candidatas: &[],
+            forzado: false,
+        });
+        if r.is_err() && !abs.exists() {
+            return Err("error-crear-nota".into());
+        }
+    }
+    if fs::metadata(&abs).is_ok_and(|m| m.len() > BANDEJA_MAX_BYTES) {
+        let r = crate::rotacion::aplica(kb, ruta_rel, BANDEJA_MAX_BYTES as i64, true, nombre_kb)
+            .map_err(|_| "error-rotacion".to_string())?;
+        if let Some(archivo) = r.archivo.filter(|_| r.rotado) {
+            rutas_git.push(archivo);
+        }
+    }
+    Ok(())
+}
+
+fn slug_autor(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    out.trim_matches('-').to_string()
+}
+
+fn autor_de(kb: &Path) -> String {
+    let git_config = |clave: &str| {
+        corre_git(kb, &["config", clave], GIT_LECTURA)
+            .filter(|s| s.ok)
+            .map(|s| s.out.trim().to_string())
+    };
+    git_config("user.email")
+        .map(|e| slug_autor(e.split('@').next().unwrap_or("")))
+        .filter(|s| !s.is_empty())
+        .or_else(|| git_config("user.name").map(|n| slug_autor(&n)))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "anon".into())
+}
+
+struct Salida {
+    ok: bool,
+    out: String,
+    err: String,
+}
+
+/// `git -C <dir> <args>` con deadline. `None` si no arranca o vence (se mata y se recoge).
+fn corre_git(dir: &Path, args: &[&str], limite: Duration) -> Option<Salida> {
+    let mut hijo = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_WORK_TREE")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let lee = |mut t: Box<dyn Read + Send>| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut b = Vec::new();
+            let _ = t.read_to_end(&mut b);
+            let _ = tx.send(b);
+        });
+        rx
+    };
+    let rx_out = lee(Box::new(hijo.stdout.take()?));
+    let rx_err = lee(Box::new(hijo.stderr.take()?));
+    let hasta = Instant::now() + limite;
+    loop {
+        match hijo.try_wait() {
+            Ok(Some(st)) => {
+                let resto = |rx: &std::sync::mpsc::Receiver<Vec<u8>>| {
+                    rx.recv_timeout(hasta.saturating_duration_since(Instant::now()))
+                        .map(|b| String::from_utf8_lossy(&b).into_owned())
+                        .unwrap_or_default()
+                };
+                return Some(Salida {
+                    ok: st.success(),
+                    out: resto(&rx_out),
+                    err: resto(&rx_err),
+                });
+            }
+            Ok(None) if Instant::now() < hasta => std::thread::sleep(Duration::from_millis(5)),
+            _ => {
+                let _ = hijo.kill();
+                let _ = hijo.wait();
+                return None;
+            }
+        }
+    }
+}
+
+/// Commit scoped, sin `--no-verify` (manda el pre-commit de la KB). Solo un `index.lock`
+/// ajeno se reintenta, acotado; cualquier otro fallo deja la entrada en disco y `false`.
+fn commitea(kb: &Path, rutas: &[String], sid: &str) -> bool {
+    let sid8: String = limpio(sid).chars().take(8).collect();
+    let mensaje = format!("log(sesiones): captura automática {sid8}");
+    let mut add = vec!["add", "--"];
+    add.extend(rutas.iter().map(String::as_str));
+    let mut commit = vec!["commit", "-m", mensaje.as_str(), "--"];
+    commit.extend(rutas.iter().map(String::as_str));
+    let mut estado = vec!["status", "--porcelain", "--"];
+    estado.extend(rutas.iter().map(String::as_str));
+    for intento in 1..=COMMIT_INTENTOS {
+        let fallo = match corre_git(kb, &add, GIT_COMMIT) {
+            Some(s) if s.ok => {
+                // Sin cambios (entrada ya commiteada por un barrido anterior): hecho.
+                if corre_git(kb, &estado, GIT_LECTURA)
+                    .is_some_and(|s| s.ok && s.out.trim().is_empty())
+                {
+                    return true;
+                }
+                match corre_git(kb, &commit, GIT_COMMIT) {
+                    Some(s) if s.ok => return true,
+                    otro => otro,
+                }
+            }
+            otro => otro,
+        };
+        if intento < COMMIT_INTENTOS && fallo.is_some_and(|s| s.err.contains("index.lock")) {
+            std::thread::sleep(Duration::from_millis(300 * u64::from(intento)));
+        } else {
+            return false;
+        }
+    }
+    false
+}
+
+struct EntradaComp {
+    texto: String,
+    contenido: &'static str,
+    secreto_omitido: bool,
+}
+
+static SECRETOS: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(
+        r"(?i)-----BEGIN|\bsk-[a-z0-9]|ghp_[a-z0-9]|github_pat_|\bAKIA[0-9A-Z]{4}|xox[bap]-|(password|passwd|secret|token|api[_-]?key)\s*[=:]\s*\S",
+    )
+    .expect("regex de secretos")
+});
+
+/// Neutraliza lo que rompería la bandeja: control, `[[`/`]]` (aristas y broken links) y
+/// cabeceras (`#` inicial).
+fn limpia_linea(l: &str) -> String {
+    let sin_control: String = l.chars().filter(|c| !c.is_control()).collect();
+    let t = sin_control.replace("[[", "[ [").replace("]]", "] ]");
+    let t = t.trim();
+    if t.starts_with('#') {
+        t.trim_start_matches('#').trim_start().to_string()
+    } else {
+        t.to_string()
+    }
+}
+
+/// Líneas limpias y sin secretos; descarta enteras las que casan. Nunca redacta.
+fn filtra(texto: &str, omitido: &mut bool) -> Vec<String> {
+    texto
+        .lines()
+        .filter_map(|l| {
+            if SECRETOS.is_match(l) {
+                *omitido = true;
+                return None;
+            }
+            let l = limpia_linea(l);
+            (!l.is_empty()).then_some(l)
+        })
+        .collect()
+}
+
+fn recorta_chars(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let mut r: String = s.chars().take(max.saturating_sub(1)).collect();
+    r.push('…');
+    r
+}
+
+fn compone_entrada(b: &Borrador, tramo: u32, desde: &str, editadas: &[String]) -> EntradaComp {
+    let cwd = Path::new(&b.cwd);
+    let mut omitido = false;
+    let git = |args: &[&str]| {
+        corre_git(cwd, args, GIT_LECTURA)
+            .filter(|s| s.ok)
+            .map(|s| s.out.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let raiz = git(&["rev-parse", "--show-toplevel"]).map(PathBuf::from);
+    let base = raiz.clone().unwrap_or_else(|| cwd.to_path_buf());
+    let repo = limpia_linea(&base.file_name().map_or_else(
+        || "sesión".to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    ));
+    let rama = git(&["rev-parse", "--abbrev-ref", "HEAD"]).map(|r| limpia_linea(&r));
+
+    let commits: Vec<String> = git(&["config", "user.email"])
+        .and_then(|email| {
+            git(&[
+                "log",
+                &format!("--since={desde}"),
+                "--no-merges",
+                "-F",
+                &format!("--author={email}"),
+                "--format=%s",
+                "-n",
+                "5",
+            ])
+        })
+        .map(|s| filtra(&s, &mut omitido))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| recorta_chars(&c, 100))
+        .collect();
+
+    let rel: Vec<String> = editadas
+        .iter()
+        .map(|p| {
+            let p = Path::new(p);
+            let r = p.strip_prefix(&base).unwrap_or(p);
+            limpia_linea(&r.display().to_string().replace('\\', "/"))
+        })
+        .filter(|p| !p.is_empty())
+        .collect();
+
+    let cierre = b
+        .ultimo_mensaje
+        .as_deref()
+        .map(|m| filtra(m, &mut omitido))
+        .unwrap_or_default();
+    let mut cierre_lineas = Vec::new();
+    let mut usados = 0;
+    for l in cierre.into_iter().take(5) {
+        let resto = 600usize.saturating_sub(usados);
+        if resto == 0 {
+            break;
+        }
+        let l = recorta_chars(&l, resto);
+        usados += l.chars().count();
+        cierre_lineas.push(l);
+    }
+
+    let mut cuerpo = vec![format!(
+        "origen: captura automática ({}), sin revisar",
+        b.harness
+    )];
+    cuerpo.push(match &rama {
+        Some(r) => format!("repo: {repo} · rama: {r}"),
+        None => format!("repo: {repo}"),
+    });
+    if !commits.is_empty() {
+        cuerpo.push("commits:".into());
+        cuerpo.extend(commits.iter().map(|c| format!("- {c}")));
+    }
+    if !rel.is_empty() {
+        let mut f = rel.iter().take(8).cloned().collect::<Vec<_>>().join(", ");
+        if rel.len() > 8 {
+            f.push_str(&format!(" (+{})", rel.len() - 8));
+        }
+        cuerpo.push(format!("ficheros: {f}"));
+    }
+    for (i, l) in cierre_lineas.iter().enumerate() {
+        cuerpo.push(if i == 0 {
+            format!("cierre: {l}")
+        } else {
+            format!("  {l}")
+        });
+    }
+    cuerpo.truncate(CUERPO_MAX_LINEAS);
+
+    let fecha = b
+        .ultimo_ts
+        .get(..10)
+        .filter(|f| f.as_bytes()[4] == b'-')
+        .map_or_else(
+            || formatea_rfc3339_utc(ahora_epoch())[..10].to_string(),
+            str::to_string,
+        );
+    let sid8: String = limpio(&b.session_id).chars().take(8).collect();
+    let sufijo = if tramo > 1 {
+        format!(" · tramo {tramo}")
+    } else {
+        String::new()
+    };
+    let cabecera = format!("## {fecha} — sesión {sid8} en {repo}{sufijo}");
+    EntradaComp {
+        texto: format!("{cabecera}\n{}\n", cuerpo.join("\n")),
+        contenido: if !cierre_lineas.is_empty() {
+            "resumen"
+        } else if !commits.is_empty() {
+            "commits"
+        } else {
+            "solo-rutas"
+        },
+        secreto_omitido: omitido,
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Tasa {
+    pub dias: i64,
+    pub sesiones_con_trabajo: usize,
+    pub con_memoria: usize,
+    pub manual: usize,
+    pub auto: usize,
+    pub ninguna: usize,
+    pub tasa: f64,
+    pub razones: BTreeMap<String, usize>,
+    pub contenido: BTreeMap<String, usize>,
+    /// Borradores sin asentar (pendientes y reclamados).
+    pub pendientes: usize,
+    pub activa: bool,
+    /// `sin-datos` | `vigente` | `invalidada`.
+    pub veredicto: &'static str,
+}
+
+/// Agrega el libro de asientos de los últimos `dias` por sesión: con trabajo si algún tramo
+/// lo tuvo; con memoria si algún tramo fue manual o auto (manual manda sobre auto).
+pub fn tasa(en: &Entorno, dias: i64, ahora: i64) -> Tasa {
+    let desde = ahora - dias * 86_400;
+    let mut sesiones: BTreeMap<(String, String), Vec<Asiento>> = BTreeMap::new();
+    for a in lee_libro(en) {
+        if epoch_de_ts(&a.ts).is_some_and(|t| t >= desde) {
+            sesiones
+                .entry((a.harness.clone(), a.session_id.clone()))
+                .or_default()
+                .push(a);
+        }
+    }
+    let mut t = Tasa {
+        dias,
+        sesiones_con_trabajo: 0,
+        con_memoria: 0,
+        manual: 0,
+        auto: 0,
+        ninguna: 0,
+        tasa: 0.0,
+        razones: BTreeMap::new(),
+        contenido: ["resumen", "commits", "solo-rutas"]
+            .into_iter()
+            .map(|k| (k.to_string(), 0))
+            .collect(),
+        pendientes: ["pendientes", "en-curso"]
+            .iter()
+            .map(|d| lista_json(&dir_captura(en).join(d)).len())
+            .sum(),
+        activa: ajustes(en).activa,
+        veredicto: "sin-datos",
+    };
+    let mut asientos_auto = 0usize;
+    for tramos in sesiones.values() {
+        let con_trabajo: Vec<&Asiento> = tramos.iter().filter(|a| a.trabajo).collect();
+        if con_trabajo.is_empty() {
+            continue;
+        }
+        t.sesiones_con_trabajo += 1;
+        if con_trabajo.iter().any(|a| a.memoria == "manual") {
+            t.manual += 1;
+        } else if con_trabajo.iter().any(|a| a.memoria == "auto") {
+            t.auto += 1;
+        } else {
+            t.ninguna += 1;
+            if let Some(r) = con_trabajo.last().and_then(|a| a.razon.clone()) {
+                *t.razones.entry(r).or_default() += 1;
+            }
+        }
+        for a in con_trabajo.iter().filter(|a| a.memoria == "auto") {
+            asientos_auto += 1;
+            if let Some(c) = a.contenido.clone() {
+                *t.contenido.entry(c).or_default() += 1;
+            }
+        }
+    }
+    t.con_memoria = t.manual + t.auto;
+    if t.sesiones_con_trabajo > 0 {
+        t.tasa = t.con_memoria as f64 / t.sesiones_con_trabajo as f64;
+    }
+    let solo_rutas = t.contenido.get("solo-rutas").copied().unwrap_or(0);
+    t.veredicto = if t.sesiones_con_trabajo < MIN_SESIONES_VEREDICTO {
+        "sin-datos"
+    } else if t.tasa < TASA_MINIMA
+        || (asientos_auto > 0 && solo_rutas as f64 / asientos_auto as f64 > SOLO_RUTAS_MAXIMO)
+    {
+        "invalidada"
+    } else {
+        "vigente"
+    };
+    t
+}

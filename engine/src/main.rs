@@ -118,6 +118,45 @@ enum Comando {
     /// Prepara un agente para usar exo.
     #[command(subcommand)]
     Setup(ComandoSetup),
+    /// Captura automática de sesiones: promueve a la KB los borradores que
+    /// dejan los hooks y mide cuántas sesiones con trabajo acaban con memoria.
+    /// Es un instrumento, no un gate: sale siempre con 0.
+    #[command(subcommand)]
+    Captura(ComandoCaptura),
+}
+
+#[derive(Subcommand)]
+enum ComandoCaptura {
+    /// Promueve los borradores cerrados o ociosos a la bandeja
+    /// `log/sesiones-<autor>.md` de la KB que fijó cada sesión, con un commit
+    /// scoped por entrada. Lo lanzan los hooks, desacoplado; a mano sirve para
+    /// forzarlo. Un solo barrendero escribe a la vez.
+    Barre(ArgsCapturaBarre),
+    /// Tasa de sesiones con trabajo que dejaron memoria (manual o automática)
+    /// en los últimos días, con el veredicto: `sin-datos` (menos de 20
+    /// sesiones con trabajo), `invalidada` (tasa < 0,80 o más del 30 % de las
+    /// entradas automáticas solo con rutas) o `vigente`.
+    Tasa(ArgsCapturaTasa),
+}
+
+#[derive(clap::Args)]
+struct ArgsCapturaBarre {
+    /// Override del reloj, RFC3339 (por defecto: la hora real).
+    #[arg(long)]
+    ahora: Option<String>,
+    /// Emite el resultado como envelope JSON en stdout.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(clap::Args)]
+struct ArgsCapturaTasa {
+    /// Ventana en días contados hacia atrás desde ahora.
+    #[arg(long, default_value_t = 14)]
+    dias: i64,
+    /// Emite el resultado como envelope JSON en stdout.
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(Subcommand)]
@@ -581,6 +620,8 @@ fn quiere_json(c: &Comando) -> bool {
         Comando::Doctor(a) => a.json,
         Comando::Stale(a) => a.json,
         Comando::Hook(_) | Comando::Setup(_) => false,
+        Comando::Captura(ComandoCaptura::Barre(a)) => a.json,
+        Comando::Captura(ComandoCaptura::Tasa(a)) => a.json,
         Comando::Write(w) => match w {
             ComandoWrite::New(a) => a.json,
             ComandoWrite::Append(a) => a.json,
@@ -612,6 +653,14 @@ fn ejecuta(comando: Comando) -> Result<()> {
             Ok(())
         }
         Comando::Setup(ComandoSetup::Codex) => setup_codex_cmd(),
+        Comando::Captura(ComandoCaptura::Barre(args)) => {
+            captura_barre_cmd(args);
+            Ok(())
+        }
+        Comando::Captura(ComandoCaptura::Tasa(args)) => {
+            captura_tasa_cmd(args);
+            Ok(())
+        }
         Comando::Write(sub) => match sub {
             ComandoWrite::New(args) => write_new_cmd(args),
             ComandoWrite::Append(args) => write_append_cmd(args),
@@ -1813,6 +1862,67 @@ fn ratchet_seal_cmd(
 /// fría exceda el presupuesto. Un fallo en una nota no aborta la barrida:
 /// se acumula y el exit code final lo refleja con `bail!` (exit 1 — D-3:
 /// no es un `GateFallido`, es un fichero que no se pudo procesar).
+/// Reloj de `--ahora`; un valor ilegible avisa por stderr y cae a la hora real.
+fn reloj_captura(ahora: Option<&str>) -> i64 {
+    let real = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64)
+    };
+    match ahora.map(exo::obsolescencia::epoch_utc_de_iso8601) {
+        Some(Ok(e)) => e,
+        Some(Err(e)) => {
+            eprintln!("aviso: --ahora ilegible ({e}); uso la hora real");
+            real()
+        }
+        None => real(),
+    }
+}
+
+fn captura_barre_cmd(args: ArgsCapturaBarre) {
+    let en = exo::hook::evento::Entorno::desde_env();
+    let asientos = exo::captura::barre(&en, reloj_captura(args.ahora.as_deref()));
+    if args.json {
+        exo::envelope::emite("captura barre", serde_json::json!({ "asientos": asientos }));
+        return;
+    }
+    for a in &asientos {
+        println!(
+            "{} {} tramo {}: memoria={} razon={} commit={}",
+            a.harness,
+            a.session_id,
+            a.tramo,
+            a.memoria,
+            a.razon.as_deref().unwrap_or("-"),
+            a.commit
+        );
+    }
+    println!("{} borradores barridos", asientos.len());
+}
+
+fn captura_tasa_cmd(args: ArgsCapturaTasa) {
+    let en = exo::hook::evento::Entorno::desde_env();
+    let t = exo::captura::tasa(&en, args.dias, reloj_captura(None));
+    if args.json {
+        exo::envelope::emite("captura tasa", serde_json::json!(t));
+        return;
+    }
+    println!(
+        "últimos {} días: {} sesiones con trabajo, {} con memoria ({} manual, {} auto), {} sin ella",
+        t.dias, t.sesiones_con_trabajo, t.con_memoria, t.manual, t.auto, t.ninguna
+    );
+    println!(
+        "tasa {:.2} · veredicto {} · captura {} · {} borradores pendientes",
+        t.tasa,
+        t.veredicto,
+        if t.activa { "activa" } else { "apagada" },
+        t.pendientes
+    );
+    for (r, n) in &t.razones {
+        println!("  sin memoria por {r}: {n}");
+    }
+}
+
 fn rotate_cmd(args: ArgsRotate) -> Result<()> {
     let kb = resuelve_kb(args.kb)?;
     if args.presupuesto_caliente <= 0 {

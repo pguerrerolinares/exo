@@ -6,6 +6,7 @@ use std::sync::{Mutex, Once};
 
 pub mod aristas;
 pub mod buscador;
+pub mod captura;
 pub mod config;
 pub mod doctor;
 pub mod envelope;

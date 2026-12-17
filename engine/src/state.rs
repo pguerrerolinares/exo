@@ -54,6 +54,12 @@ pub struct Seams {
     pub mapa_cap_invalido: Option<String>,
     /// Piezas `[uso]` inyectadas (tests); `None` = leer la config.
     pub uso: Option<crate::config::Uso>,
+    /// `EXO_CAPTURA` (`0`/`1`); cualquier otro valor se ignora.
+    pub captura_activa: Option<bool>,
+    /// `EXO_CAPTURA_OCIOSA_S`; un valor que no parsea se ignora.
+    pub captura_ociosa_s: Option<u64>,
+    /// Piezas `[captura]` inyectadas (tests); `None` = leer la config.
+    pub captura: Option<crate::config::Captura>,
     pub bloque_cap: usize,
     pub recall_limite: usize,
     pub compact_lineas: usize,
@@ -86,6 +92,13 @@ impl Seams {
             mapa_cap,
             mapa_cap_invalido,
             uso: None,
+            captura_activa: match texto("EXO_CAPTURA").as_deref().map(str::trim) {
+                Some("0") => Some(false),
+                Some("1") => Some(true),
+                _ => None,
+            },
+            captura_ociosa_s: texto("EXO_CAPTURA_OCIOSA_S").and_then(|s| s.trim().parse().ok()),
+            captura: None,
             bloque_cap: num(texto("RECALL_BLOQUE_CAP"), 1500),
             recall_limite: num(texto("EXO_RECALL_LIMITE"), 10),
             compact_lineas: num(texto("EXO_RECALL_COMPACT_LINEAS"), 2000),
