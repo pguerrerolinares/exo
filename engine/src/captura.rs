@@ -678,8 +678,15 @@ fn retoma_de(en: &Entorno, b: &Borrador, ediciones: &[&journal::Registro]) -> Op
         .ficheros
         .into_iter()
         .collect();
-    let raiz = repo_de(Path::new(&b.cwd), Duration::from_secs(en.seams.git_timeout_s)).raiz;
-    let raices = [fs::canonicalize(&raiz).unwrap_or_else(|_| raiz.clone()), raiz];
+    let raiz = repo_de(
+        Path::new(&b.cwd),
+        Duration::from_secs(en.seams.git_timeout_s),
+    )
+    .raiz;
+    let raices = [
+        fs::canonicalize(&raiz).unwrap_or_else(|_| raiz.clone()),
+        raiz,
+    ];
     Some(ediciones.iter().flat_map(|r| &r.paths).any(|p| {
         let p = Path::new(p);
         raices.iter().any(|base| {
@@ -1187,7 +1194,10 @@ fn mide_entrega(
         m.arranques += 1;
         m.cierres_candidatos += lineas.iter().map(|e| e.cierres_candidatos).sum::<usize>();
         m.cierres_admitidos += lineas.iter().map(|e| e.cierres_admitidos).sum::<usize>();
-        if lineas.iter().any(|e| e.razon.as_deref() == Some("desactivada")) {
+        if lineas
+            .iter()
+            .any(|e| e.razon.as_deref() == Some("desactivada"))
+        {
             m.desactivadas += 1;
         } else if lineas.iter().any(|e| e.entregadas > 0) {
             m.con_apuntes += 1;
