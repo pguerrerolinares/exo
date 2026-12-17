@@ -98,3 +98,9 @@ No hay evidencia medida de calidad de KB para ningún sistema de captura automá
 - Decisión: la captura viene encendida por defecto — es la tesis: lo opcional no ocurre — si está mal, un equipo ve commits que no pidió; se apaga con `[captura] activa = false` o `EXO_CAPTURA=0`.
 - Decisión: engine 0.20.0, plugin 1.38.2, `ENGINE_MIN` se queda en 0.19.0 — con engine viejo el plugin degrada al comportamiento anterior — si está mal, alguien con 0.19.0 cree tener captura y no la tiene (el recordatorio clásico se lo sigue diciendo).
 - Decisión: se mergeó `origin/main` (3d941e7) en la rama — sin eso no se podía construir — si está mal, nada: es lo que ya está publicado.
+
+## memauto-v2 — plan (2026-12-17)
+
+- Decisión: v2 NO escribe canon. «Consolidar» pasa a ser derivar y entregar: en cada `SessionStart` exo calcula una vista del repo actual desde las bandejas y la empuja al arranque (≤800 B), conciliada contra git. — campaña M: lo que no se entrega no se usa; no hay evidencia de calidad para consolidación LLM y puede no haber credenciales en empresa — si está mal, el canon sigue sin mejorar solo (los avisos «gate pendiente» siguen ahí) y eso queda para una v3.
+- Medido antes de planificar (344 sesiones del autor): 93 % repiten repo en ≤14 días; 87 % tienen una sesión previa con trabajo en ese repo. El solape de ficheros con rutas del repo es 15 % (7 % con lo que cabe en 800 B): «la vista acierta dónde se trabaja después» quedó refutado y fuera de la apuesta; se publica como dato sin veredicto.
+- Invalidación de v2: sobre ≥20 sesiones con arranque en ≤14 días, alcance (sesiones que recibieron apuntes / con arranque y entrega activa) < 0,30.
