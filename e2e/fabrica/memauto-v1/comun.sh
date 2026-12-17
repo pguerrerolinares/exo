@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2329,SC2034,SC2015,SC2143,SC2010 # guion del evaluador de fábrica: funciones y variables usadas por nombre desde comun.sh
 # Librería común de los guiones de memauto-v1. Se carga con `. comun.sh`.
 # Cada guion prepara su propio entorno temporal siguiendo la receta del plan,
 # manda los payloads reales del harness por stdin al binario del worktree y
 # sale con 0 solo si se cumple el `se_cumple_si` de su escenario.
 set -uo pipefail
 
-W="${EXO_W:-/home/paul/Documentos/proyectos/exo/.claude/worktrees/fabrica-document-distill-1a1119}"
+W="${EXO_W:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
 BIN_DIR="$W/engine/target/debug"
 [ -x "$BIN_DIR/exo" ] || { echo "FALTA el binario: cargo build --manifest-path $W/engine/Cargo.toml" >&2; exit 2; }
 
@@ -23,12 +24,13 @@ fin() {
 # Entorno de la receta. Deja exportados T, HOME, EXO_STATE_DIR, EXO_CONFIG, PATH.
 # $1 = valor de EXO_CAPTURA_OCIOSA_S (vacío = no se exporta).
 entorno_base() {
+  HOME_REAL="${HOME_REAL:-$HOME}"
   T="$(mktemp -d "${TMPDIR:-/tmp}/memauto-XXXXXX")"
   export T
   export HOME="$T/home" EXO_STATE_DIR="$T/state" EXO_CONFIG="$T/home/.exo/config.toml"
   unset EXO_KB EXO_INDEX EXO_DB EXO_BIN EXO_CAPTURA EXO_CAPTURA_OCIOSA_S
   export PATH="$BIN_DIR:$PATH"
-  export HF_HOME="${HF_HOME_REAL:-/home/paul/.cache/huggingface}"
+  export HF_HOME="${HF_HOME_REAL:-$HOME_REAL/.cache/huggingface}"
   mkdir -p "$HOME"
   git config --global user.email ana@example.com
   git config --global user.name Ana

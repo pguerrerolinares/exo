@@ -1,17 +1,17 @@
 Guiones de exo memauto-v1 (captura automática de sesiones)
-Escenarios: /home/paul/.fabrica/exo/escenarios-memauto-v1.json (E1 … E16)
+Escenarios: ~/.fabrica/exo/escenarios-memauto-v1.json (E1 … E16)
 
 ARRANCAR EL PRODUCTO
 No hay servidor ni puerto: es un binario CLI que se alimenta por stdin. "Arrancarlo" es
 compilarlo y ponerlo el primero del PATH con un HOME y un estado temporales (receta del plan):
 
-    W=/home/paul/Documentos/proyectos/exo/.claude/worktrees/fabrica-document-distill-1a1119
+    W=<raíz del repo>
     cargo build --manifest-path $W/engine/Cargo.toml          # deja $W/engine/target/debug/exo
 
     T=$(mktemp -d)
     export HOME=$T/home EXO_STATE_DIR=$T/state EXO_CONFIG=$T/home/.exo/config.toml
     unset EXO_KB EXO_INDEX EXO_DB EXO_BIN
-    export PATH=$W/engine/target/debug:$PATH HF_HOME=/home/paul/.cache/huggingface
+    export PATH=$W/engine/target/debug:$PATH HF_HOME=~/.cache/huggingface
     mkdir -p $HOME
     git config --global user.email ana@example.com; git config --global user.name Ana
     exo init --kb $T/kb --name kbprueba
@@ -25,16 +25,16 @@ Una sesión se simula mandando los payloads del harness por stdin a `exo hook cl
 
 CORRER TODOS LOS GUIONES  (unos 8-10 min; cada guion hace su propio `exo init`, ~20 s)
 
-    /home/paul/.fabrica/exo/guiones-memauto-v1/todos.sh
+    ~/.fabrica/exo/guiones-memauto-v1/todos.sh
 
 Uno solo, o unos cuantos:
 
-    /home/paul/.fabrica/exo/guiones-memauto-v1/E7.sh
-    /home/paul/.fabrica/exo/guiones-memauto-v1/todos.sh E1 E12 E16
+    ~/.fabrica/exo/guiones-memauto-v1/E7.sh
+    ~/.fabrica/exo/guiones-memauto-v1/todos.sh E1 E12 E16
 
 Contra otro checkout del repo (tiene que tener el binario compilado):
 
-    EXO_W=/ruta/al/checkout /home/paul/.fabrica/exo/guiones-memauto-v1/todos.sh
+    EXO_W=/ruta/al/checkout ~/.fabrica/exo/guiones-memauto-v1/todos.sh
 
 Conservar el entorno temporal de un guion para mirarlo después: GUION_CONSERVA=1 ./E1.sh
 

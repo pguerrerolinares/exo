@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2329,SC2034,SC2015,SC2143,SC2010 # guion del evaluador de fábrica: funciones y variables usadas por nombre desde comun.sh
 # E5 — máquina sin KB configurada: nada se rompe y la tasa dice `sin-kb`.
 # Para ver si algo escribe fuera de $T, el recorrido corre en un namespace de montaje propio:
 # el HOME real queda bajo un overlay (lo escrito cae en $T/fuera-home) y /tmp es un tmpfs vacío.

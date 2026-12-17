@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2329,SC2034,SC2015,SC2143,SC2010 # guion del evaluador de fábrica: funciones y variables usadas por nombre desde comun.sh
 # E12 — sesión apuntada por ociosidad que luego se retoma: segundo tramo, sin duplicados.
 . "$(dirname "$0")/comun.sh"
 reintenta_si_invalido "$0" "$@"

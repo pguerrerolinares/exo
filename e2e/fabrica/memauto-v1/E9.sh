@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2329,SC2034,SC2015,SC2143,SC2010 # guion del evaluador de fábrica: funciones y variables usadas por nombre desde comun.sh
 # E9 — captura apagada por config: la KB no recibe nada y la tasa sigue midiendo.
 . "$(dirname "$0")/comun.sh"
 entorno 1
