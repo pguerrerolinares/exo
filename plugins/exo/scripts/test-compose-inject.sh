@@ -602,6 +602,18 @@ reglas_run() {  # reglas_run <type> [modo] [args extra...] — compose con el fa
 }
 CWDX=(--cwd "$TMP/repo-x")
 
+# Caso 16b: workflow-subagent (planner/scout/evaluador/integrador de Workflow)
+# no es un ejecutor: perfil reducido ⇒ reglas duras sí, doctrina de ejecutor no.
+{
+  OUT16B="$(reglas_run workflow-subagent ok "${CWDX[@]}")"; EC16B=$?
+  if [ $EC16B -eq 0 ] && contains "$OUT16B" "## Reglas duras" \
+     && not_contains "$OUT16B" "FRAGMENTO_DOCTRINA_TEST"; then
+    pass "caso16b: workflow-subagent (reducido) ⇒ reglas duras, sin doctrina de ejecutor"
+  else
+    fail "caso16b: workflow-subagent (reducido) ⇒ reglas duras, sin doctrina de ejecutor" "ec=$EC16B out=$OUT16B"
+  fi
+}
+
 # Caso 16: ejecucion ⇒ framing + reglas justo tras la cabecera, antes de la
 # doctrina, y el --cwd llega a `exo rules`.
 {
