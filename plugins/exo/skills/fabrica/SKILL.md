@@ -1,9 +1,9 @@
 ---
-name: libre
-description: Modo libre (startup) — de una idea a un cambio construido y evaluado sin pedirle firmas al usuario. Dos carriles según tamaño - pequeño (aceptación, implementa el agente principal, reviewer y evaluador frescos) y grande (prior art, plan parseable, orchestrate en paralelo). Usa cuando el usuario pide trabajar en modo libre, «como una startup», o construir algo de principio a fin sin estar él en el bucle. Sin esa petición el flujo es exo:brainstorm.
+name: fabrica
+description: Fábrica autónoma (modo startup) — de una idea a un cambio construido y evaluado sin pedirle firmas al usuario. Tres recorridos según tamaño - carril pequeño (por defecto; aceptación, implementa el agente principal, reviewer y evaluador frescos), carril grande sin Workflow (prior art, plan parseable, orchestrate en paralelo) y campaña con Workflow (versiones planificadas, construidas y evaluadas por scripts). Usa cuando el usuario pide construir algo de principio a fin sin firmar, «modo libre», «como una startup» o fábrica. Sin esa petición el flujo es exo:brainstorm.
 ---
 
-# libre
+# fabrica
 
 El usuario da la idea y no firma nada por el camino. Tú entregas una rama
 que funciona cuando alguien la usa, con las decisiones que tomaste a la
@@ -18,18 +18,26 @@ producto, Rulings) son las mismas en los dos. El historial, las ramas y las
 reglas del repo se respetan igual.
 
 El tiempo importa: el recorrido se dimensiona al cambio. Una feature de
-pocas tareas no pasa por el carril grande.
+pocas tareas no pasa por el carril grande ni por la campaña.
 
-## Carril: pequeño o grande
+## Elige recorrido
 
 Elige al situarte y dilo en una línea. Ante la duda, pequeño; si a mitad
-resulta que no cabe, sube de carril y dilo.
+resulta que no cabe, sube de recorrido y dilo.
 
-- **Pequeño** (lo normal): el cambio cabe en una sesión, o en dos o tres
-  piezas que no se pisan ficheros. Lo implementas tú; sin plan parseable,
-  sin `exo:orchestrate`, sin ledger.
-- **Grande**: más de tres tareas, varias olas, o un producto nuevo entero.
-  Plan parseable y `exo:orchestrate`, construyendo en paralelo.
+- **Carril pequeño** (por defecto): el cambio cabe en una sesión, o en dos o
+  tres piezas que no se pisan ficheros. Lo implementas tú; sin plan
+  parseable, sin `exo:orchestrate`, sin ledger.
+- **Carril grande sin Workflow**: más de tres tareas, varias olas, o un
+  producto nuevo entero, y no se usa Workflow. Plan parseable (`exo:plan`) y
+  `exo:orchestrate`, construyendo en paralelo.
+- **Campaña con Workflow**: solo si el usuario la pide o el producto es nuevo
+  y grande, y solo si la herramienta `Workflow` está disponible (está entre
+  tus herramientas o entre las diferidas). Lee `campana.md`.
+
+Sin `Workflow` (Codex, o un Claude Code que no la tenga) el trabajo grande
+va por «Carril grande sin Workflow». La campaña es el recorrido caro: ~2 h y
+decenas de USD por versión, y por eso el defecto es el pequeño.
 
 ## Terreno: producto nuevo o código existente
 
@@ -71,11 +79,11 @@ nota (o si solo salen bitácoras), elige lo mínimo y reversible y dilo.
 - Reescribir o forzar el historial de una rama compartida.
 
 Lo que quede bloqueado por esto se aparca como `Pendiente humano:` y el resto
-sigue. El cierre es un PR. Mergear tú a la rama principal solo en un repo
+sigue. Mergear tú a la rama principal solo en un repo
 personal del usuario (remoto suyo, sin protección de rama ni revisores
 obligatorios) o si él lo pidió; en un repo de equipo o de empresa el PR es
-el final. Las `## Reglas duras` del repo ganan a este skill. Los subagentes
-no leen esta lista: cada prompt de `agentes.md` lleva sus límites.
+el final. Los subagentes no leen esta lista: cada prompt de `agentes.md` lleva
+sus límites. El cierre está en `## Cierre`.
 
 ## Carril pequeño
 
@@ -123,10 +131,11 @@ Prompts en `agentes.md`.
    quede abierto va al informe como Ruling.
 7. **Cierra.** PR y el informe final (abajo).
 
-## Carril grande
+## Carril grande sin Workflow
 
-1. **Sitúate.**
-2. **Prior art.** Los tres scouts en un mensaje. En producto nuevo, el
+1. **Sitúate.** Rama o worktree propios y, si existen, lee `.fabrica/config.md`,
+   `.fabrica/notas.md` y `.fabrica/arreglos.md`.
+2. **Prior art.** Los tres scouts (prompts en `agentes.md`) en un mensaje. En producto nuevo, el
    divergente va en ese mismo mensaje con lo que ya sepas del terreno.
 3. **Plan.** `exo:plan` con `**Modo:** libre` en el header (su sección «Modo
    libre»): `## Prior art`, `## Aceptación` y `## Decisiones` sustituyen a
@@ -137,8 +146,29 @@ Prompts en `agentes.md`.
    libre` aplica su sección «Modo libre»: todas las tareas de la ola en un
    mensaje y, además, las de olas posteriores que `task-brief --adelanta`
    acepte.
-6. **Evalúa y cierra.** El evaluador recorre `## Aceptación`; su
-   `pasan/total` va al informe final.
+6. **Evalúa y cierra.** El evaluador de `agentes.md` recorre `## Aceptación`;
+   su `pasan/total` va al informe final. En repo de equipo el cierre es el PR
+   (`## Cierre`): no mergeas tú.
+
+## Campaña con Workflow
+
+Antes de lanzar nada, lee `campana.md` entero: trae el bucle (planificar,
+construir, evaluar, arreglar, decidir) y los Workflows de `workflows/`.
+Invocar este skill pidiendo campaña es la autorización para lanzar los dos
+Workflows (`workflows/plan.js` y `workflows/build.js`). «Qué decides tú» y
+«Pide aprobación antes de» valen igual; el cierre sigue `## Cierre`.
+
+## Cierre
+
+Claves de `.fabrica/config.md`, una por línea:
+
+- `merge: pr` por defecto: el cierre es un PR.
+- `merge: auto`: merge y tag sin PR. Sin él, solo en repo personal (remoto del
+  usuario, sin protección de rama ni revisores obligatorios).
+- `push: no` por defecto: sin `push: si`, nada sube.
+
+En repo de equipo, una versión por invocación y el tag `fabrica/vN` se pone
+tras mergear el PR. Las `## Reglas duras` del repo ganan a este skill.
 
 ## Informe final
 
@@ -178,5 +208,7 @@ segunda mirada: no delegues para «pensarlo mejor».
   la salida de cada uno antes de leer la del siguiente, y dilo en el cierre.
 - El repo no tiene forma de arrancar el producto: crearla es la primera
   tarea.
+- Workflow no arranca o falla a mitad de campaña: sigue por «Carril grande
+  sin Workflow» con lo aprendido y anótalo.
 - La idea toca varios subsistemas independientes: un recorrido por
   subsistema.
