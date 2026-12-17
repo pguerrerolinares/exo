@@ -13,10 +13,12 @@ máquina y una sola persona (Paul, autor de exo). Scripts: `tasa.py`, `tasa2.py`
   Con ≥1 Edit/Write: 192/249 (**77,1 %**). Con ≥5: 151/174 (**86,8 %**).
 - Por mes: 09 → 28,6 % · 10 → 49,1 % · 11 → 72,4 % · 12 → 40,0 %.
 - `distill`: **13 sesiones** en ~15 semanas (≈0,9/semana).
-- **Las 194 pasaron por un turno humano**: 59 con slash tecleado, 100 con «documenta…» en el
-  mensaje previo, y el resto son consentimientos («sí», «mergeado», «cerramos») a una oferta
-  del agente. Ninguna sale de un evento del harness. El autor, con el hábito hecho, llega al
-  77–87 %; quien no conoce exo parte de 0 y no tiene ese turno.
+- **Las 194 pasaron por un turno humano**: en 59 sesiones el slash lo tecleó la persona; en las
+  otras 135 el agente llamó al skill tras un mensaje humano. De esas 169 llamadas, 100 siguen a un
+  mensaje con «document…», 4 a «cierra/guarda» y 65 a otra cosa; de esas 65 leí 14 al azar y las 14
+  son un consentimiento o una orden («sí», «mergeado», «cerramos», «apúntalo en la bitácora»).
+  Ninguna sale de un evento del harness. El autor, con el hábito hecho, llega al 77–87 %; quien no
+  conoce exo no tiene ese turno.
 - Sesiones headless (`sdk-cli`): **0 de 65** documentan. No hay humano que diga «sí».
 - El recordatorio `Stop` (`document-remind.sh`): `systemMessage` (lo ve la persona, no el
   modelo), **una vez por sesión, en el primer `Stop` que supera el umbral**: sale al principio
@@ -55,3 +57,44 @@ mata al cerrar («start a fully detached process»); `Stop` puede bloquear (`sto
 `transcript_path` se escribe asíncrono; `claude -p` sin recursión: `--settings '{"disableAllHooks": true}'`
 (mantiene login) o `--bare` (exige API key).
 No hay evidencia medida de calidad de KB para ningún sistema de captura automática en coding agents.
+
+## Resultado de memauto-v1 (2026-12-17)
+
+- Tag local `fabrica/memauto-v1` sobre `86a3fbb`. Evaluador: **16/16**, `mergeable`, sin hallazgos en la
+  última ronda (fue una repetición de guiones; la exploración a mano se hizo en la ronda anterior).
+  El esquema del evaluador de fábrica 0.8.0 no trae campo «Impresión».
+- Qué hace: cada `Stop` guarda un borrador en `<state_dir>/captura/pendientes/` (hechos del journal +
+  `last_assistant_message`); `SessionEnd`, o `ociosa_s` (1800 s) sin actividad, lo hace elegible; un
+  barrendero desacoplado que lanza cualquier `exo hook` lo apunta en `log/sesiones-<autor>.md` (tier log,
+  vía `escribe_append`) y commitea en la KB. `exo captura tasa` mide. Sin LLM, sin credenciales, no toca canon.
+- **Uso real** (hecho por el orquestador, no por el evaluador): `claude -p` con Claude Code 2.1.337 sobre un
+  repo y una KB temporales, binario del worktree el primero del PATH. La sesión editó y commiteó; llegó
+  `SessionEnd` (`reason: "other"`); a los 6 s la KB tenía el commit `log(sesiones): captura automática 8379f7f2`
+  con repo, rama, commit, fichero y el cierre del agente. Nadie tecleó nada. 1 de 1.
+- **Condición de invalidación** (la imprime `exo captura tasa`, veredicto `invalidada`): sobre ≥20 sesiones
+  con trabajo en ≤14 días, tasa (manual+auto)/con_trabajo < 0,80, o más del 30 % de las entradas auto con
+  contenido `solo-rutas`. Lo que NO mide: si alguien recupera y usa esas entradas.
+- Línea base para comparar: con `[captura] activa = false` el instrumento sigue contando (E9, E11).
+
+### Qué falló por el camino
+- Los worktrees del workflow nacen de `origin/main`, que iba por delante del `main` local: T2 y T3 se
+  bloquearon hasta mergear `origin/main` en la rama. Comprobar `git fetch` + merge antes del primer build.
+- Un arreglador apagó `SessionEnd` en Claude porque el golden congelado no lo trae: 6/16. Un conflicto de
+  test se resolvió quitando el comportamiento. Invariante en `.fabrica/arreglos.md`.
+- Dos cortes por límite de uso y uno por facturación dejaron el bucle a medias dos veces.
+- `replay.guiones_fragiles`: E1 en una ronda (1 de 11 rojos).
+
+### Abierto (primera tarea de la versión siguiente)
+- molesto · `rotacion-un-fichero-de-archivo-por-sesion`: al superar 40 KB la bandeja, la rotación deja un fichero de archivo por sesión. Sin reverificar.
+- molesto · `cierre-truncado-deja-markdown-sin-cerrar`: el cierre truncado a 2000 B puede dejar markdown abierto. Sin reverificar.
+- molesto · `ociosidad-con-reloj-de-pared-salto-atras`: un salto atrás del reloj retrasa la promoción (WSL2: saltos de ~1,9 s medidos).
+- La prosa con secretos («la contraseña es …») no se filtra; sí los formatos de `secretos.rs`, PEM, URL con credenciales, Bearer JWT.
+- **No hay consolidación al canon**: lo automático queda en tier log. `/distill` sigue siendo manual; lo único que se consolida solo es la rotación. Una sesión de 40 turnos queda resumida por su último mensaje (en 48 de 104 sesiones reales ese turno no tenía ediciones).
+- El golden de Claude no trae `SessionEnd`: recapturar con `scripts/smoke-claude.sh` y pasar `captura-cierre` a `Soportado`.
+
+### Decisiones (además de las de arriba)
+- Decisión: captura determinista, sin `claude -p` destilador — no hay credenciales ni presupuesto garantizados en máquinas de empresa, y el prior art no trae evidencia de calidad — si está mal, entradas pobres; se ve en `solo-rutas` y en el uso.
+- Decisión: una bandeja por autor (`log/sesiones-<autor>.md`) — evita conflictos de merge entre compañeros (E7) — si está mal, N ficheros en `log/`.
+- Decisión: la captura viene encendida por defecto — es la tesis: lo opcional no ocurre — si está mal, un equipo ve commits que no pidió; se apaga con `[captura] activa = false` o `EXO_CAPTURA=0`.
+- Decisión: engine 0.20.0, plugin 1.38.2, `ENGINE_MIN` se queda en 0.19.0 — con engine viejo el plugin degrada al comportamiento anterior — si está mal, alguien con 0.19.0 cree tener captura y no la tiene (el recordatorio clásico se lo sigue diciendo).
+- Decisión: se mergeó `origin/main` (3d941e7) en la rama — sin eso no se podía construir — si está mal, nada: es lo que ya está publicado.

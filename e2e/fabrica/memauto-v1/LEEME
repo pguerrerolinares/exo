@@ -1,0 +1,61 @@
+Guiones de exo memauto-v1 (captura automática de sesiones)
+Escenarios: /home/paul/.fabrica/exo/escenarios-memauto-v1.json (E1 … E16)
+
+ARRANCAR EL PRODUCTO
+No hay servidor ni puerto: es un binario CLI que se alimenta por stdin. "Arrancarlo" es
+compilarlo y ponerlo el primero del PATH con un HOME y un estado temporales (receta del plan):
+
+    W=/home/paul/Documentos/proyectos/exo/.claude/worktrees/fabrica-document-distill-1a1119
+    cargo build --manifest-path $W/engine/Cargo.toml          # deja $W/engine/target/debug/exo
+
+    T=$(mktemp -d)
+    export HOME=$T/home EXO_STATE_DIR=$T/state EXO_CONFIG=$T/home/.exo/config.toml
+    unset EXO_KB EXO_INDEX EXO_DB EXO_BIN
+    export PATH=$W/engine/target/debug:$PATH HF_HOME=/home/paul/.cache/huggingface
+    mkdir -p $HOME
+    git config --global user.email ana@example.com; git config --global user.name Ana
+    exo init --kb $T/kb --name kbprueba
+    git init -q $T/repo && git -C $T/repo commit -q --allow-empty -m inicio
+    export EXO_CAPTURA_OCIOSA_S=1
+    exo config            # la KB tiene que colgar de $T, nunca de ~/.exo ni de wisdom-paul
+
+Una sesión se simula mandando los payloads del harness por stdin a `exo hook claude <Evento>`
+(SessionStart, PostToolUse, Stop, SessionEnd). Dónde mirar: $T/kb/log/sesiones-ana.md,
+`git -C $T/kb log --oneline`, $T/state/memoria-log.jsonl, `exo captura tasa --json`.
+
+CORRER TODOS LOS GUIONES  (unos 8-10 min; cada guion hace su propio `exo init`, ~20 s)
+
+    /home/paul/.fabrica/exo/guiones-memauto-v1/todos.sh
+
+Uno solo, o unos cuantos:
+
+    /home/paul/.fabrica/exo/guiones-memauto-v1/E7.sh
+    /home/paul/.fabrica/exo/guiones-memauto-v1/todos.sh E1 E12 E16
+
+Contra otro checkout del repo (tiene que tener el binario compilado):
+
+    EXO_W=/ruta/al/checkout /home/paul/.fabrica/exo/guiones-memauto-v1/todos.sh
+
+Conservar el entorno temporal de un guion para mirarlo después: GUION_CONSERVA=1 ./E1.sh
+
+QUÉ HACE CADA GUION
+Cada E<n>.sh prepara su propio entorno temporal (comun.sh: `entorno`), no depende de lo que
+dejó otro, usa el binario del worktree y payloads reales por stdin, comprueba lo que pide el
+`se_cumple_si` de su escenario y sale con 0 solo si se cumple todo.
+Códigos: 0 pasa · 1 no se cumple · 2 no pudo preparar el entorno (binario, exo init) ·
+75 recorrido no concluyente (ver "Reloj"). Necesitan: bash ≥ 5, jq, git, uuidgen, awk, perl
+(cronómetro; sin él cae a /proc/uptime) y `unshare` para E5 (sin él E5 comprueba menos).
+
+RELOJ (importante en esta máquina)
+En este WSL2 el reloj de pared retrocede ~2,4 s cada ~30 s (dmesg: "Time jumped backwards").
+El producto mide la ociosidad con el reloj de pared, así que con umbrales de 1-3 s un
+`sleep 2` a secas hace fallar de vez en cuando los escenarios de ociosidad sin que el producto
+haya cambiado. Por eso:
+- las esperas de ociosidad (E1, E12, E13, E16) usan `espera_pared`: duermen lo que pide el
+  escenario y, si el reloj retrocedió, siguen hasta que el reloj de pared también haya avanzado;
+- E11-B espera a que el reloj de pared alcance el último Stop antes del SessionStart extra;
+- los cronómetros (E2, E16) usan el reloj monotónico;
+- E12 y E16 detectan el salto en su ventana crítica, salen con 75 y se repiten solos (hasta 5).
+
+E5 corre dentro de un namespace de montaje (`unshare -rm`) con el HOME real bajo un overlay
+y /tmp como tmpfs vacío, para poder afirmar que nada se escribe fuera de $T.
