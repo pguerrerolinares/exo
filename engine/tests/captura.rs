@@ -935,3 +935,44 @@ fn filtra_texto_descarta_secretos_y_lo_avisa() {
     assert!(omitido);
     assert!(!captura::filtra_texto("solo prosa").1);
 }
+
+/// INVARIANTE: todo texto libre que sale (bandeja o apuntes) pasa por este filtro, y aquí una
+/// credencial en prosa cae igual que una con forma `clave=valor`.
+#[test]
+fn filtra_texto_descarta_la_credencial_escrita_en_prosa() {
+    let (l, omitido) = captura::filtra_texto(
+        "Desplegado en staging.\nla contraseña de staging es Hunter2Secreto99, úsala\nSiguiente: prod.",
+    );
+    assert_eq!(l, ["Desplegado en staging.", "Siguiente: prod."]);
+    assert!(omitido);
+    let (l, omitido) =
+        captura::filtra_texto("Arreglé la rotación del token y la validación de la contraseña.");
+    assert_eq!(l.len(), 1);
+    assert!(!omitido);
+}
+
+/// La marca `exo:allow-secret` es de quien revisa una nota de la KB; en texto sin revisar
+/// no excusa nada. Una tarjeta, porque es lo único que aquí no caza otra regla.
+#[test]
+fn filtra_texto_no_respeta_la_marca_de_permiso() {
+    let tarjeta = ["4111", "1111", "1111", "1111"].join(" ");
+    let marcada = format!("cobra a la {tarjeta} {}", exo::secretos::MARCA_PERMITE);
+    assert_eq!(exo::secretos::escanea(&marcada).permitidas, 1);
+    let (l, omitido) = captura::filtra_texto(&marcada);
+    assert!(l.is_empty(), "{l:?}");
+    assert!(omitido);
+}
+
+#[test]
+fn la_credencial_en_prosa_del_cierre_y_de_un_hito_no_llega_a_la_bandeja() {
+    let fx = Fx::nuevo(1800);
+    fx.sesion_cerrada(
+        "s1",
+        "Desplegado en staging.\nla contraseña de staging es Hunter2Secreto99, úsala\n",
+    );
+    let a = captura::barre(&fx.en, ahora());
+    assert!(a[0].secreto_omitido);
+    let b = fx.bandeja();
+    assert!(!b.contains("Hunter2Secreto99"), "{b}");
+    assert!(b.contains("cierre: Desplegado en staging."), "{b}");
+}

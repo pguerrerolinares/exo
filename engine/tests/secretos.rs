@@ -1,7 +1,7 @@
 //! Los fixtures con forma de secreto se construyen por concatenación: un
 //! literal completo dispararía el push protection del remoto.
 
-use exo::secretos::{Escaneo, MARCA_PERMITE, Nivel, escanea};
+use exo::secretos::{Escaneo, MARCA_PERMITE, Nivel, escanea, prosa_con_credencial};
 
 fn alnum(n: usize) -> String {
     "aB3dE5gH7jK9mN1pQ3sT5vW7yZ0cF2hJ4kL6"
@@ -385,4 +385,45 @@ fn credenciales_en_formatos_comunes() {
             .hallazgos
             .is_empty()
     );
+}
+
+#[test]
+fn prosa_que_nombra_una_credencial_y_trae_su_valor() {
+    for l in [
+        "la contraseña de staging es Hunter2Secreto99, úsala",
+        "La contrasen\u{303}a de staging es Hunter2Secreto99",
+        "usa Hunter2Secreto99 como CONTRASEÑA en staging",
+        "the staging password (Hunter2Secreto99) still works",
+        "el token de prod es abc123def456",
+        "la clave de la API es XyZ-99-kkkk",
+        "la api key nueva: `q9w8e7r6t5`",
+        "API_KEY de staging -> q9w8e7r6t5",
+        "credenciales de la base: admin / S3guro!2026",
+        "passphrase del certificado: correcta#bateria",
+        "el secreto compartido es tr0ub4dor&3",
+        "el pwd de root es Passw0rd!",
+        "rotated the access key, new one is AbCd1234EfGh",
+        "la contraseña es hunter2",
+    ] {
+        assert!(prosa_con_credencial(l), "{l}");
+    }
+}
+
+#[test]
+fn prosa_que_solo_habla_de_credenciales_o_solo_trae_identificadores() {
+    for l in [
+        // Nombra la credencial y no trae valor.
+        "Arreglé la rotación del token de sesión y la validación de la contraseña.",
+        "La clave es mover el filtro al único sitio por el que pasa todo.",
+        "El filtro de secretos ya descarta la prosa; faltan los tests.",
+        "Reduje el prompt de 1200 tokens a 800.",
+        "el PIN de la contraseña son 4 cifras y el token caduca en 3600 s",
+        "¡Contraseña cambiada! ¿Seguimos con el token?",
+        // Trae identificadores con dígitos y no nombra ninguna credencial.
+        "Moví `let ociosa` en captura.rs:267 y el parche de memauto-v2 vuelve a aplicar.",
+        "commit 5e8a1b2c3d4f60718293a4b5c6d7e8f901234567 en la rama fabrica-v2",
+        "",
+    ] {
+        assert!(!prosa_con_credencial(l), "{l}");
+    }
 }

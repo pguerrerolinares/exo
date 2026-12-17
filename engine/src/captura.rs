@@ -898,10 +898,22 @@ pub fn filtra_texto(texto: &str) -> (Vec<String>, bool) {
     (l, omitido)
 }
 
+/// Una línea de texto sin revisar que no puede salir de exo. Es `secretos::escanea` (cualquier
+/// nivel), más `SECRETOS` (laxo a propósito), más la prosa que nombra una credencial y trae
+/// su valor. La marca `exo:allow-secret` no cuenta: la pone quien revisa una nota, y aquí no
+/// revisa nadie.
+fn linea_con_secreto(l: &str) -> bool {
+    let e = crate::secretos::escanea(l);
+    SECRETOS.is_match(l)
+        || !e.hallazgos.is_empty()
+        || e.permitidas > 0
+        || crate::secretos::prosa_con_credencial(l)
+}
+
 /// Líneas limpias y sin secretos; descarta enteras las que casan. Nunca redacta.
-/// El detector es `secretos::escanea` (cualquier nivel) más `SECRETOS`, que es más laxo
-/// a propósito: es texto libre sin revisar que acaba en un repo compartido. Un bloque PEM
-/// se descarta entero, de `-----BEGIN` a `-----END` (o al final del texto).
+/// Único filtro de texto libre: lo usan la escritura en la bandeja y, por `filtra_texto`, la
+/// entrega de apuntes. Un bloque PEM se descarta entero, de `-----BEGIN` a `-----END` (o al
+/// final del texto).
 fn filtra(texto: &str, omitido: &mut bool) -> Vec<String> {
     let mut en_pem = false;
     texto
@@ -914,7 +926,7 @@ fn filtra(texto: &str, omitido: &mut bool) -> Vec<String> {
                 *omitido = true;
                 return None;
             }
-            if SECRETOS.is_match(l) || !crate::secretos::escanea(l).hallazgos.is_empty() {
+            if linea_con_secreto(l) {
                 *omitido = true;
                 return None;
             }

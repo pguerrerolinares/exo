@@ -76,6 +76,48 @@ static ASIGNACION: LazyLock<Regex> = LazyLock::new(|| {
     .expect("regex de asignación válida")
 });
 
+/// Palabras que NOMBRAN una credencial, en castellano e inglés. Raíces sin frontera a
+/// propósito (`DB_PASSWORD`, `tokens`, `secretos`); `key` y `pwd` solo como palabra suelta.
+static NOMBRE_CREDENCIAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)contrase(?:ñ|n\u{303}?)a|password|passwd|passphrase|credencial|credential|secret|token|clave|apikey|(?:^|[^\p{L}\p{N}])(?:keys?|pwd)(?:$|[^\p{L}\p{N}])",
+    )
+    .expect("regex de nombre de credencial válida")
+});
+
+/// Bordes que la prosa pega a una palabra: comillas, paréntesis, puntuación de frase.
+const BORDES: &[char] = &[
+    '"', '\'', '`', '´', '“', '”', '‘', '’', '«', '»', '(', ')', '[', ']', '{', '}', '<', '>', ',',
+    '.', ';', ':', '!', '?', '¡', '¿', '*', '_', '-', '=',
+];
+const SIMBOLOS_DE_VALOR: &[char] = &[
+    '@', '#', '$', '%', '^', '&', '*', '+', '=', '~', '|', '\\', '!', '?',
+];
+/// Medido sobre 17.815 líneas reales de este repo (asuntos, cuerpos de commit y docs): con 6
+/// caen 34 (0,19 %) y con 8, 28; bajar a 6 cubre valores cortos por 6 líneas.
+const VALOR_MIN_CHARS: usize = 6;
+
+/// Una palabra de >= 6 caracteres que mezcla letras con dígitos o símbolos de contraseña.
+fn candidato_a_valor(palabra: &str) -> bool {
+    let p = palabra.trim_matches(BORDES);
+    p.chars().count() >= VALOR_MIN_CHARS
+        && p.chars().any(char::is_alphabetic)
+        && p.chars()
+            .any(|c| c.is_ascii_digit() || SIMBOLOS_DE_VALOR.contains(&c))
+}
+
+/// Prosa que nombra una credencial y trae, en la misma línea, un candidato a su valor:
+/// «la contraseña de staging es Hunter2Secreto99». No es una regla de `escanea`: el gate de
+/// escritura de la KB revisa notas con autor y esto daría ruido en cualquier línea que hable
+/// de tokens y cite un modelo o una versión. Es para texto sin revisar (`captura::filtra`),
+/// donde perder una línea de más cuesta menos que repartir una credencial.
+///
+/// Lo que NO ve: un valor sin la palabra que lo nombra en su línea, uno de menos de 6
+/// caracteres, o uno solo de letras o solo de dígitos.
+pub fn prosa_con_credencial(linea: &str) -> bool {
+    NOMBRE_CREDENCIAL.is_match(linea) && linea.split_whitespace().any(candidato_a_valor)
+}
+
 pub fn escanea(texto: &str) -> Escaneo {
     let lineas: Vec<&str> = texto.lines().collect();
     let mut e = Escaneo::default();

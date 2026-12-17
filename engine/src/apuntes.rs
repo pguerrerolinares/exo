@@ -3,9 +3,14 @@
 //! en la KB; lo único que persiste es el libro de entregas (`<state_dir>/entrega-log.jsonl`).
 //!
 //! Lo entregado es texto de sesiones no revisado y de una KB compartida (arXiv 2505.16067,
-//! MINJA 2503.03704), así que todo pasa antes por la admisión: filtro de secretos de
-//! `captura::filtra_texto` (no se duplica aquí), commits conciliados contra git, ficheros que
-//! existen DENTRO de la raíz del repo y cierres solo si algún commit de su entrada es real.
+//! MINJA 2503.03704), así que todo pasa antes por la admisión: commits conciliados contra git,
+//! ficheros que existen DENTRO de la raíz del repo y cierres solo si algún commit de su entrada
+//! es real.
+//!
+//! Secretos: el texto de una bandeja solo entra en el programa por `parsea_bandeja` (y el autor,
+//! por `lee_entradas`), y ahí cada pieza pasa por `limpia_libre`, que es el filtro de captura
+//! (`captura::filtra_texto`; no se duplica aquí). Una `Entrada` ya está filtrada: más abajo
+//! nadie vuelve a filtrar ni puede olvidarse de hacerlo.
 
 use crate::captura::{self, Repo};
 use crate::hook::evento::Entorno;
@@ -101,6 +106,8 @@ struct Entrada {
     commits: Vec<String>,
     ficheros: Vec<String>,
     cierre: Option<String>,
+    /// La entrada traía `cierre:`, sobreviviera o no al filtro.
+    con_cierre: bool,
 }
 
 /// `## AAAA-MM-DD — sesión <sid8> en <repo>[ · tramo N]` -> (fecha, sid8, repo).
@@ -122,6 +129,7 @@ fn cabecera(l: &str) -> Option<(String, String, String)> {
 }
 
 /// Entradas de una bandeja que son de `repo`. Tolera lo que no entiende: lo salta.
+/// Lo que no sobrevive a `limpia_libre` no entra: se pierde la pieza, no la entrada.
 fn parsea_bandeja(texto: &str, autor: &str, repo: &str) -> Vec<Entrada> {
     let mut todas: Vec<(bool, Entrada)> = Vec::new();
     let mut seccion: Option<&str> = None;
@@ -142,11 +150,11 @@ fn parsea_bandeja(texto: &str, autor: &str, repo: &str) -> Vec<Entrada> {
             });
             continue;
         }
-        let Some((_, e)) = todas.last_mut() else {
+        let Some((true, e)) = todas.last_mut() else {
             continue;
         };
         if let Some(c) = l.strip_prefix("- ").filter(|_| seccion == Some("commits")) {
-            e.commits.push(c.trim().to_string());
+            e.commits.extend(limpia_libre(c.trim()));
         } else if l.trim_end() == "commits:" {
             seccion = Some("commits");
         } else if let Some(f) = l.strip_prefix("ficheros:") {
@@ -159,13 +167,14 @@ fn parsea_bandeja(texto: &str, autor: &str, repo: &str) -> Vec<Entrada> {
             e.ficheros = f
                 .split(", ")
                 .map(str::trim)
-                .filter(|p| !p.is_empty())
+                .filter(|p| limpia_libre(p).as_deref() == Some(*p))
                 .map(String::from)
                 .collect();
         } else if let Some(c) = l.strip_prefix("cierre:") {
             seccion = None;
             let c = c.trim();
-            e.cierre = (!c.is_empty()).then(|| c.to_string());
+            e.con_cierre = !c.is_empty();
+            e.cierre = limpia_libre(c);
         } else if !l.starts_with(' ') {
             seccion = None;
         }
@@ -270,6 +279,8 @@ fn ruta_en_repo(raiz: &Path, p: &str) -> bool {
 }
 
 /// La línea entera sobrevive al filtro de secretos de captura; `None` si se descarta algo.
+/// Se llama sobre la pieza ENTERA, antes de recortarla: un recorte puede separar el valor de
+/// la palabra que lo delata.
 fn limpia_libre(t: &str) -> Option<String> {
     let (lineas, omitido) = captura::filtra_texto(t);
     match (omitido, lineas.as_slice()) {
@@ -292,7 +303,8 @@ fn lee_entradas(kb: &Path, repo: &str, sid8: &str, ahora: i64) -> Vec<Entrada> {
         .filter_map(|e| {
             let nombre = e.file_name().to_string_lossy().into_owned();
             let autor = nombre.strip_prefix("sesiones-")?.strip_suffix(".md")?;
-            Some((autor.to_string(), e.path()))
+            // El autor sale en cada línea del bloque y es un nombre de fichero de la KB.
+            (limpia_libre(autor).as_deref() == Some(autor)).then(|| (autor.to_string(), e.path()))
         })
         .collect();
     nombres.sort();
@@ -352,7 +364,7 @@ fn calientes(entradas: &[Entrada], raiz: &Path) -> Vec<(String, usize)> {
     let mut v: Vec<(String, usize)> = por_ruta
         .into_iter()
         .filter(|(_, s)| s.len() >= 2)
-        .filter(|(p, _)| ruta_en_repo(raiz, p) && limpia_libre(p).as_deref() == Some(*p))
+        .filter(|(p, _)| ruta_en_repo(raiz, p))
         .map(|(p, s)| (p.to_string(), s.len()))
         .collect();
     v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -511,7 +523,7 @@ pub fn para_sesion(kb: Option<&Path>, cwd: &Path, sid: &str, ahora: i64, plazo: 
         if adm.len() == ENTRADAS_MAX {
             break;
         }
-        if e.cierre.is_some() {
+        if e.con_cierre {
             v.cierres_candidatos += 1;
         }
         let commits: Vec<String> = if e.commits.is_empty() || !git_ok {
@@ -543,23 +555,20 @@ pub fn para_sesion(kb: Option<&Path>, cwd: &Path, sid: &str, ahora: i64, plazo: 
                     let pref = c.strip_suffix('…').unwrap_or(c);
                     !pref.is_empty() && conocidos.iter().any(|g| g.starts_with(pref))
                 })
-                .filter_map(|c| limpia_libre(c))
+                .cloned()
                 .collect()
         };
         let ficheros: Vec<String> = e
             .ficheros
             .iter()
             .filter(|p| ruta_en_repo(&raiz, p))
-            .filter_map(|p| limpia_libre(p).filter(|l| l == p))
+            .cloned()
             .collect();
         let cierre = e
             .cierre
             .as_deref()
-            .filter(|_| !commits.is_empty())
-            .and_then(|c| c.lines().next())
-            .map(|c| recorta_chars(c, CIERRE_ENTRADA_MAX_CHARS))
-            .filter(|c| !c.contains("://"))
-            .and_then(|c| limpia_libre(&c));
+            .filter(|c| !commits.is_empty() && !c.contains("://"))
+            .map(|c| recorta_chars(c, CIERRE_ENTRADA_MAX_CHARS));
         if cierre.is_some() {
             v.cierres_admitidos += 1;
         }

@@ -454,3 +454,99 @@ fn el_libro_de_entregas_anexa_y_salta_lineas_corruptas() {
     );
     assert_eq!(v[0].entregadas, 2);
 }
+
+/// INVARIANTE: el texto de una bandeja solo entra en la vista filtrado. La bandeja es de una KB
+/// compartida: la puede haber escrito un engine viejo o una persona, así que aquí la credencial
+/// está en TODAS las piezas que salen (autor, asunto real, fichero real, cierre).
+#[test]
+fn una_credencial_en_prosa_no_se_entrega_por_ninguna_pieza() {
+    const S: &str = "Hunter2Secreto99";
+    let m = Mundo::nuevo();
+    m.commit("fix: seis 1");
+    m.commit(&format!("chore: la contraseña de staging pasa a ser {S}"));
+    m.fichero("c.txt");
+    m.fichero(&format!("password {S}.txt"));
+    for (i, cierre) in [
+        format!("la contraseña de staging es {S}, úsala"),
+        format!("usa {S} como contraseña en staging"),
+        format!("the staging password ({S}) still works"),
+        format!("el token de prod es {S}"),
+        // La palabra que la delata queda más allá del recorte: se filtra antes de recortar.
+        format!("usa {S} en staging {} es la contraseña", "x ".repeat(110)),
+    ]
+    .iter()
+    .enumerate()
+    {
+        m.bandeja(
+            "luis",
+            &format!(
+                "{CAB}{}",
+                entrada(
+                    HOY,
+                    "aaaaaaaa",
+                    &[
+                        "fix: seis 1",
+                        &format!("chore: la contraseña de staging pasa a ser {S}"),
+                    ],
+                    &format!("c.txt, password {S}.txt"),
+                    Some(cierre),
+                )
+            ),
+        );
+        let v = m.vista("zzzzzzzz");
+        let todo = serde_json::to_string(&v).unwrap();
+        assert!(!todo.contains(S), "caso {i}: {todo}");
+        assert!(!todo.contains("Hunt"), "caso {i}: {todo}");
+        assert!(
+            v.bloque
+                .contains("- 2026-12-17 luis: commits: fix: seis 1; ficheros: c.txt"),
+            "caso {i}: {}",
+            v.bloque
+        );
+        assert_eq!((v.cierres_candidatos, v.cierres_admitidos), (1, 0));
+    }
+
+    // El nombre del autor sale del nombre del fichero de la bandeja.
+    let m = Mundo::nuevo();
+    m.commit("fix: seis 1");
+    m.fichero("c.txt");
+    m.bandeja(
+        &format!("la password es {S}"),
+        &format!(
+            "{CAB}{}",
+            entrada(HOY, "aaaaaaaa", &["fix: seis 1"], "c.txt", Some("Hecho"))
+        ),
+    );
+    let v = m.vista("zzzzzzzz");
+    assert!(
+        !serde_json::to_string(&v).unwrap().contains(S),
+        "{}",
+        v.bloque
+    );
+}
+
+#[test]
+fn un_cierre_que_solo_habla_de_credenciales_si_se_entrega() {
+    let m = Mundo::nuevo();
+    m.commit("fix: seis 1");
+    m.fichero("c.txt");
+    m.bandeja(
+        "luis",
+        &format!(
+            "{CAB}{}",
+            entrada(
+                HOY,
+                "aaaaaaaa",
+                &["fix: seis 1"],
+                "c.txt",
+                Some("Arreglé la rotación del token de sesión")
+            )
+        ),
+    );
+    let v = m.vista("zzzzzzzz");
+    assert!(
+        v.bloque.contains("cierre: Arreglé la rotación del token"),
+        "{}",
+        v.bloque
+    );
+}
