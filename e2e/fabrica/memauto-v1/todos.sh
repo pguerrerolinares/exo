@@ -3,7 +3,7 @@
 # Corre todos los guiones de memauto-v1, uno tras otro, y resume.
 # Sale con 0 solo si todos pasan. Uso: todos.sh [E1 E7 ...]   (sin argumentos: los 16)
 cd "$(dirname "$0")" || exit 3
-W="${EXO_W:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
+W="${EXO_W:-$(cd ../../.. && pwd)}"
 [ -x "$W/engine/target/debug/exo" ] || { echo "FALTA el binario: cargo build --manifest-path $W/engine/Cargo.toml" >&2; exit 3; }
 LOGS="${GUIONES_LOGS:-$(mktemp -d "${TMPDIR:-/tmp}/memauto-logs-XXXXXX")}"; mkdir -p "$LOGS"
 [ $# -gt 0 ] || set -- E1 E2 E3 E4 E5 E6 E7 E8 E9 E10 E11 E12 E13 E14 E15 E16

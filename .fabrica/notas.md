@@ -108,3 +108,26 @@ No hay evidencia medida de calidad de KB para ningún sistema de captura automá
 - Lo que la admisión NO cubre: concilia commits (`git log`) y ficheros (bajo la raíz del repo), pero el `cierre` es texto del modelo sin verificar. Un cierre con una instrucción sin URL, de una sesión con un commit real, sí se entrega al arranque (llega etiquetado como dato, recortado a su primera línea). El bucle de arXiv 2505.16067 sigue abierto por la bandeja: acotado a 3 entradas, 14 días y apagable con `[captura] entrega = false` o `EXO_CAPTURA_ENTREGA=0`.
 - Decisión: la credencial en prosa se filtra con una regla de dos señales en el único filtro de texto libre (`captura::filtra`): palabra que nombra una credencial + palabra de >=6 caracteres con letras y dígito o símbolo, en la misma línea; la línea cae entera — es lo mínimo que cierra el caso sin LLM y falla hacia cerrado — si está mal, se pierden cierres que hablan de tokens y citan un identificador (medido: 0,19 % de 17.815 líneas de este repo) o se escapa un valor sin palabra que lo nombre; la salida entonces es no entregar el `cierre`, no otra regex.
 - Decisión: la regla NO entra en `secretos::escanea` (gate de escritura de la KB y `exo secrets`) — ahí las notas tienen autor y el ruido lo paga quien commitea — si está mal, una nota manual con «la contraseña es …» sigue pasando el pre-commit de la KB como hasta ahora.
+
+## Resultado de memauto-v2 (2026-12-18): construida, SIN etiquetar
+
+- Evaluador: **11/13** en `bc6e4bf` tras agotar las 4 rondas, no `mergeable` (bloqueante de regresión `asunto-de-commit-con-identificador-camelcase-y-digito-desaparece`). Rojos: V3 y V8, reincidentes.
+- Después, arreglo del orquestador en `e65f2fa` (fuera del bucle): se retira la regla que causaba el bloqueante y los interruptores fallan en cerrado. **Ese commit no lo ha visto un evaluador**; lo que corrí yo: `cargo test` (0 fallos), clippy, los 13 guiones de v2 (11 verdes; V3 y V8 rojos), los 16 de v1 (16 verdes), `memauto-v1.sh` y su mutante.
+- V3 y V8 quedan rojos a propósito: piden el `cierre:` del agente en el bloque de arranque, y en la ronda 3 se decidió no entregar texto del modelo sin verificar. Por la regla de fábrica (mergeable + HEAD = commit evaluado) **no hay tag `fabrica/memauto-v2`**. La versión evaluada sigue siendo `fabrica/memauto-v1`.
+- Qué hace v2: cierra los hallazgos a–d de v1 (rotación con histéresis, markdown cerrado, ociosidad monotónica, hitos de la sesión además del último turno) y la identidad de repo en worktrees; en cada `SessionStart` entrega `## Apuntes de sesiones previas en <repo>` (≤800 B: fecha, autor, commits conciliados con `git log`, ficheros que existen bajo la raíz); `exo captura vista`; `exo captura tasa` mide `entrega` (alcance con veredicto, acierto como dato). Engine 0.21.0; el plugin no cambia.
+- **Uso real** (orquestador): segunda sesión `claude -p` (2.1.337) en el repo de prueba, sin herramientas. Recibió el bloque (162 B, `entrega-log.jsonl`: entregadas=1) y lo usó: citó `src/calc.py` y `ana` «de una nota automática, sin verificar». El commit ya lo conocía por el snapshot de git que inyecta el harness. 1 de 1.
+- **Lo que eso dice de la apuesta**: sin el cierre, el bloque añade sobre lo que el harness ya da solo el autor y los ficheros. El valor marginal de la entrega de v2 es pequeño; el valor estaba en el cierre, que es justo lo que no se puede entregar con garantías.
+
+### Qué falló
+- El bucle de arreglos gastó 3 rondas persiguiendo con regex un secreto en prosa libre: cada regla nueva abría un falso positivo peor. Apuesta sin medir «el rediseño converge»: aquí NO convergió (el invariante era del plan: qué texto del modelo se puede repartir).
+- T3–T6 volvieron «bloqueado» en la construcción y su trabajo acabó hecho por el arreglador: no existen `e2e/fabrica/memauto-v2.sh` ni su mutante.
+- `replay.guiones_fragiles`: V8 (1 de 2 rojos).
+
+### Abierto
+- molestos sin arreglar: ruta `.git/config` o `./x` admitida como fichero; bandeja >1 MiB ignorada sin aviso; KB desaparecida apuntada como `sin-apuntes`; el filtro de prosa tira cierres y ficheros legítimos que nombran un token (`token_v2.rs`, 0,19 % de líneas medido); credencial corta o sin nombre en prosa llega a la bandeja (límite declarado).
+- El canon sigue sin consolidarse solo. Candidata de v3: que el aviso «gate pendiente» deje de ser un aviso y lance el auto-distill; pide gastar ~10 sesiones reales para validarla.
+
+### Decisiones de v2
+- Decisión: no entregar el `cierre` al arranque — es texto del modelo sin libro contra el que conciliarlo (secretos, inyección) y va a sesiones de otras personas — si está mal, la entrega vale poco (medido arriba) y habría que entregarlo con un `[captura] cierre` opt-in por equipo.
+- Decisión: interruptores en cerrado (valor raro o `[captura]` con errata = apagado) — quien intenta apagar algo que escribe en un repo compartido no debe quedarse encendido por una errata — si está mal, una errata apaga la captura en silencio; se ve en `exo captura tasa` (razón `desactivada`).
+- Decisión: no etiquetar v2 y dejarla en la punta de la rama — no cumple la regla de merge — si está mal, nada: el tag v1 marca lo evaluado.

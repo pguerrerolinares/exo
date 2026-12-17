@@ -6,7 +6,7 @@
 # sale con 0 solo si se cumple el `se_cumple_si` de su escenario.
 set -uo pipefail
 
-W="${EXO_W:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
+W="${EXO_W:-$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../../.." && pwd)}"
 BIN_DIR="$W/engine/target/debug"
 [ -x "$BIN_DIR/exo" ] || { echo "FALTA el binario: cargo build --manifest-path $W/engine/Cargo.toml" >&2; exit 2; }
 
