@@ -160,12 +160,15 @@ Workflows (`workflows/plan.js` y `workflows/build.js`). «Qué decides tú» y
 
 ## Cierre
 
-`merge: pr` por defecto: el cierre es un PR. Merge y tag sin PR solo en repo
-personal (remoto del usuario, sin protección de rama ni revisores
-obligatorios) o con `merge: auto` en `.fabrica/config.md`. `push: no` por
-defecto: sin `push: si`, nada sube. En repo de equipo, una versión por
-invocación y el tag `fabrica/vN` se pone tras mergear el PR. Las `## Reglas
-duras` del repo ganan a este skill.
+Claves de `.fabrica/config.md`, una por línea:
+
+- `merge: pr` por defecto: el cierre es un PR.
+- `merge: auto`: merge y tag sin PR. Sin él, solo en repo personal (remoto del
+  usuario, sin protección de rama ni revisores obligatorios).
+- `push: no` por defecto: sin `push: si`, nada sube.
+
+En repo de equipo, una versión por invocación y el tag `fabrica/vN` se pone
+tras mergear el PR. Las `## Reglas duras` del repo ganan a este skill.
 
 ## Informe final
 
