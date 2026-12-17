@@ -133,8 +133,9 @@ Prompts en `agentes.md`.
 
 ## Carril grande sin Workflow
 
-1. **Sitúate.**
-2. **Prior art.** Los tres scouts en un mensaje. En producto nuevo, el
+1. **Sitúate.** Rama o worktree propios y, si existen, lee `.fabrica/config.md`,
+   `.fabrica/notas.md` y `.fabrica/arreglos.md`.
+2. **Prior art.** Los tres scouts (prompts en `agentes.md`) en un mensaje. En producto nuevo, el
    divergente va en ese mismo mensaje con lo que ya sepas del terreno.
 3. **Plan.** `exo:plan` con `**Modo:** libre` en el header (su sección «Modo
    libre»): `## Prior art`, `## Aceptación` y `## Decisiones` sustituyen a
@@ -145,8 +146,9 @@ Prompts en `agentes.md`.
    libre` aplica su sección «Modo libre»: todas las tareas de la ola en un
    mensaje y, además, las de olas posteriores que `task-brief --adelanta`
    acepte.
-6. **Evalúa y cierra.** El evaluador recorre `## Aceptación`; su
-   `pasan/total` va al informe final.
+6. **Evalúa y cierra.** El evaluador de `agentes.md` recorre `## Aceptación`;
+   su `pasan/total` va al informe final. En repo de equipo el cierre es el PR
+   (`## Cierre`): no mergeas tú.
 
 ## Campaña con Workflow
 

@@ -40,8 +40,9 @@ usuario diga.
    ```
 
    `.plan` a `.fabrica/plan-vN.json`, `.escenarios` a
-   `~/.fabrica/<repo>/escenarios-vN.json` (fuera del repo: quien construye no
-   los ve ni los edita). Lee `.contraste`: `sin_aplicar` son sospechas sin
+   `~/.fabrica/<repo>/escenarios-vN.json` (`<repo>` es el nombre del
+   directorio raíz del repo; créalo con `mkdir -p`; queda fuera del repo:
+   quien construye no los ve ni los edita). Lee `.contraste`: `sin_aplicar` son sospechas sin
    evidencia; anota las que importen y sigue.
 4. **Construye, evalúa y arregla.** Workflow con tu copia de `build.js` y
    `args: {plan, escenarios, guiones, rama, tareas, ids}`: las dos rutas
