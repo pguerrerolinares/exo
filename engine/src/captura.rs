@@ -34,8 +34,18 @@ const RECLAMO_CADUCA_S: u64 = 3600;
 /// Tope de reintentos de un borrador que no llega a la KB: la mitad de la vida del journal
 /// (14 días), para que cada reintento aún tenga de dónde componer la entrada.
 const APLAZADO_CADUCA_S: i64 = 7 * 86_400;
-/// Mismo techo caliente que `exo rotate`.
+/// Mismo techo caliente que `exo rotate`: al pasarlo, la bandeja se rota.
 const BANDEJA_MAX_BYTES: u64 = 40960;
+/// Lo que queda en la bandeja tras rotar. Menor que el techo a propósito (histéresis): con el
+/// mismo valor, cada sesión siguiente volvía a pasar el techo y creaba otro fichero de archivo.
+const BANDEJA_CALIENTE_BYTES: i64 = 20480;
+/// Turnos (un `Stop` cada uno) que el borrador recuerda para los hitos; los más viejos caen.
+const TURNOS_MAX: usize = 16;
+/// Cota del mensaje guardado por turno: solo hace falta su primera línea con sentido.
+const TURNO_MENSAJE_BYTES: usize = 300;
+/// Cota del conjunto de mensajes de turnos: el borrador se reescribe en cada `Stop`.
+const TURNOS_MAX_BYTES: usize = 4096;
+const HITOS_MAX: usize = 3;
 const CANDADO_ESPERA: Duration = Duration::from_secs(30);
 const GIT_LECTURA: Duration = Duration::from_secs(10);
 const GIT_COMMIT: Duration = Duration::from_secs(60);
@@ -78,6 +88,20 @@ pub struct Borrador {
     pub kb: Option<String>,
     pub kb_nombre: Option<String>,
     pub activa: bool,
+    /// Un elemento por `Stop`, del más viejo al más nuevo, acotado por `TURNOS_MAX` y
+    /// `TURNOS_MAX_BYTES`. Borradores anteriores a este campo se leen con la lista vacía.
+    pub turnos: Vec<Turno>,
+    /// Segundos desde el arranque del sistema en el último `Stop` (reloj monotónico, no salta
+    /// con el de pared). `None` donde no hay `/proc/uptime`.
+    pub mono_stop: Option<f64>,
+}
+
+/// Cierre de un turno: cuándo fue su `Stop` y qué dijo (truncado).
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Turno {
+    pub ts: String,
+    pub mensaje: String,
 }
 
 /// Una línea de `memoria-log.jsonl`: qué pasó con un tramo de una sesión.
@@ -190,6 +214,23 @@ pub fn anota_borrador(en: &Entorno, ev: &Evento) -> std::io::Result<()> {
                 .map(|m| trunca_utf8(m, MENSAJE_MAX_BYTES).to_string())
         })
         .filter(|_| ajustes.activa);
+    let mut turnos = previo
+        .as_ref()
+        .map(|p| p.turnos.clone())
+        .unwrap_or_default();
+    turnos.push(Turno {
+        ts: ahora.clone(),
+        mensaje: mensaje
+            .as_deref()
+            .map(|m| trunca_utf8(m, TURNO_MENSAJE_BYTES).to_string())
+            .unwrap_or_default(),
+    });
+    while turnos.len() > TURNOS_MAX
+        || (turnos.len() > 1
+            && turnos.iter().map(|t| t.mensaje.len()).sum::<usize>() > TURNOS_MAX_BYTES)
+    {
+        turnos.remove(0);
+    }
     let b = Borrador {
         harness: ev.harness.nombre().into(),
         session_id: ev.session_id.clone(),
@@ -204,6 +245,8 @@ pub fn anota_borrador(en: &Entorno, ev: &Evento) -> std::io::Result<()> {
         kb: kb_de(en).map(|p| p.display().to_string()),
         kb_nombre: kb_nombre_de(en),
         activa: ajustes.activa,
+        turnos,
+        mono_stop: mono_ahora(),
     };
     escribe_atomico(
         &ruta,
@@ -266,18 +309,39 @@ fn harness_de(nombre: &str) -> Option<Harness> {
     }
 }
 
-/// Cerrado, o sin latido desde hace `ociosa_s`. El latido es el máximo entre `ultimo_ts`
-/// (solo se mueve en `Stop`) y el mtime del journal (se mueve en cada herramienta y prompt,
-/// subagentes incluidos): sin él, un turno largo tras una pausa se barrería a medias.
+/// Segundos desde el arranque (`/proc/uptime`): no salta atrás como el reloj de pared (WSL2,
+/// ~2 s). `None` fuera de Linux.
+fn mono_ahora() -> Option<f64> {
+    fs::read_to_string("/proc/uptime")
+        .ok()?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// Cerrado, o sin latido desde hace `ociosa_s`. El mtime del journal (se mueve en cada
+/// herramienta y prompt, subagentes incluidos) solo cuenta si es POSTERIOR al último `Stop`:
+/// hay un turno en curso y sin él se barrería a medias. Si no, el tiempo desde el `Stop` es
+/// el mayor entre el de pared y el monotónico: un salto atrás del reloj de pared no lo
+/// retrasa. El monotónico no vale tras un reinicio (la marca guardada es mayor que la actual).
 fn elegible(en: &Entorno, b: &Borrador, ahora: i64, ociosa_s: u64) -> bool {
     if b.cerrada {
         return true;
     }
+    let ociosa = ociosa_s as i64;
     let ultimo = epoch_de_ts(&b.ultimo_ts).unwrap_or(0);
     let journal = harness_de(&b.harness)
         .and_then(|h| mtime_epoch(&journal::ruta(en, h, &b.session_id)))
         .unwrap_or(0);
-    ahora - ultimo.max(journal) >= ociosa_s as i64
+    if journal > ultimo {
+        return ahora - journal >= ociosa;
+    }
+    let mono = match (b.mono_stop, mono_ahora()) {
+        (Some(antes), Some(ahora_m)) if ahora_m >= antes => (ahora_m - antes) as i64,
+        _ => i64::MIN,
+    };
+    (ahora - ultimo).max(mono) >= ociosa
 }
 
 /// Devuelve a `pendientes/` los reclamos de más de 1 h (barrendero muerto a medias). Si ya
@@ -555,7 +619,8 @@ fn promueve(en: &Entorno, b: &Borrador, ahora: i64) -> Asiento {
             }
         }
     }
-    let e = compone_entrada(b, tramo, &inicio, &rutas_editadas);
+    let ts_ediciones: Vec<&str> = ediciones.iter().map(|r| r.ts.as_str()).collect();
+    let e = compone_entrada(b, tramo, &inicio, &rutas_editadas, &ts_ediciones);
     a.secreto_omitido = e.secreto_omitido;
     a.contenido = Some(e.contenido.into());
 
@@ -633,7 +698,7 @@ fn prepara_bandeja(
         }
     }
     if fs::metadata(&abs).is_ok_and(|m| m.len() > BANDEJA_MAX_BYTES) {
-        let r = crate::rotacion::aplica(kb, ruta_rel, BANDEJA_MAX_BYTES as i64, true, nombre_kb)
+        let r = crate::rotacion::aplica(kb, ruta_rel, BANDEJA_CALIENTE_BYTES, true, nombre_kb)
             .map_err(|_| "error-rotacion".to_string())?;
         if let Some(archivo) = r.archivo.filter(|_| r.rotado) {
             rutas_git.push(archivo);
@@ -787,6 +852,14 @@ fn limpia_linea(l: &str) -> String {
     }
 }
 
+/// Como `filtra`, para quien consume texto libre fuera de este módulo. Devuelve las líneas
+/// que sobreviven y si se descartó alguna por secreto.
+pub fn filtra_texto(texto: &str) -> (Vec<String>, bool) {
+    let mut omitido = false;
+    let l = filtra(texto, &mut omitido);
+    (l, omitido)
+}
+
 /// Líneas limpias y sin secretos; descarta enteras las que casan. Nunca redacta.
 /// El detector es `secretos::escanea` (cualquier nivel) más `SECRETOS`, que es más laxo
 /// a propósito: es texto libre sin revisar que acaba en un repo compartido. Un bloque PEM
@@ -813,6 +886,29 @@ fn filtra(texto: &str, omitido: &mut bool) -> Vec<String> {
         .collect()
 }
 
+/// Quita las vallas de código y, en cada línea, el último `**` o `` ` `` que quede sin pareja:
+/// el corte a 2000 B o a 600 caracteres puede dejar el markdown abierto y rompería lo que
+/// venga después en la bandeja. No inventa texto.
+fn markdown_cerrado(lineas: Vec<String>) -> Vec<String> {
+    let quita_ultimo = |l: String, marca: &str| -> String {
+        if l.matches(marca).count().is_multiple_of(2) {
+            return l;
+        }
+        match l.rfind(marca) {
+            Some(i) => format!("{}{}", &l[..i], &l[i + marca.len()..])
+                .trim()
+                .to_string(),
+            None => l,
+        }
+    };
+    lineas
+        .into_iter()
+        .filter(|l| !l.starts_with("```"))
+        .map(|l| quita_ultimo(quita_ultimo(l, "**"), "`"))
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
 fn recorta_chars(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         return s.to_string();
@@ -822,21 +918,100 @@ fn recorta_chars(s: &str, max: usize) -> String {
     r
 }
 
-fn compone_entrada(b: &Borrador, tramo: u32, desde: &str, editadas: &[String]) -> EntradaComp {
+/// El repo de una sesión: su nombre y la raíz de SU árbol de trabajo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Repo {
+    pub nombre: String,
+    pub raiz: PathBuf,
+}
+
+fn git_lee(cwd: &Path, args: &[&str], plazo: Duration) -> Option<String> {
+    corre_git(cwd, args, plazo)
+        .filter(|s| s.ok)
+        .map(|s| s.out.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// Nombre estable del repo, el mismo desde cualquier worktree: último componente de
+/// `remote.origin.url` sin `.git`; sin remoto, el directorio que contiene el `.git` común;
+/// fuera de git, el directorio. `raiz` es el toplevel del árbol de trabajo de `cwd`.
+pub fn repo_de(cwd: &Path, plazo: Duration) -> Repo {
+    let basename = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+    let raiz = git_lee(cwd, &["rev-parse", "--show-toplevel"], plazo).map(PathBuf::from);
+    let nombre = raiz.as_ref().and_then(|_| {
+        let remoto = git_lee(cwd, &["config", "--get", "remote.origin.url"], plazo)
+            .and_then(|u| {
+                u.trim_end_matches('/')
+                    .rsplit(['/', ':'])
+                    .next()
+                    .map(|n| n.trim_end_matches(".git").to_string())
+            })
+            .filter(|n| !n.is_empty());
+        remoto.or_else(|| {
+            // Relativa al cwd en el checkout principal (`.git`, `../.git`), absoluta en un worktree.
+            let comun = git_lee(cwd, &["rev-parse", "--git-common-dir"], plazo)?;
+            let comun = cwd.join(comun);
+            let comun = fs::canonicalize(&comun).unwrap_or(comun);
+            basename(comun.parent()?)
+        })
+    });
+    Repo {
+        nombre: nombre
+            .or_else(|| basename(cwd))
+            .unwrap_or_else(|| "sesión".into()),
+        raiz: raiz.unwrap_or_else(|| cwd.to_path_buf()),
+    }
+}
+
+/// Primera línea de cada turno ANTERIOR al último con ediciones, si el último no tiene
+/// (el cierre es de un turno que no hizo nada). Un turno cubre los registros de `ts` en
+/// `(Stop anterior, su Stop]`; el último, además, los posteriores a su Stop.
+fn hitos_de(turnos: &[Turno], ts_ediciones: &[&str], omitido: &mut bool) -> Vec<String> {
+    let Some((_, previos)) = turnos.split_last() else {
+        return Vec::new();
+    };
+    let edita = |desde: Option<&str>, hasta: Option<&str>| {
+        ts_ediciones
+            .iter()
+            .any(|t| desde.is_none_or(|d| *t > d) && hasta.is_none_or(|h| *t <= h))
+    };
+    let ultimo_desde = previos.last().map(|t| t.ts.as_str());
+    if edita(ultimo_desde, None) {
+        return Vec::new();
+    }
+    let mut hitos: Vec<String> = Vec::new();
+    for (i, t) in previos.iter().enumerate().rev() {
+        let desde = i.checked_sub(1).map(|j| turnos[j].ts.as_str());
+        if !edita(desde, Some(&t.ts)) {
+            continue;
+        }
+        let primera = markdown_cerrado(filtra(&t.mensaje, omitido))
+            .into_iter()
+            .next();
+        if let Some(l) = primera {
+            hitos.push(recorta_chars(&l, 100));
+            if hitos.len() == HITOS_MAX {
+                break;
+            }
+        }
+    }
+    hitos.reverse();
+    hitos
+}
+
+fn compone_entrada(
+    b: &Borrador,
+    tramo: u32,
+    desde: &str,
+    editadas: &[String],
+    ts_ediciones: &[&str],
+) -> EntradaComp {
     let cwd = Path::new(&b.cwd);
     let mut omitido = false;
-    let git = |args: &[&str]| {
-        corre_git(cwd, args, GIT_LECTURA)
-            .filter(|s| s.ok)
-            .map(|s| s.out.trim().to_string())
-            .filter(|s| !s.is_empty())
-    };
-    let raiz = git(&["rev-parse", "--show-toplevel"]).map(PathBuf::from);
-    let base = raiz.clone().unwrap_or_else(|| cwd.to_path_buf());
-    let repo = limpia_linea(&base.file_name().map_or_else(
-        || "sesión".to_string(),
-        |n| n.to_string_lossy().into_owned(),
-    ));
+    let git = |args: &[&str]| git_lee(cwd, args, GIT_LECTURA);
+    let Repo { nombre, raiz } = repo_de(cwd, GIT_LECTURA);
+    let base = raiz;
+    let repo = limpia_linea(&nombre);
     let rama = git(&["rev-parse", "--abbrev-ref", "HEAD"]).map(|r| limpia_linea(&r));
 
     let commits: Vec<String> = git(&["config", "user.email"])
@@ -868,11 +1043,12 @@ fn compone_entrada(b: &Borrador, tramo: u32, desde: &str, editadas: &[String]) -
         .filter(|p| !p.is_empty())
         .collect();
 
-    let cierre = b
-        .ultimo_mensaje
-        .as_deref()
-        .map(|m| filtra(m, &mut omitido))
-        .unwrap_or_default();
+    let cierre = markdown_cerrado(
+        b.ultimo_mensaje
+            .as_deref()
+            .map(|m| filtra(m, &mut omitido))
+            .unwrap_or_default(),
+    );
     let mut cierre_lineas = Vec::new();
     let mut usados = 0;
     for l in cierre.into_iter().take(5) {
@@ -884,7 +1060,11 @@ fn compone_entrada(b: &Borrador, tramo: u32, desde: &str, editadas: &[String]) -
         usados += l.chars().count();
         cierre_lineas.push(l);
     }
+    let cierre_lineas = markdown_cerrado(cierre_lineas);
+    let hitos = hitos_de(&b.turnos, ts_ediciones, &mut omitido);
 
+    // Con el cuerpo lleno se recortan antes los commits y las líneas extra del cierre que los
+    // hitos: la entrada existe para decir qué se hizo, no solo cómo acabó el último turno.
     let mut cuerpo = vec![format!(
         "origen: captura automática ({}), sin revisar",
         b.harness
@@ -893,23 +1073,36 @@ fn compone_entrada(b: &Borrador, tramo: u32, desde: &str, editadas: &[String]) -
         Some(r) => format!("repo: {repo} · rama: {r}"),
         None => format!("repo: {repo}"),
     });
-    if !commits.is_empty() {
-        cuerpo.push("commits:".into());
-        cuerpo.extend(commits.iter().map(|c| format!("- {c}")));
-    }
-    if !rel.is_empty() {
+    let ficheros = (!rel.is_empty()).then(|| {
         let mut f = rel.iter().take(8).cloned().collect::<Vec<_>>().join(", ");
         if rel.len() > 8 {
             f.push_str(&format!(" (+{})", rel.len() - 8));
         }
-        cuerpo.push(format!("ficheros: {f}"));
+        format!("ficheros: {f}")
+    });
+    let reservadas = cuerpo.len()
+        + usize::from(ficheros.is_some())
+        + usize::from(!cierre_lineas.is_empty())
+        + if hitos.is_empty() { 0 } else { 1 + hitos.len() };
+    let mut libres = CUERPO_MAX_LINEAS.saturating_sub(reservadas);
+    if !commits.is_empty() && libres > 1 {
+        let n = (libres - 1).min(commits.len());
+        cuerpo.push("commits:".into());
+        cuerpo.extend(commits.iter().take(n).map(|c| format!("- {c}")));
+        libres -= 1 + n;
     }
+    cuerpo.extend(ficheros);
     for (i, l) in cierre_lineas.iter().enumerate() {
-        cuerpo.push(if i == 0 {
-            format!("cierre: {l}")
-        } else {
-            format!("  {l}")
-        });
+        if i == 0 {
+            cuerpo.push(format!("cierre: {l}"));
+        } else if libres > 0 {
+            cuerpo.push(format!("  {l}"));
+            libres -= 1;
+        }
+    }
+    if !hitos.is_empty() {
+        cuerpo.push("hitos:".into());
+        cuerpo.extend(hitos.iter().map(|h| format!("- {h}")));
     }
     cuerpo.truncate(CUERPO_MAX_LINEAS);
 

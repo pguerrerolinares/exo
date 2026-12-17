@@ -7,6 +7,7 @@ mod fx;
 use exo::captura::{self, Asiento};
 use exo::config::Captura;
 use fx::{Fx, ahora, entorno, git};
+use std::process::Command;
 
 fn lineas_no_vacias(t: &str) -> usize {
     t.lines().filter(|l| !l.trim().is_empty()).count()
@@ -637,4 +638,300 @@ fn bandeja_grande_se_rota_y_el_archivo_entra_en_el_commit() {
         .count();
     assert_eq!(archivos, 1);
     assert_eq!(git(&fx.kb, &["status", "--porcelain"]), "");
+}
+
+fn cabeceras(t: &str) -> usize {
+    t.lines().filter(|l| l.starts_with("## ")).count()
+}
+
+fn ficheros_de_archivo(fx: &Fx) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(fx.kb.join("archive/log"))
+        .map(|d| d.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default()
+}
+
+fn entradas_totales(fx: &Fx) -> usize {
+    cabeceras(&fx.bandeja())
+        + ficheros_de_archivo(fx)
+            .iter()
+            .map(|p| cabeceras(&std::fs::read_to_string(p).unwrap()))
+            .sum::<usize>()
+}
+
+#[test]
+fn la_rotacion_tiene_histeresis_y_no_crea_un_archivo_por_sesion() {
+    let fx = Fx::nuevo(1800);
+    fx.sesion_cerrada("s1", "primera");
+    captura::barre(&fx.en, ahora());
+    let ruta = fx.kb.join("log/sesiones-ana.md");
+    let mut t = std::fs::read_to_string(&ruta).unwrap();
+    for i in 0..60 {
+        t.push_str(&format!(
+            "\n## 2026-01-01 — relleno {i}\n{}\n",
+            "a".repeat(800)
+        ));
+    }
+    std::fs::write(&ruta, t).unwrap();
+    git(&fx.kb, &["add", "log"]);
+    git(&fx.kb, &["commit", "-q", "-m", "relleno"]);
+
+    fx.sesion_cerrada("s2", "cruza el techo");
+    captura::barre(&fx.en, ahora());
+    let archivos = ficheros_de_archivo(&fx).len();
+    let entradas = entradas_totales(&fx);
+    assert_eq!(archivos, 1);
+
+    for i in 0..10 {
+        let sid = format!("t{i}");
+        fx.sesion_cerrada(&sid, "otra");
+        let a = captura::barre(&fx.en, ahora());
+        assert_eq!(a[0].memoria, "auto", "{a:?}");
+    }
+
+    assert!(
+        ficheros_de_archivo(&fx).len() <= archivos + 1,
+        "{:?}",
+        ficheros_de_archivo(&fx)
+    );
+    assert_eq!(entradas_totales(&fx), entradas + 10, "no se pierde ninguna");
+    assert_eq!(git(&fx.kb, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn el_cierre_truncado_no_deja_markdown_sin_cerrar() {
+    let fx = Fx::nuevo(1800);
+    let mensaje = format!(
+        "Listo.\n```rust\nlet a = 1;\n```\nLa causa era **grave y `x` mal cerrado: {}",
+        "z".repeat(3000)
+    );
+    assert!(mensaje.len() > 3000);
+    fx.sesion_cerrada("s1", &mensaje);
+    captura::barre(&fx.en, ahora());
+
+    let b = fx.bandeja();
+    let entrada = b.split_once("## ").map(|(_, e)| e).unwrap();
+    assert!(entrada.contains("cierre: Listo."), "{b}");
+    assert!(entrada.contains("La causa era"), "{b}");
+    for l in entrada.lines() {
+        assert!(!l.trim_start().starts_with("```"), "valla en {l:?}");
+        assert_eq!(l.matches("**").count() % 2, 0, "** impar en {l:?}");
+        assert_eq!(l.matches('`').count() % 2, 0, "` impar en {l:?}");
+    }
+}
+
+fn uptime() -> Option<f64> {
+    std::fs::read_to_string("/proc/uptime")
+        .ok()?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
+}
+
+fn mtime_journal(fx: &Fx, sid: &str) -> i64 {
+    let p = exo::hook::journal::ruta(&fx.en, exo::hook::evento::Harness::Claude, sid);
+    std::fs::metadata(p)
+        .unwrap()
+        .modified()
+        .unwrap()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+}
+
+#[test]
+fn un_salto_atras_del_reloj_de_pared_no_retrasa_la_promocion() {
+    let Some(up) = uptime() else {
+        eprintln!("sin /proc/uptime; se omite");
+        return;
+    };
+    let fx = Fx::nuevo(2);
+    fx.edita("s1", "src/a.txt", Some(true));
+    fx.stop("s1", "hecho");
+    let m = mtime_journal(&fx, "s1");
+    // Stop con el mismo ts que el último registro, hace 5 s monotónicos; el reloj de pared
+    // está 3 s por detrás de ese ts.
+    fx.reescribe_borrador("s1", |v| {
+        v["ultimo_ts"] = exo::obsolescencia::formatea_rfc3339_utc(m).into();
+        v["mono_stop"] = (up - 5.0).into();
+    });
+    assert_eq!(captura::barre(&fx.en, m - 3).len(), 1);
+}
+
+#[test]
+fn el_monotonico_no_vale_tras_un_reinicio_ni_sin_marca() {
+    let Some(up) = uptime() else { return };
+    let fx = Fx::nuevo(2);
+    fx.edita("s1", "src/a.txt", Some(true));
+    fx.stop("s1", "hecho");
+    let m = mtime_journal(&fx, "s1");
+    let ts = exo::obsolescencia::formatea_rfc3339_utc(m);
+    // La marca guardada es MAYOR que la actual: hubo reinicio; manda el reloj de pared.
+    fx.reescribe_borrador("s1", |v| {
+        v["ultimo_ts"] = ts.clone().into();
+        v["mono_stop"] = (up + 1000.0).into();
+    });
+    assert!(captura::barre(&fx.en, m - 3).is_empty());
+    fx.reescribe_borrador("s1", |v| v["mono_stop"] = serde_json::Value::Null);
+    assert!(captura::barre(&fx.en, m - 3).is_empty());
+    assert_eq!(captura::barre(&fx.en, m + 2).len(), 1);
+}
+
+#[test]
+fn un_latido_del_journal_posterior_al_stop_manda_sobre_el_monotonico() {
+    let Some(up) = uptime() else { return };
+    let fx = Fx::nuevo(2);
+    fx.edita("s1", "src/a.txt", Some(true));
+    fx.stop("s1", "hecho");
+    let m = mtime_journal(&fx, "s1");
+    // Hubo una herramienta DESPUÉS del Stop (turno en curso): 5 s monotónicos desde el Stop
+    // no bastan, cuenta la pared desde esa herramienta.
+    fx.reescribe_borrador("s1", |v| {
+        v["ultimo_ts"] = exo::obsolescencia::formatea_rfc3339_utc(m - 1).into();
+        v["mono_stop"] = (up - 5.0).into();
+    });
+    assert!(captura::barre(&fx.en, m + 1).is_empty());
+    assert_eq!(captura::barre(&fx.en, m + 2).len(), 1);
+}
+
+#[test]
+fn los_hitos_de_turnos_anteriores_con_ediciones_acompanan_a_un_cierre_sin_ediciones() {
+    let fx = Fx::nuevo(1800);
+    fx.edita("s1", "src/a.txt", Some(true));
+    fx.stop("s1", "Alfa: migré el parser\ny más detalle");
+    fx.bash("s1");
+    fx.stop("s1", "Beta: solo miré el estado");
+    fx.cierra("s1");
+    assert_eq!(fx.borrador("s1").turnos.len(), 2);
+
+    captura::barre(&fx.en, ahora());
+
+    let b = fx.bandeja();
+    assert!(b.contains("cierre: Beta: solo miré el estado"), "{b}");
+    assert!(b.contains("hitos:\n- Alfa: migré el parser\n"), "{b}");
+    assert!(!b.contains("y más detalle"), "solo la primera línea: {b}");
+}
+
+#[test]
+fn con_ediciones_en_el_ultimo_turno_no_hay_hitos() {
+    let fx = Fx::nuevo(1800);
+    fx.edita("s1", "src/a.txt", Some(true));
+    fx.stop("s1", "turno uno");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    fx.edita("s1", "src/b.txt", Some(true));
+    fx.stop("s1", "turno dos");
+    fx.cierra("s1");
+
+    captura::barre(&fx.en, ahora());
+
+    let b = fx.bandeja();
+    assert!(b.contains("cierre: turno dos"), "{b}");
+    assert!(!b.contains("hitos:") && !b.contains("turno uno"), "{b}");
+}
+
+#[test]
+fn los_hitos_ganan_su_sitio_frente_a_commits_y_cierre_largo() {
+    let fx = Fx::nuevo(1800);
+    for i in 0..3 {
+        fx.edita("s1", &format!("src/f{i}.txt"), Some(true));
+        fx.stop("s1", &format!("Hito {i}"));
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+    }
+    for i in 0..6 {
+        std::fs::write(fx.repo.join(format!("c{i}.txt")), "x").unwrap();
+        git(&fx.repo, &["add", &format!("c{i}.txt")]);
+        git(&fx.repo, &["commit", "-q", "-m", &format!("commit {i}")]);
+    }
+    fx.bash("s1");
+    fx.stop("s1", "uno\ndos\ntres\ncuatro\ncinco");
+    fx.cierra("s1");
+
+    captura::barre(&fx.en, ahora());
+
+    let b = fx.bandeja();
+    let entrada = &b[b.rfind("## ").unwrap()..];
+    assert!(entrada.lines().count() <= 15, "{entrada}");
+    for h in ["- Hito 0", "- Hito 1", "- Hito 2"] {
+        assert!(entrada.contains(h), "{entrada}");
+    }
+    assert!(entrada.contains("cierre: uno"), "{entrada}");
+}
+
+#[test]
+fn el_borrador_acota_los_turnos_y_lee_borradores_sin_el_campo() {
+    let fx = Fx::nuevo(1800);
+    fx.edita("s1", "src/a.txt", Some(true));
+    for i in 0..40 {
+        fx.stop("s1", &format!("{i} {}", "m".repeat(1000)));
+    }
+    let b = fx.borrador("s1");
+    assert!(b.turnos.len() <= 16);
+    assert!(b.turnos.iter().map(|t| t.mensaje.len()).sum::<usize>() <= 4096);
+    assert!(b.turnos.last().unwrap().mensaje.starts_with("39 "));
+
+    fx.reescribe_borrador("s1", |v| {
+        v.as_object_mut().unwrap().remove("turnos");
+        v.as_object_mut().unwrap().remove("mono_stop");
+    });
+    fx.cierra("s1");
+    assert_eq!(captura::barre(&fx.en, ahora())[0].memoria, "auto");
+}
+
+#[test]
+fn repo_de_da_el_mismo_nombre_desde_el_checkout_un_subdirectorio_y_un_worktree() {
+    use std::time::Duration;
+    let fx = Fx::nuevo(1800);
+    let plazo = Duration::from_secs(10);
+    let sub = fx.repo.join("src/profundo");
+    std::fs::create_dir_all(&sub).unwrap();
+    let wt = fx.dir.path().join("wt-feature");
+    git(
+        &fx.repo,
+        &["worktree", "add", "-q", wt.to_str().unwrap(), "-b", "feat"],
+    );
+
+    let raiz = captura::repo_de(&fx.repo, plazo);
+    assert_eq!(raiz.nombre, "repo");
+    assert_eq!(
+        captura::repo_de(&sub, plazo).nombre,
+        "repo",
+        "subdirectorio"
+    );
+    assert_eq!(captura::repo_de(&sub, plazo).raiz, raiz.raiz);
+    let w = captura::repo_de(&wt, plazo);
+    assert_eq!(w.nombre, "repo", "worktree");
+    assert_eq!(w.raiz.file_name().unwrap(), "wt-feature");
+
+    let fuera = fx.dir.path().join("suelto");
+    std::fs::create_dir_all(&fuera).unwrap();
+    let f = captura::repo_de(&fuera, plazo);
+    assert_eq!((f.nombre.as_str(), f.raiz), ("suelto", fuera));
+}
+
+#[test]
+fn repo_de_prefiere_el_nombre_del_remoto() {
+    use std::time::Duration;
+    let fx = Fx::nuevo(1800);
+    let plazo = Duration::from_secs(10);
+    for (url, esperado) in [
+        ("git@github.com:acme/exo-kb.git", "exo-kb"),
+        ("https://github.com/acme/otro/", "otro"),
+        ("/srv/git/local.git", "local"),
+    ] {
+        let _ = Command::new("git")
+            .arg("-C")
+            .arg(&fx.repo)
+            .args(["remote", "remove", "origin"])
+            .output();
+        git(&fx.repo, &["remote", "add", "origin", url]);
+        assert_eq!(captura::repo_de(&fx.repo, plazo).nombre, esperado, "{url}");
+    }
+}
+
+#[test]
+fn filtra_texto_descarta_secretos_y_lo_avisa() {
+    let (l, omitido) = captura::filtra_texto("hola\nexport TOKEN=abc123\nadiós");
+    assert_eq!(l, ["hola", "adiós"]);
+    assert!(omitido);
+    assert!(!captura::filtra_texto("solo prosa").1);
 }
