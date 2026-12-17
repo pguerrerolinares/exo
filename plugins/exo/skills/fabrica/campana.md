@@ -52,21 +52,22 @@ usuario diga.
    rama del worktree, y `tareas` e `ids` tal como vienen en `.build`. El script
    construye por olas y corre dentro el bucle evaluar → arreglar, hasta cuatro
    evaluaciones. No arregles ni evalúes con agentes sueltos: si tocas algo
-   después, o el bucle se corta con pendientes que quieres seguir, relanza
+   después, o la evaluación se corta con fallos que quieres seguir, relanza
    `build.js` sin `tareas` y con `continuar` = el `continuar` que devolvió,
    entero: lleva los hallazgos que siguen bloqueando. Reanuda repitiendo
    guiones, que es barato.
 
-   Si la construcción no termina, el script para en esa ola y no evalúa:
-   `pasan` vale `null`, que es «nadie lo evaluó», no un cero. Mira `corte`:
+   Si lo que se corta es la construcción (`motivo: construcción incompleta`),
+   el script para en esa ola y no evalúa: `pasan` vale `null`, que es «nadie
+   lo evaluó», no un cero. Lo mismo si muere el evaluador. Mira `corte`:
    - `reanudable: true`: murió un agente (cuota, facturación). Relanza con los
-     mismos `args` y `resumeFromRunId`: lo terminado sale de la caché. Desde
-     otra sesión eso no vale: si quedan `pendientes`, relanza con `tareas` =
-     esas tareas de `.build`; si no, sin `tareas` y con `continuar`.
-   - `reanudable: false` con `pendientes` o `sin_integrar`: hay una causa real.
-     Arréglala o integra la rama a mano, y relanza sin `resumeFromRunId` (la
-     caché repetiría el bloqueo) y con `tareas` = las `pendientes` de
-     `.build`. Si decides dejar una tarea fuera, quítala de `tareas` y anótalo.
+     mismos `args` y `resumeFromRunId`: lo terminado sale de la caché. Solo
+     vale en la misma sesión; desde otra, sigue el punto siguiente.
+   - En los demás casos: arregla la causa, integra a mano las ramas de
+     `sin_integrar` y relanza, sin `resumeFromRunId` (la caché repetiría el
+     bloqueo), con `tareas` = las `pendientes` de `.build` y `continuar` = el
+     que devolvió. Sin `pendientes`, va sin `tareas`. Si dejas una tarea
+     fuera, quítala de `tareas` y anótalo.
 5. **Decide.** `pasan/total` no se compara entre versiones: los escenarios
    cambian. La regla es `mergeable`: arranca, sin hallazgos de pérdida de
    datos, seguridad o regresión, y evaluado limpio. Sigue `## Cierre` de

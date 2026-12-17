@@ -50,8 +50,8 @@ const INTEGRACION = {
   type: 'object',
   required: ['integradas', 'verde'],
   properties: {
-    integradas: { type: 'array', items: { type: 'string' } },
-    sin_integrar: { type: 'array', items: { type: 'string' } },
+    integradas: { type: 'array', items: { type: 'string' }, description: 'una entrada por rama: id de la tarea y nombre de la rama; la que no nombres aquí ni en sin_integrar cuenta como no integrada' },
+    sin_integrar: { type: 'array', items: { type: 'string' }, description: 'una entrada por rama: id de la tarea, nombre de la rama y por qué' },
     verde: { type: 'boolean' },
     salida: { type: 'string' },
   },
@@ -123,7 +123,7 @@ Haz commit añadiendo rutas explícitas y devuelve la rama y los commits.`
 }
 
 // ---------- Construir ----------
-const MUERTO = { estado: 'bloqueado', muerto: true, resumen: 'el ejecutor no devolvió resultado' }
+const MUERTO = { estado: 'sin_resultado', resumen: 'el ejecutor no devolvió resultado' }
 const olas = [...new Set(tareas.map(t => t.ola || 1))].sort((x, y) => x - y)
 const hechas = []
 const decisiones = []
@@ -145,19 +145,25 @@ for (const ola of olas) {
   const ok = res.map((r, i) => r || { ...MUERTO, id: lote[i].id })
   const siguientes = tareas.filter(t => (t.ola || 1) > ola).map(t => t.id)
   ok.forEach(r => (r.decisiones || []).forEach(d => decisiones.push(`${r.id}: ${d}`)))
-  hechas.push(...ok.map(r => ({ id: r.id, estado: r.estado, resumen: r.resumen, comprobado: r.comprobado, usado: r.usado, mutacion: r.mutacion })))
+  hechas.push(...ok.map(r => ({ id: r.id, estado: r.estado, rama: r.rama, commits: r.commits, resumen: r.resumen, comprobado: r.comprobado, usado: r.usado, mutacion: r.mutacion })))
 
-  const muertos = ok.filter(r => r.muerto).map(r => r.id)
-  if (muertos.length) {
-    corte = `ola ${ola}: sin resultado de ${muertos.join(', ')}`
+  const muertas = ok.filter(r => r.estado === 'sin_resultado').map(r => r.id)
+  const bloqueadas = ok.filter(r => r.estado === 'bloqueado')
+  const porHacer = ok.filter(r => muertas.includes(r.id) || bloqueadas.includes(r)).map(r => r.id).concat(siguientes)
+  const conRama = aislada ? ok.filter(r => r.rama && !muertas.includes(r.id) && !bloqueadas.includes(r)) : []
+  const nombra = r => `${r.id}: rama ${r.rama} (${(r.commits || []).join(' ')})`
+  // Una tarea aislada que no dice su rama no puede integrarse: callarlo sería darla por incluida.
+  if (aislada) ok.filter(r => !r.rama && !muertas.includes(r.id) && !bloqueadas.includes(r)).forEach(r => sinIntegrar.push(`${r.id}: no dijo en qué rama quedó`))
+  if (muertas.length) {
+    corte = `ola ${ola}: sin resultado de ${muertas.join(', ')}`
     reanudable = true
-    pendientes = lote.map(t => t.id).concat(siguientes)
+    pendientes = porHacer
+    sinIntegrar.push(...conRama.map(nombra))
     break
   }
-  const bloqueadas = ok.filter(r => r.estado === 'bloqueado')
 
   if (aislada) {
-    const ramas = ok.filter(r => r.rama && r.estado !== 'bloqueado').map(r => `${r.id}: rama ${r.rama} (${(r.commits || []).join(' ')})`)
+    const ramas = conRama.map(nombra)
     if (ramas.length) {
       const integ = await agent(`Varias tareas se construyeron en paralelo, cada una en su rama. Intégralas en la rama ${rama} (compruébala con git branch --show-current en este checkout) con git merge, una a una, resolviendo los conflictos a favor de que las dos funcionen. Después corre la suite o el build del repo y devuelve la salida.
 
@@ -171,17 +177,22 @@ ${LIMITES_EJECUTOR}`,
       if (!integ) {
         corte = `ola ${ola}: el integrador no devolvió resultado`
         reanudable = true
-        pendientes = lote.map(t => t.id).concat(siguientes)
+        pendientes = porHacer
+        sinIntegrar.push(...ramas)
         break
       }
       if (!integ.verde) log(`Ola ${ola}: integración sin verde; lo verá el evaluador`)
       sinIntegrar.push(...lista(integ.sin_integrar))
+      // El integrador contesta en texto libre (id, rama o ambos); la que no nombra en ningún lado cuenta como no integrada.
+      const dichas = lista(integ.integradas).concat(lista(integ.sin_integrar)).join(' ').split(/[^\p{L}\p{N}_./-]+/u)
+        .map(p => p.replace(/[.]+$/, ''))
+      sinIntegrar.push(...conRama.filter(r => !dichas.includes(r.id) && !dichas.includes(r.rama)).map(nombra))
     }
   }
   if (bloqueadas.length || sinIntegrar.length) {
     corte = `ola ${ola}: ` + bloqueadas.map(r => `${r.id} bloqueada (${r.resumen})`)
       .concat(sinIntegrar.map(r => `sin integrar ${r}`)).join('; ')
-    pendientes = bloqueadas.map(r => r.id).concat(siguientes)
+    pendientes = porHacer
     break
   }
 }
@@ -339,7 +350,6 @@ ${cierre}`,
 
   const previo = ev.commit
   const rojos = estado.fallos.map(f => f.id)
-  congelados.clear()
   ronda += 1
   const nueva = replay ? await evaluarReplay(ronda, previo, rojos) : await evaluarFresco(ronda)
   if (!nueva) {
@@ -348,6 +358,7 @@ ${cierre}`,
     reanudable = true
     break
   }
+  congelados.clear() // solo con la nueva evaluación en la mano: ella dice si siguen tocados
   if (nueva.commit === previo) log(`Ronda ${ronda}: el arreglo no dejó commit nuevo`)
   ev = nueva
   estado = asentar(ev, ronda, replay)
