@@ -1,0 +1,1 @@
+{"session_id":"__SID__","transcript_path":"__TMP__/transcripts/__SID__.jsonl","cwd":"__CWD__","hook_event_name":"PostToolUse","permission_mode":"default","tool_name":"Read","tool_input":{"file_path":"__CWD__/src/a.txt"},"tool_response":{"type":"text","file":{"filePath":"__CWD__/src/a.txt","content":"uno","numLines":1,"startLine":1,"totalLines":1}},"tool_use_id":"toolu_01E2ERead"}
