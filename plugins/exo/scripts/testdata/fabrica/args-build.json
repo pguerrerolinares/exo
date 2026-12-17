@@ -1,0 +1,1 @@
+{"plan":"/tmp/fabrica-ficticio/plan-v1.json","escenarios":"/tmp/fabrica-ficticio/escenarios.json","ids":["e1","e2","e3"],"guiones":"/tmp/fabrica-ficticio/guiones","rama":"worktree-fabrica-v1","tareas":[{"id":"T1","ola":1},{"id":"T2","ola":1},{"id":"T3","ola":2}]}
