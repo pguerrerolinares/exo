@@ -139,3 +139,4 @@ No hay evidencia medida de calidad de KB para ningún sistema de captura automá
 - Uso real: sesión `claude -p` (2.1.337) con el opt-in en el repo de prueba: recibió 268 B (`cierres_admitidos=1`) y citó literalmente el cierre de la sesión anterior, diciendo que venía del hook de SessionStart y que era un dato sin verificar. 1 de 1.
 - Sigue sin tag `fabrica/memauto-v2`: ningún evaluador ha visto los commits posteriores a `bc6e4bf`.
 - Decisión: el opt-in es global por máquina/KB, no por repo — lo mínimo — si está mal, un equipo con repos de distinta sensibilidad tiene que elegir todo o nada.
+- Decisión: los escenarios V3 y V8 (fuera del repo) se enmendaron para pedir el opt-in del cierre antes de sus pasos — sin eso, el bucle intentaría «arreglarlos» encendiendo el cierre por defecto — si está mal, el evaluador está midiendo el opt-in y no el comportamiento por defecto en esos dos; el resto de escenarios cubre el defecto.
