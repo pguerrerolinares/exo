@@ -131,3 +131,11 @@ No hay evidencia medida de calidad de KB para ningún sistema de captura automá
 - Decisión: no entregar el `cierre` al arranque — es texto del modelo sin libro contra el que conciliarlo (secretos, inyección) y va a sesiones de otras personas — si está mal, la entrega vale poco (medido arriba) y habría que entregarlo con un `[captura] cierre` opt-in por equipo.
 - Decisión: interruptores en cerrado (valor raro o `[captura]` con errata = apagado) — quien intenta apagar algo que escribe en un repo compartido no debe quedarse encendido por una errata — si está mal, una errata apaga la captura en silencio; se ve en `exo captura tasa` (razón `desactivada`).
 - Decisión: no etiquetar v2 y dejarla en la punta de la rama — no cumple la regla de merge — si está mal, nada: el tag v1 marca lo evaluado.
+
+## Cierre como opt-in (2026-12-18, decisión de Paul: «Entrégalo opt-in»)
+
+- `[captura] entrega_cierre = true` o `EXO_CAPTURA_ENTREGA_CIERRE=1`: el bloque de arranque añade la primera línea del cierre del agente, solo si la entrada tiene un commit que existe en `git log` y el texto no lleva URL. Apagado por defecto; errata o valor raro = apagado.
+- Visto correr (orquestador, no evaluador): `cargo test` sin fallos y clippy sin avisos; gates de `scripts/` con 0; guiones de v2 por defecto 11/13 (V3 y V8 rojos, como se esperaba) y V3 y V8 en verde con el opt-in; guiones de v1 16/16; `memauto-v1.sh` OK.
+- Uso real: sesión `claude -p` (2.1.337) con el opt-in en el repo de prueba: recibió 268 B (`cierres_admitidos=1`) y citó literalmente el cierre de la sesión anterior, diciendo que venía del hook de SessionStart y que era un dato sin verificar. 1 de 1.
+- Sigue sin tag `fabrica/memauto-v2`: ningún evaluador ha visto los commits posteriores a `bc6e4bf`.
+- Decisión: el opt-in es global por máquina/KB, no por repo — lo mínimo — si está mal, un equipo con repos de distinta sensibilidad tiene que elegir todo o nada.

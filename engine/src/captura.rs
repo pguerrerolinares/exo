@@ -63,6 +63,9 @@ pub struct Ajustes {
     pub activa: bool,
     pub ociosa_s: u64,
     pub entrega: bool,
+    /// Opt-in (apagado por defecto): los apuntes de arranque llevan también la primera línea
+    /// del cierre del agente. Es texto del modelo sin verificar que llega a sesiones de otros.
+    pub entrega_cierre: bool,
 }
 
 /// Env (`EXO_CAPTURA`, `EXO_CAPTURA_OCIOSA_S`, ya leídas en `Seams`) > `[captura]` > default.
@@ -76,6 +79,11 @@ pub fn ajustes(en: &Entorno) -> Ajustes {
             .or(cfg.ociosa_s)
             .unwrap_or(OCIOSA_DEFECTO_S),
         entrega: en.seams.captura_entrega.or(cfg.entrega).unwrap_or(true),
+        entrega_cierre: en
+            .seams
+            .captura_entrega_cierre
+            .or(cfg.entrega_cierre)
+            .unwrap_or(false),
     }
 }
 

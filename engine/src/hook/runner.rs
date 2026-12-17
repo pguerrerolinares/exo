@@ -538,7 +538,14 @@ fn apuntes_arranque(
             ..Default::default()
         }
     } else {
-        crate::apuntes::para_sesion(kb, &cwd, &ev.session_id, ahora, plazo)
+        crate::apuntes::para_sesion(
+            kb,
+            &cwd,
+            &ev.session_id,
+            ahora,
+            plazo,
+            crate::captura::ajustes(en).entrega_cierre,
+        )
     };
     crate::apuntes::anexa_entrega(
         en,

@@ -53,7 +53,7 @@
 ## Credencial en prosa solo de letras / sin palabra que la nombre: pasaba por captura y entrega (3.ª ronda)
 - Falla: `la contraseña de staging es correct-horse-battery, úsala` y `usa Zx9Qw7Lm2k en staging` salían en el SessionStart / `exo captura vista` (vía `cierre:`) y la primera se commiteaba en la bandeja de la KB.
 - Causa: la ronda anterior dejó escrito que el detector no garantiza nada sobre prosa y que la salida honesta era dejar de entregar el `cierre`, y se siguió parcheando el detector.
-- INVARIANTE: `apuntes` NO entrega el `cierre:` (único texto del modelo sin libro de conciliación): ni se guarda en `Entrada` ni se compone en la línea; `cierres_candidatos` cuenta, `cierres_admitidos` queda en 0. No reintroducirlo detrás de otro filtro.
+- INVARIANTE (enmendado el 2026-12-18 por decisión de Paul): `apuntes` NO entrega el `cierre:` POR DEFECTO. Solo con el opt-in `entrega_cierre` (`para_sesion(…, con_cierres)`), y entonces con commit conciliado y sin URL. El valor por defecto no se cambia a encendido ni se añaden regex para «hacerlo seguro».
 - Cambio: se quita el cierre de `apuntes.rs`. En captura (que sí escribe el cierre en la bandeja) `secretos::prosa_con_credencial` suma `valor_opaco` (>=8 alfanum con mayúscula, minúscula y dígito, aunque la línea no diga qué es) y `frase_de_paso` (con palabra de credencial: >=12 chars, >=2 guiones, solo letras). Sigue siendo un detector: un valor corto o solo de letras sin guiones aún pasa a la bandeja (no a la entrega). Tests: `ni_un_cierre_inocuo_se_entrega`, casos nuevos en `una_credencial_en_prosa_no_se_entrega_por_ninguna_pieza`, `prosa_que_nombra_una_credencial_y_trae_su_valor`, `la_credencial_en_prosa_sin_digitos_o_sin_nombre_tampoco_llega_a_la_bandeja`.
 
 ## Rediseño del orquestador tras agotar las 4 rondas (11/13): el filtro oscilaba entre colar prosa y tirar commits
@@ -62,3 +62,7 @@
 - INVARIANTE: `secretos::prosa_con_credencial` exige SIEMPRE la palabra que nombra la credencial en la misma línea. No hay regla que descarte una línea solo por la forma de una palabra. Lo que no cubre es un límite declarado en `docs/instalacion.md`, no un hallazgo a parchear.
 - INVARIANTE: los interruptores fallan en cerrado: valor de entorno no reconocido = apagado; `[captura]` con errata = captura y entrega apagadas (`config::captura_efectiva`).
 - Consecuencia asumida: los escenarios V3 y V8 piden el `cierre:` en el bloque de arranque y quedan en rojo A PROPÓSITO: no entregar texto del modelo sin verificar es la decisión de seguridad de la ronda 3. No se «arreglan» reintroduciendo el cierre.
+
+## Cierre en la entrega como opt-in (decisión de Paul, 2026-12-18)
+- Por qué: sin el cierre el bloque añade sobre el snapshot de git del harness solo autor y ficheros (medido en una sesión real).
+- Cambio: `[captura] entrega_cierre` / `EXO_CAPTURA_ENTREGA_CIERRE` (defecto false; errata o valor raro = false). `para_sesion` recibe `con_cierres`. Test `el_cierre_solo_se_entrega_con_el_opt_in_y_con_commit_real`. Con el opt-in, V3 y V8 pasan.

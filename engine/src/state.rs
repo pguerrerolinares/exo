@@ -60,6 +60,8 @@ pub struct Seams {
     pub captura_ociosa_s: Option<u64>,
     /// `EXO_CAPTURA_ENTREGA` (`0`/`1`); cualquier otro valor se ignora.
     pub captura_entrega: Option<bool>,
+    /// `EXO_CAPTURA_ENTREGA_CIERRE`: opt-in del cierre en los apuntes de arranque.
+    pub captura_entrega_cierre: Option<bool>,
     /// Piezas `[captura]` inyectadas (tests); `None` = leer la config.
     pub captura: Option<crate::config::Captura>,
     pub bloque_cap: usize,
@@ -96,6 +98,7 @@ impl Seams {
             uso: None,
             captura_activa: interruptor(texto("EXO_CAPTURA")),
             captura_entrega: interruptor(texto("EXO_CAPTURA_ENTREGA")),
+            captura_entrega_cierre: interruptor(texto("EXO_CAPTURA_ENTREGA_CIERRE")),
             captura_ociosa_s: texto("EXO_CAPTURA_OCIOSA_S").and_then(|s| s.trim().parse().ok()),
             captura: None,
             bloque_cap: num(texto("RECALL_BLOQUE_CAP"), 1500),

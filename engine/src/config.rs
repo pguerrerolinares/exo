@@ -95,6 +95,8 @@ pub struct Captura {
     pub ociosa_s: Option<u64>,
     /// Entregar al arrancar los apuntes de sesiones previas (bloque de `SessionStart`).
     pub entrega: Option<bool>,
+    /// Opt-in: entregar también la primera línea del cierre del agente (texto sin verificar).
+    pub entrega_cierre: Option<bool>,
 }
 
 /// `[captura]` de la config en `ruta`, tolerante como `uso_con_error`: ausente,
@@ -125,6 +127,7 @@ pub fn captura_efectiva() -> Captura {
         (_, Some(_)) => Captura {
             activa: Some(false),
             entrega: Some(false),
+            entrega_cierre: Some(false),
             ociosa_s: None,
         },
         (c, None) => c,

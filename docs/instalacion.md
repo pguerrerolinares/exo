@@ -394,7 +394,15 @@ un `Edit`/`Write` con éxito) deja un apunte en la KB sin que nadie teclee
 - **Apuntes al arrancar.** Cada `SessionStart` entrega un bloque de hasta 800 B
   (`## Apuntes de sesiones previas en <repo>`) calculado de las bandejas, conciliado con
   git y el árbol de trabajo; no escribe en la KB. Entrega hechos (quién, cuándo, commits,
-  ficheros); el texto de cierre del agente se queda en la bandeja y no se entrega. Se apaga con `[captura] entrega = false`
+  ficheros); el texto de cierre del agente se queda en la bandeja y no se entrega.
+- **Entregar también el cierre (opt-in).** `[captura] entrega_cierre = true` o
+  `EXO_CAPTURA_ENTREGA_CIERRE=1` añaden a cada línea del bloque la primera línea del cierre
+  del agente (`cierre: …`), solo si la entrada tiene un commit que existe en `git log` y el
+  texto no lleva URL. Viene apagado. Es lo que más contexto da a la sesión siguiente y también
+  lo único del bloque que no se puede verificar: es texto de un modelo que entra en las sesiones
+  de quien comparta repo y KB, y el filtro de secretos detecta formatos y credenciales
+  nombradas, no cualquier secreto dicho en prosa. Enciéndelo donde repo y KB los ve la misma
+  gente. Exige engine >= 0.21.0. Se apaga con `[captura] entrega = false`
   o `EXO_CAPTURA_ENTREGA=0` (exige engine >= 0.21.0: con uno anterior, una clave
   desconocida en `[captura]` hace caer toda la sección a sus defaults). `exo captura vista`
   enseña lo que se entregaría; el objeto `entrega` de `exo captura tasa` mide el alcance

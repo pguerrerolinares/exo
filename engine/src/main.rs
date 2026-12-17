@@ -2114,6 +2114,7 @@ fn captura_vista_cmd(args: ArgsCapturaVista) -> Result<()> {
         "",
         reloj_captura(None),
         std::time::Duration::from_secs(5),
+        exo::captura::ajustes(&exo::hook::evento::Entorno::desde_env()).entrega_cierre,
     );
     if args.json {
         exo::envelope::emite("captura vista", serde_json::json!(v));
