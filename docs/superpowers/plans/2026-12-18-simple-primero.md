@@ -18,6 +18,10 @@
 - En fabrica: «ambición en el qué, simplicidad en el cómo». El divergente no cambia.
 - `mas_simple` nunca va en `cambios` y el script nunca lo aplica: en campaña no se re-planifica.
 - Versión del plugin: 1.43.0 → 1.44.0.
+- Frases que T3 (`agentes.md`) y T4 (`plan.js`) copian verbatim en el prompt del deductivo:
+  - excepción: «Esta pregunta no es estilo ni prudencia: respóndela aunque el resto del encargo te pida no mejorar el plan.»
+  - destino: «La versión más simple va en `mas_simple`, nunca en `cambios`: no cambia el plan, va al informe.» (en `agentes.md`, «va en tu salida como hallazgo aparte, no en Cambios»).
+  - criterio: en el carril pequeño, «¿hay una versión más simple que pase esta `## Aceptación`?»; en campaña, «¿hay una versión más simple que pase los escenarios del plan?».
 
 ## Cierre de ola
 
@@ -72,7 +76,7 @@ Puntos 4, 5 y 19.
 
 **Tests:** ninguno
 
-**Verificación:** `bash scripts/test-versiones.sh && BASE=origin/main bash scripts/plugin-bump-gate.sh` → exit 0 (el gate falla antes de subir la versión si la rama ya cambia `plugins/exo/`); `grep -c "Simple:" plugins/exo/skills/plan/SKILL.md` → antes `0`, después ≥2.
+**Verificación:** `grep -c '"version": "1.44.0"' plugins/exo/.claude-plugin/plugin.json plugins/exo/.codex-plugin/plugin.json .claude-plugin/marketplace.json` → antes `0` en los tres, después `1` en cada uno; `bash scripts/test-versiones.sh` → exit 0; `grep -c "Simple:" plugins/exo/skills/plan/SKILL.md` → antes `0`, después ≥2. (`plugin-bump-gate.sh` no discrimina en esta tarea: la rama aún no toca `plugins/exo/` y hoy da OK; cuenta en el Cierre de ola.)
 
 **Review Focus:**
 - § Modo libre, `## Decisiones`: lleva la línea `Simple:`.
@@ -101,10 +105,10 @@ Puntos 6 (SKILL.md y campana.md), 7, 8, 9, 10, 11, 12 y 12b.
   - paso 2: el brief lleva la línea y, si lo construido es un instrumento, media frase con su coste diario;
   - paso 3: el deductivo no se salta si el brief crea ficheros que no son de test, dependencias, o flags y claves de configuración públicas nuevas; la condición actual de premisas ajenas se mantiene;
   - paso 4: frase de cambios mínimos sin extras no pedidos, que dice que los tests que el brief pide sí se escriben.
-- Deductivo de `agentes.md`: la pregunta «¿hay una versión más simple que pase esta `## Aceptación`? Solo con evidencia», con excepción explícita a «No lo mejores por estilo ni añadas prudencia». Su hallazgo va al informe como Ruling y no cambia el plan.
+- Deductivo de `agentes.md`: las tres frases de Global Constraints (criterio del carril pequeño), verbatim, más «solo con evidencia». Su hallazgo va al informe como Ruling y no cambia el plan. No toques el bloque Límites ni § Evaluador: `test-fabrica-contrato.sh` los compara con los prompts capturados.
 - § Informe final y `campana.md` § Al terminar: si se eligió algo mayor que la versión simple, `Ruling: elegí X sobre Y — no basta porque… — coste si está mal`, el primero si es puerta de un sentido; si se eligió la simple, una línea. El `mas_simple` del deductivo va al mismo sitio.
 - `campana.md`:
-  - paso 3 (l. 59-60): además de `sin_aplicar`, anota `contraste.mas_simple` en `.fabrica/notas.md`;
+  - paso 3 (l. 59-60): además de `sin_aplicar`, anota `contraste.mas_simple` en `.fabrica/notas.md`. No reflowees la línea del `jq '(.result // .)…'` (l. 54): `chk_cadena` de `test-fabrica-contrato.sh` la busca literal;
   - paso 6: la siguiente apuesta es la más pequeña que prueba algo nuevo.
 
 ### Task 4: plan.js, schemas y prompts
@@ -129,7 +133,8 @@ Puntos 6 (planner), 13, 14 y 15, con sus tests.
 **Review Focus:**
 - Prompt del planner (l. 202): «apunta más alto de lo que la idea pide literalmente» → «ambición en la apuesta, la construcción mínima que la prueba»; «acepta que la versión se tire y se rehaga» se mantiene; los tests y guiones que el plan pide no cuentan como extra.
 - La descripción de `simple` en el schema, verbatim de la spec: «la versión más simple que prueba la apuesta, dado lo que `estado` ya tiene; qué deja fuera; por qué no basta si eliges más».
-- Prompt del ataque (phase `Atacar`): la pregunta de la versión más simple con la excepción al «No lo mejores por estilo…», y dicho expresamente que va en `mas_simple`, nunca en `cambios`. Sin esa frase, un `quitar_tarea` con `comprobado: true` re-planifica.
+- Prompt del ataque (phase `Atacar`): las tres frases de Global Constraints (criterio de campaña: los escenarios del plan), verbatim. Sin la de destino, un `quitar_tarea` con `comprobado: true` re-planifica.
+- La frase nueva va antes de `${LIMITES}`, que sigue siendo la última línea del prompt del deductivo (hoy `plan.js` l. 248): los mutantes de `test-fabrica-workflows.sh` y `test-fabrica-contrato.sh` apuntan a la última línea que empieza por `${LIMITES}`.
 - El bucle de cierre (l. 255-285) no lee `mas_simple`.
 - Los guiones de sandbox existentes (`GUION_PLAN_CV` y otros) siguen pasando con `simple` en `required`, porque el sandbox no los valida contra el schema. Si alguno compara el plan entero, añadir `simple`.
 
