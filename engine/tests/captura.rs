@@ -1351,3 +1351,68 @@ fn un_commit_posterior_al_tramo_no_es_de_ese_tramo() {
         (false, Some("solo-shell"))
     );
 }
+
+#[test]
+fn una_ruta_relativa_al_cwd_sigue_siendo_del_repo() {
+    let fx = Fx::nuevo(1800);
+    fx.edita("s1", "src/abs.txt", Some(true));
+    // Como lo registra Codex con apply_patch: relativa al cwd de la sesión.
+    let mut ev = fx.evento(
+        exo::hook::evento::EventoKind::PostToolUse,
+        "s1",
+        Some(("Edit", serde_json::json!({"file_path": "src/rel.txt"}))),
+        "",
+    );
+    ev.cwd = fx.repo.display().to_string();
+    exo::hook::journal::registra_tool(&fx.en, &ev, Some(true)).unwrap();
+    fx.stop("s1", "hecho");
+    fx.cierra("s1");
+
+    captura::barre(&fx.en, ahora());
+
+    let b = fx.bandeja();
+    assert!(b.contains("ficheros: src/abs.txt, src/rel.txt\n"), "{b}");
+}
+
+#[test]
+fn con_todas_las_rutas_fuera_del_repo_el_apunte_lo_dice() {
+    let fx = Fx::nuevo(1800);
+    let fuera = fx.dir.path().join("scratch/n.md");
+    fx.edita("s1", &fuera.display().to_string(), Some(true));
+    fx.stop("s1", "hecho");
+    fx.cierra("s1");
+
+    captura::barre(&fx.en, ahora());
+
+    assert!(
+        fx.bandeja().contains("ficheros: 1 fuera del repo"),
+        "{}",
+        fx.bandeja()
+    );
+}
+
+#[test]
+fn cinco_commits_del_barrendero_no_tapan_el_de_la_sesion() {
+    let fx = Fx::nuevo(1800);
+    fx.bash_en("s1", &fx.kb);
+    fx::commit_en(&fx.kb, "nota.md", "docs(kb): a mano", None);
+    for i in 0..6 {
+        fx::commit_en(
+            &fx.kb,
+            &format!("b{i}.md"),
+            &format!("log(sesiones): captura automática otra{i}"),
+            None,
+        );
+    }
+    fx.bash_en("s1", &fx.kb);
+    fx.stop_en("s1", "", &fx.kb);
+    fx.cierra("s1");
+
+    let a = captura::barre(&fx.en, ahora());
+
+    assert_eq!(
+        (a[0].trabajo, a[0].memoria.as_str()),
+        (true, "manual"),
+        "{a:?}"
+    );
+}

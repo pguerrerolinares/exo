@@ -58,6 +58,12 @@ Encargo: revisar, analizar y solventar los huecos de la captura automática. Med
 - `scripts/test-plugin.sh` 22/22, `test-document-remind.sh` 53/53, `check-prosa-cli`, `check-skill-refs`, `test-docs-vivos`, `test-rutas-personales`, `plugin-bump-gate` (1.39.0 → 1.40.0).
 - `exo captura tasa` del binario nuevo sobre el estado real (solo lectura): consolidación `al-dia`, 1 apunte sin consolidar, último /distill 2026-12-16.
 
+### Review y evaluación
+- Evaluador fresco (CLI real, `exo hook claude` con JSON, tmpdir aislado): **9/9** (A1–A8 y regresión) sobre f3c02e5.
+- Reviewer fresco: 0 Critical, 2 Important, 3 Minor. Arreglados en el commit siguiente, con test y mutante visto caer: I1 (ruta relativa de Codex `apply_patch` contada como de fuera: ahora se une al cwd), I2 (todas las rutas fuera: el apunte dice `ficheros: N fuera del repo`), M1 (`-n 5` cortaba antes de quitar los commits del barrendero).
+- Límites declarados, sin arreglar: dos KB del mismo autor comparten nombre de bandeja y la consolidación de una cuenta los apuntes de la otra (el asiento no guarda la KB); una KB en un subdirectorio de un repo nunca da `cwd_en_kb`; un commit en el mismo segundo que el primer registro del tramo cuenta como del tramo (`--since` inclusivo, granularidad de 1 s; hacerlo exclusivo perdería el commit cuando el primer registro es el propio Bash del commit).
+- Los tests de hitos con `sleep(1100 ms)` fallaron una vez bajo la carga de los mutantes y pasan 3/3 en frío: son de reloj, ya estaban así.
+
 ### No visto correr
 - El barrendero nuevo sobre sesiones reales (no se ha barrido nada con 0.22.0: barrer escribe en la KB real).
 - El paso 3b de `/distill` ejecutado por un agente sobre la KB real.

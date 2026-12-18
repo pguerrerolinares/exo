@@ -773,14 +773,14 @@ fn commits_propios(cwd: &Path, desde: &str, hasta: &str, plazo: Duration) -> Vec
             "-F",
             &format!("--author={email}"),
             "--format=%s",
-            "-n",
-            "5",
         ],
         plazo,
     )
     .map(|s| {
+        // Se corta después de filtrar: los commits del barrendero no tapan los de la sesión.
         s.lines()
             .filter(|l| !l.trim().is_empty() && !l.starts_with(ASUNTO_BARRIDO))
+            .take(5)
             .map(str::to_string)
             .collect()
     })
@@ -1287,7 +1287,8 @@ fn compone_entrada(
     let rel: Vec<String> = editadas
         .iter()
         .filter_map(|p| {
-            let r = bajo_raiz(Path::new(p), &base);
+            // Codex (`apply_patch`) registra rutas relativas al cwd de la sesión.
+            let r = bajo_raiz(&cwd.join(p), &base);
             fuera += usize::from(r.is_none());
             r
         })
@@ -1333,12 +1334,14 @@ fn compone_entrada(
         Some(r) => format!("repo: {repo} · rama: {r}"),
         None => format!("repo: {repo}"),
     });
-    let ficheros = (!rel.is_empty()).then(|| {
+    let ficheros = (!rel.is_empty() || fuera > 0).then(|| {
         let mut f = rel.iter().take(8).cloned().collect::<Vec<_>>().join(", ");
         if rel.len() > 8 {
             f.push_str(&format!(" (+{})", rel.len() - 8));
         }
-        if fuera > 0 {
+        if fuera > 0 && rel.is_empty() {
+            f.push_str(&format!("{fuera} fuera del repo"));
+        } else if fuera > 0 {
             f.push_str(&format!(" (+{fuera} fuera del repo)"));
         }
         format!("ficheros: {f}")
