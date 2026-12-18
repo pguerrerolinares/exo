@@ -211,11 +211,59 @@ fn candidatas(kb: &Path, clave: &str) -> Result<Vec<(String, PathBuf)>> {
     Ok(halladas)
 }
 
-/// `None` si no hay encabezado; si no, (reglas, líneas ignoradas).
-fn lee_seccion(contenido: &str) -> Option<(Vec<String>, Vec<String>)> {
+/// Qué impone una regla, según su sublínea `check:`.
+#[derive(Debug, Serialize, PartialEq, Eq, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum Check {
+    Puntero,
+    Juicio,
+    SinCheck,
+}
+
+/// Una regla de la sección con lo que declara su sublínea `check:`.
+#[derive(Debug, PartialEq, Eq)]
+struct Regla {
+    texto: String,
+    /// Valor de `check:` sin `juicio`; `None` si la regla es `juicio` o no declara nada.
+    ruta: Option<String>,
+    juicio: bool,
+}
+
+impl Regla {
+    fn estado(&self) -> Check {
+        if self.juicio {
+            Check::Juicio
+        } else if self.ruta.is_some() {
+            Check::Puntero
+        } else {
+            Check::SinCheck
+        }
+    }
+
+    /// Ruta a comprobar: primer token del valor, cortado en `::`
+    /// (`engine/tests/foo.rs::test`, `scripts/x.sh --flag`).
+    fn ruta_comprobable(&self) -> Option<&str> {
+        let primero = self.ruta.as_deref()?.split_whitespace().next()?;
+        Some(primero.split("::").next().unwrap_or(primero))
+    }
+}
+
+fn es_juicio(valor: &str) -> bool {
+    valor.strip_prefix("juicio").is_some_and(|resto| {
+        resto.is_empty() || resto.starts_with(char::is_whitespace) || resto.starts_with('—')
+    })
+}
+
+/// `None` si no hay encabezado; si no, (reglas, líneas ignoradas). Una línea
+/// indentada `check:` justo tras una regla es su sublínea: ni cuenta como
+/// regla ni va a las ignoradas (salvo la segunda de la misma regla, o una
+/// vacía o huérfana).
+fn lee_seccion(contenido: &str) -> Option<(Vec<Regla>, Vec<String>)> {
     let mut lineas = contenido.lines();
     lineas.find(|l| *l == ENCABEZADO)?;
-    let (mut reglas, mut ignoradas) = (Vec::new(), Vec::new());
+    let (mut reglas, mut ignoradas): (Vec<Regla>, Vec<String>) = (Vec::new(), Vec::new());
+    let mut abierta = false;
+    let mut con_check = false;
     for l in lineas {
         if l.starts_with("## ") {
             break;
@@ -223,9 +271,34 @@ fn lee_seccion(contenido: &str) -> Option<(Vec<String>, Vec<String>)> {
         if let Some(texto) = l.strip_prefix("- ")
             && !texto.trim().is_empty()
         {
-            reglas.push(texto.to_string());
-        } else if !l.trim().is_empty() {
-            ignoradas.push(l.to_string());
+            reglas.push(Regla {
+                texto: texto.to_string(),
+                ruta: None,
+                juicio: false,
+            });
+            (abierta, con_check) = (true, false);
+            continue;
+        }
+        let valor = l
+            .starts_with([' ', '\t'])
+            .then(|| l.trim().strip_prefix("check:"))
+            .flatten()
+            .map(str::trim)
+            .filter(|v| !v.is_empty());
+        match (valor, reglas.last_mut()) {
+            (Some(v), Some(r)) if abierta && !con_check => {
+                con_check = true;
+                if es_juicio(v) {
+                    r.juicio = true;
+                } else {
+                    r.ruta = Some(v.to_string());
+                }
+            }
+            _ if l.trim().is_empty() => {}
+            _ => {
+                abierta = false;
+                ignoradas.push(l.to_string());
+            }
         }
     }
     Some((reglas, ignoradas))
@@ -239,6 +312,15 @@ pub struct Salida {
     pub resultado: Resultado,
     pub global: Vec<String>,
     pub truncated: usize,
+    /// Solo lo rellena `resuelve` (CLI); `resuelve_hasta` (hook) lo deja vacío.
+    pub missing_checks: Vec<CheckFaltante>,
+}
+
+/// Regla entregada cuyo `check:` apunta a una ruta que no existe en el repo.
+#[derive(Debug, Serialize, PartialEq, Eq, Clone)]
+pub struct CheckFaltante {
+    pub rule: String,
+    pub check: String,
 }
 
 fn recorta(mut reglas: Vec<String>) -> (Vec<String>, usize) {
@@ -257,46 +339,103 @@ fn lee_global(kb: &Path) -> Result<(Vec<String>, usize)> {
         Err(e) => return Err(e).with_context(|| format!("leer {}", ruta.display())),
     };
     Ok(lee_seccion(&String::from_utf8_lossy(&bytes))
-        .map(|(reglas, _)| recorta(reglas))
+        .map(|(reglas, _)| recorta(reglas.into_iter().map(|r| r.texto).collect()))
         .unwrap_or_default())
 }
 
+/// Como `resuelve_hasta` sin plazo, más `missing_checks`: las reglas entregadas
+/// con `check:` a una ruta que no existe bajo la raíz del repo (`--show-toplevel`,
+/// no `--git-common-dir`). Solo la CLI paga ese segundo `git`, y solo si alguna
+/// regla entregada es `puntero`.
 pub fn resuelve(kb: &Path, cwd: &Path) -> Result<Salida> {
-    resuelve_hasta(kb, cwd, None)
+    let (mut salida, punteros) = resuelve_con_punteros(kb, cwd, None)?;
+    if !punteros.is_empty() {
+        let raiz = raiz_repo(cwd)?;
+        salida.missing_checks = punteros
+            .into_iter()
+            .filter(|(_, ruta)| !raiz.join(ruta).exists())
+            .map(|(rule, check)| CheckFaltante { rule, check })
+            .collect();
+    }
+    Ok(salida)
 }
 
-/// Como `resuelve`, pero `git` muere al llegar a `hasta` (⇒ `Err`). La CLI no lo usa.
+/// Como `resuelve`, pero `git` muere al llegar a `hasta` (⇒ `Err`) y no
+/// comprueba rutas de `check:` (`missing_checks` sale vacío).
 pub fn resuelve_hasta(kb: &Path, cwd: &Path, hasta: Option<Instant>) -> Result<Salida> {
-    let (global, cortadas_global) = lee_global(kb)?;
-    let (resultado, cortadas) = resuelve_proyecto(kb, cwd, hasta)?;
-    Ok(Salida {
-        resultado,
-        global,
-        truncated: cortadas + cortadas_global,
-    })
+    resuelve_con_punteros(kb, cwd, hasta).map(|(s, _)| s)
 }
 
-fn resuelve_proyecto(kb: &Path, cwd: &Path, hasta: Option<Instant>) -> Result<(Resultado, usize)> {
+fn raiz_repo(cwd: &Path) -> Result<PathBuf> {
+    let salida = Command::new("git")
+        .arg("-C")
+        .arg(cwd)
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .with_context(|| format!("invocar git en {}", cwd.display()))?;
+    anyhow::ensure!(
+        salida.status.success(),
+        "git rev-parse --show-toplevel falla en {}",
+        cwd.display()
+    );
+    Ok(PathBuf::from(
+        String::from_utf8_lossy(&salida.stdout).trim_end_matches(['\n', '\r']),
+    ))
+}
+
+/// (texto de la regla, ruta a comprobar) de cada regla entregada con estado `puntero`.
+type Punteros = Vec<(String, String)>;
+
+fn resuelve_con_punteros(
+    kb: &Path,
+    cwd: &Path,
+    hasta: Option<Instant>,
+) -> Result<(Salida, Punteros)> {
+    let (global, cortadas_global) = lee_global(kb)?;
+    let (resultado, cortadas, punteros) = resuelve_proyecto(kb, cwd, hasta)?;
+    Ok((
+        Salida {
+            resultado,
+            global,
+            truncated: cortadas + cortadas_global,
+            missing_checks: vec![],
+        },
+        punteros,
+    ))
+}
+
+fn resuelve_proyecto(
+    kb: &Path,
+    cwd: &Path,
+    hasta: Option<Instant>,
+) -> Result<(Resultado, usize, Punteros)> {
     let Some(repo) = clave_repo(cwd, hasta)? else {
-        return Ok((skip(None, Razon::SinGit, vec![]), 0));
+        return Ok((skip(None, Razon::SinGit, vec![]), 0, vec![]));
     };
     let cands = candidatas(kb, &repo)?;
     let (note, ruta) = match cands.as_slice() {
-        [] => return Ok((skip(Some(repo), Razon::SinNota, vec![]), 0)),
+        [] => return Ok((skip(Some(repo), Razon::SinNota, vec![]), 0, vec![])),
         [uno] => uno.clone(),
         varias => {
             let nombres = varias.iter().map(|(n, _)| n.clone()).collect();
-            return Ok((skip(Some(repo), Razon::Ambigua, nombres), 0));
+            return Ok((skip(Some(repo), Razon::Ambigua, nombres), 0, vec![]));
         }
     };
     let bytes = std::fs::read(&ruta).with_context(|| format!("leer {}", ruta.display()))?;
-    let Some((rules, ignored_lines)) = lee_seccion(&String::from_utf8_lossy(&bytes)) else {
-        return Ok((skip(Some(repo), Razon::SinSeccion, vec![]), 0));
+    let Some((mut reglas, ignored_lines)) = lee_seccion(&String::from_utf8_lossy(&bytes)) else {
+        return Ok((skip(Some(repo), Razon::SinSeccion, vec![]), 0, vec![]));
     };
-    if rules.is_empty() {
-        return Ok((skip(Some(repo), Razon::SeccionVacia, vec![]), 0));
+    if reglas.is_empty() {
+        return Ok((skip(Some(repo), Razon::SeccionVacia, vec![]), 0, vec![]));
     }
-    let (rules, cortadas) = recorta(rules);
+    let cortadas = reglas.len().saturating_sub(CAP);
+    reglas.truncate(CAP);
+    let punteros = reglas
+        .iter()
+        .filter(|r| r.estado() == Check::Puntero)
+        .filter_map(|r| Some((r.texto.clone(), r.ruta_comprobable()?.to_string())))
+        .collect();
+    let rules = reglas.into_iter().map(|r| r.texto).collect();
     Ok((
         Resultado::Ok {
             repo,
@@ -305,6 +444,7 @@ fn resuelve_proyecto(kb: &Path, cwd: &Path, hasta: Option<Instant>) -> Result<(R
             ignored_lines,
         },
         cortadas,
+        punteros,
     ))
 }
 
@@ -353,6 +493,30 @@ pub struct Cobertura {
     pub nota: String,
     pub reglas: usize,
     pub estado: Estado,
+    /// Recuento por `check:` sobre todas las reglas de la sección, también las
+    /// que pasan del `CAP`.
+    pub puntero: usize,
+    pub juicio: usize,
+    pub sin_check: usize,
+}
+
+/// Suma de `cobertura` sobre todas las notas.
+#[derive(Debug, Serialize, PartialEq, Eq, Default)]
+pub struct Totales {
+    pub reglas: usize,
+    pub puntero: usize,
+    pub juicio: usize,
+    pub sin_check: usize,
+}
+
+pub fn totales(filas: &[Cobertura]) -> Totales {
+    filas.iter().fold(Totales::default(), |mut t, c| {
+        t.reglas += c.reglas;
+        t.puntero += c.puntero;
+        t.juicio += c.juicio;
+        t.sin_check += c.sin_check;
+        t
+    })
 }
 
 /// Notas de `projects/*.md`, `projects/*/*.md` y `core/reglas-duras.md` con
@@ -373,7 +537,14 @@ pub fn cobertura(kb: &Path) -> Result<Vec<Cobertura>> {
     for (nota, ruta) in notas {
         let bytes = std::fs::read(&ruta).with_context(|| format!("leer {}", ruta.display()))?;
         let texto = String::from_utf8_lossy(&bytes);
-        let reglas = lee_seccion(&texto).map(|(r, _)| r.len());
+        let seccion = lee_seccion(&texto).map(|(r, _)| r);
+        let cuenta = |e: Check| seccion.iter().flatten().filter(|r| r.estado() == e).count();
+        let (puntero, juicio, sin_check) = (
+            cuenta(Check::Puntero),
+            cuenta(Check::Juicio),
+            cuenta(Check::SinCheck),
+        );
+        let reglas = seccion.as_ref().map(Vec::len);
         let estado = match reglas {
             _ if es_verdadero(&texto, "anexo") => Estado::Anexo,
             None => Estado::SinSeccion,
@@ -386,6 +557,9 @@ pub fn cobertura(kb: &Path) -> Result<Vec<Cobertura>> {
             nota,
             reglas: reglas.unwrap_or(0),
             estado,
+            puntero,
+            juicio,
+            sin_check,
         });
     }
     filas.sort_by(|a, b| a.nota.cmp(&b.nota));

@@ -699,26 +699,38 @@ fn coverage_json_estados_por_nota_y_sale_0_aunque_exceda() {
     assert_eq!(v["command"], "rules-coverage");
     assert_eq!(
         data(&v),
-        &serde_json::json!({"cap": 10, "notas": [
-            {"nota": "core/reglas-duras.md", "reglas": 5, "estado": "ok"},
-            {"nota": "projects/ok.md", "reglas": 3, "estado": "ok"},
-            {"nota": "projects/sin.md", "reglas": 0, "estado": "sin_seccion"},
-            {"nota": "projects/sobra.md", "reglas": 11, "estado": "excede"},
-            {"nota": "projects/vacia.md", "reglas": 0, "estado": "seccion_vacia"},
-            {"nota": "projects/x/llena.md", "reglas": 10, "estado": "al_cap"},
+        &serde_json::json!({"cap": 10,
+            "totales": {"reglas": 29, "puntero": 0, "juicio": 0, "sin_check": 29},
+            "notas": [
+            {"nota": "core/reglas-duras.md", "reglas": 5, "estado": "ok", "puntero": 0, "juicio": 0, "sin_check": 5},
+            {"nota": "projects/ok.md", "reglas": 3, "estado": "ok", "puntero": 0, "juicio": 0, "sin_check": 3},
+            {"nota": "projects/sin.md", "reglas": 0, "estado": "sin_seccion", "puntero": 0, "juicio": 0, "sin_check": 0},
+            {"nota": "projects/sobra.md", "reglas": 11, "estado": "excede", "puntero": 0, "juicio": 0, "sin_check": 11},
+            {"nota": "projects/vacia.md", "reglas": 0, "estado": "seccion_vacia", "puntero": 0, "juicio": 0, "sin_check": 0},
+            {"nota": "projects/x/llena.md", "reglas": 10, "estado": "al_cap", "puntero": 0, "juicio": 0, "sin_check": 10},
         ]})
     );
 }
 
 #[test]
-fn coverage_texto_una_linea_por_nota() {
+fn coverage_texto_una_linea_por_nota_y_una_de_totales() {
     let m = mundo_cobertura();
     let o = coverage(&m, false);
     assert_eq!(o.status.code(), Some(0));
     let t = String::from_utf8_lossy(&o.stdout);
-    assert_eq!(t.lines().count(), 6, "{t}");
-    assert!(t.contains("al_cap\t10/10\tprojects/x/llena.md\n"), "{t}");
-    assert!(t.contains("sin_seccion\t0/10\tprojects/sin.md\n"), "{t}");
+    assert_eq!(t.lines().count(), 7, "{t}");
+    assert!(
+        t.contains("al_cap\t10/10\tpuntero=0\tjuicio=0\tsin_check=10\tprojects/x/llena.md\n"),
+        "{t}"
+    );
+    assert!(
+        t.contains("sin_seccion\t0/10\tpuntero=0\tjuicio=0\tsin_check=0\tprojects/sin.md\n"),
+        "{t}"
+    );
+    assert!(
+        t.ends_with("total\t29\tpuntero=0\tjuicio=0\tsin_check=29\n"),
+        "{t}"
+    );
 }
 
 #[test]
@@ -736,9 +748,9 @@ fn coverage_marca_anexo_con_estado_propio_sin_tocar_el_resto() {
     assert_eq!(
         data(&v)["notas"],
         serde_json::json!([
-            {"nota": "projects/hechos.md", "reglas": 0, "estado": "anexo"},
-            {"nota": "projects/ok.md", "reglas": 3, "estado": "ok"},
-            {"nota": "projects/sin.md", "reglas": 0, "estado": "sin_seccion"},
+            {"nota": "projects/hechos.md", "reglas": 0, "estado": "anexo", "puntero": 0, "juicio": 0, "sin_check": 0},
+            {"nota": "projects/ok.md", "reglas": 3, "estado": "ok", "puntero": 0, "juicio": 0, "sin_check": 3},
+            {"nota": "projects/sin.md", "reglas": 0, "estado": "sin_seccion", "puntero": 0, "juicio": 0, "sin_check": 0},
         ])
     );
 }
@@ -773,4 +785,112 @@ fn coverage_y_check_son_excluyentes() {
         .output()
         .unwrap();
     assert_eq!(o.status.code(), Some(2));
+}
+
+#[test]
+fn las_sublineas_check_no_cuentan_para_el_cap_ni_van_a_ignoradas() {
+    let m = Mundo::nuevo();
+    let r = m.repo("foo");
+    let mut nota = String::from("## Reglas duras\n");
+    for i in 1..=10 {
+        nota.push_str(&format!("- r{i}\n  check: f\n"));
+    }
+    m.nota("projects/foo.md", &nota);
+    let v = m.rules(&r);
+    assert_eq!(data(&v)["rules"], lista("r", 10));
+    assert_eq!(data(&v)["truncated"], 0);
+    assert_eq!(data(&v)["ignored_lines"], serde_json::json!([]));
+}
+
+#[test]
+fn check_repetido_vacio_u_huerfano_va_a_ignoradas_y_la_primera_gana() {
+    let m = Mundo::nuevo();
+    let r = m.repo("foo");
+    m.nota(
+        "projects/foo.md",
+        "## Reglas duras\n  check: huerfano\n- a\n\tcheck: f\n  check: g\n- b\n  check:\n",
+    );
+    let v = m.rules(&r);
+    assert_eq!(data(&v)["rules"], serde_json::json!(["a", "b"]));
+    assert_eq!(
+        data(&v)["ignored_lines"],
+        serde_json::json!(["  check: huerfano", "  check: g", "  check:"])
+    );
+    assert_eq!(data(&v)["missing_checks"], serde_json::json!([]));
+}
+
+#[test]
+fn coverage_clasifica_puntero_juicio_y_sin_check_por_nota_y_en_totales() {
+    let m = Mundo::nuevo();
+    m.nota(
+        "projects/a.md",
+        "## Reglas duras\n- p\n  check: scripts/x.sh\n- j\n  check: juicio\n- j2\n  check: juicio — gusto\n- s\n",
+    );
+    // 12 reglas con check: el recuento cubre también las que pasan del CAP.
+    let mut b = String::from("## Reglas duras\n");
+    for i in 1..=12 {
+        b.push_str(&format!("- r{i}\n  check: engine/tests/t.rs::un_test\n"));
+    }
+    m.nota("projects/b.md", &b);
+    let v: Value = serde_json::from_slice(&coverage(&m, true).stdout).unwrap();
+    assert_eq!(
+        data(&v)["totales"],
+        serde_json::json!({"reglas": 16, "puntero": 13, "juicio": 2, "sin_check": 1})
+    );
+    assert_eq!(
+        data(&v)["notas"][0],
+        serde_json::json!({"nota": "projects/a.md", "reglas": 4, "estado": "ok",
+            "puntero": 1, "juicio": 2, "sin_check": 1})
+    );
+    assert_eq!(data(&v)["notas"][1]["puntero"], 12);
+}
+
+fn rules_texto(m: &Mundo, cwd: &Path) -> std::process::Output {
+    Command::new(bin())
+        .args(["rules", "--kb"])
+        .arg(m.kb())
+        .arg("--cwd")
+        .arg(cwd)
+        .env("GIT_CONFIG_GLOBAL", &m.cfg)
+        .env("GIT_CONFIG_SYSTEM", &m.cfg)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn check_a_ruta_inexistente_avisa_sin_cambiar_el_exit_y_las_que_existen_no() {
+    let m = Mundo::nuevo();
+    let r = m.repo("foo");
+    m.nota(
+        "projects/foo.md",
+        "## Reglas duras\n- existe\n  check: f\n- sufijo\n  check: f::un_test\n- falta con flag\n  check: scripts/nada.sh --flag\n- juicio\n  check: juicio\n",
+    );
+    let sub = r.join("a/b");
+    let v = m.rules(&sub);
+    assert_eq!(
+        data(&v)["missing_checks"],
+        serde_json::json!([{"rule": "falta con flag", "check": "scripts/nada.sh"}])
+    );
+    let o = rules_texto(&m, &sub);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&o.stderr),
+        "exo rules: el check «scripts/nada.sh» de la regla «falta con flag» no existe en foo\n"
+    );
+    assert_eq!(String::from_utf8_lossy(&o.stdout), "ok foo: 4 reglas\n");
+}
+
+#[test]
+fn check_con_todas_las_rutas_existentes_no_avisa() {
+    let m = Mundo::nuevo();
+    let r = m.repo("foo");
+    m.nota("projects/foo.md", "## Reglas duras\n- a\n  check: f\n");
+    let o = rules_texto(&m, &r);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(
+        o.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert_eq!(data(&m.rules(&r))["missing_checks"], serde_json::json!([]));
 }

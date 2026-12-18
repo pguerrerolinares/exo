@@ -359,7 +359,7 @@ informe entero y luego gatean con **exit 3** si hay hallazgos.
 | `exo budget` | Bytes por nota según su tier: `core` 8.500 B, `stable` 12.500 B, `log` sin techo (`engine/src/presupuesto.rs`). Una nota sin tier válido también falla | Lo impone el engine, no es solo contrato editorial |
 | `exo ratchet` | Que ningún techo de tamaño declarado suba respecto al último commit. Los sellos viven en `.kbx-ratchet.json` en la raíz de la KB | `--seal` los escribe (atómico, `min(sello, declarado)`); `--staged` juzga el índice de git en vez del working tree. Sin historia de git se abstiene con exit 0 |
 | `exo lint` | Salud de la KB: `orphan`, `bad_frontmatter`, `broken_link`, `duplicate_dir`, `budget_exceeded`, `index_stale` | `--baseline <otra-raíz>` compara contra otro árbol (p. ej. el checkout principal) y gatea solo por hallazgos nuevos; construye un índice en memoria, sin embeddings ni `--db` |
-| `exo rules --check` | Que ninguna nota supere el máximo de 10 reglas duras por sección (§4.2) | Ignora `--cwd` y no invoca git. `--coverage` es el informe de cobertura por nota; solo informa, sale 0 |
+| `exo rules --check` | Que ninguna nota supere el máximo de 10 reglas duras por sección (§4.2) | Ignora `--cwd` y no invoca git. `--coverage` es el informe de cobertura por nota (con el recuento `puntero`/`juicio`/`sin_check` de las sublíneas `check:` de cada regla); solo informa, sale 0 |
 | `exo secrets` | Secretos de nivel A/B (§3.7) en la KB (`--kb`) o solo en las líneas añadidas del índice (`--staged`); `--json` para máquinas | Exit 0 limpio (también con solo avisos de nivel B), 3 con algún hallazgo de nivel A, 1 error real. Una línea por hallazgo `<ruta>:<línea> <regla> <muestra>` y un resumen final |
 | `plugins/exo/scripts/kb-precommit.sh` | Compone los anteriores en el pre-commit de la KB | Ver abajo |
 
@@ -531,7 +531,7 @@ flowchart TD
   `cwd` del payload y las entrega según el perfil (§4.1).
 - **Vigilancia.** `plugins/exo/scripts/cobertura-reglas.sh` cruza lo declarado
   (`exo rules --coverage`: `ok`, `al_cap`, `excede`, `sin_seccion`,
-  `seccion_vacia`, y `anexo` para las notas con `anexo: true`) con los repos donde hubo sesiones y `exo rules` no entregó
+  `seccion_vacia`, y `anexo` para las notas con `anexo: true`; más, por nota y en total, cuántas reglas declaran `check:` a una ruta, `check: juicio` o nada) con los repos donde hubo sesiones y `exo rules` no entregó
   (eventos `project-rules-skip` del reflex-log). Lo corre `/distill`.
 
 ### 4.3 Reflejos y guardrails
