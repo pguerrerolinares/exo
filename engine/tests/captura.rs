@@ -571,6 +571,8 @@ fn veredicto_sin_datos_vigente_e_invalidada() {
     );
     let t = captura::tasa(&fx.en, 14, ahora());
     assert_eq!((t.veredicto, t.sesiones_con_trabajo), ("sin-datos", 19));
+    // Sin libro de entregas, la entrega tampoco tiene datos (y no un veredicto vacío).
+    assert_eq!(t.entrega.veredicto, "sin-datos");
 
     let mut f: Vec<Asiento> = (0..20)
         .map(|i| asiento(&format!("a{i}"), "auto", Some("resumen"), None))
