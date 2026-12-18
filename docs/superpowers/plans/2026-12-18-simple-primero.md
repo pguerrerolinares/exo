@@ -42,7 +42,7 @@ ninguno
 
 ### Task 1: prosa de los skills y versión
 
-Puntos 1-12, 12b, 18 y 19 de la spec (el 17 se quitó).
+Puntos 1-12, 12b, 18, 19, 20 y 21 de la spec (el 17 se quitó).
 
 **Files:**
 - Modify: `plugins/exo/skills/brainstorm/SKILL.md`
@@ -51,6 +51,7 @@ Puntos 1-12, 12b, 18 y 19 de la spec (el 17 se quitó).
 - Modify: `plugins/exo/skills/fabrica/SKILL.md`
 - Modify: `plugins/exo/skills/fabrica/agentes.md`
 - Modify: `plugins/exo/skills/fabrica/campana.md`
+- Modify: `plugins/exo/agents/consultor.md`
 - Modify: `plugins/exo/.claude-plugin/plugin.json`
 - Modify: `plugins/exo/.codex-plugin/plugin.json`
 - Modify: `.claude-plugin/marketplace.json`
@@ -64,7 +65,8 @@ Puntos 1-12, 12b, 18 y 19 de la spec (el 17 se quitó).
 **Verificación:**
 - `grep -c "^YAGNI: quita features innecesarias" plugins/exo/skills/brainstorm/SKILL.md; grep -c "Añade otras si las ves mejores" plugins/exo/skills/brainstorm/consultor-brief.md; grep -c "Simple:" plugins/exo/skills/plan/SKILL.md; grep -c "apunta" plugins/exo/skills/fabrica/SKILL.md; grep -c "mas_simple" plugins/exo/skills/fabrica/campana.md` → antes `1 1 0 1 0`, después `0 0 ≥2 0 ≥1`
 - `grep -c '"version": "1.44.0"' plugins/exo/.claude-plugin/plugin.json plugins/exo/.codex-plugin/plugin.json .claude-plugin/marketplace.json` → antes `0` en los tres, después `1` en cada uno
-- `bash scripts/test-versiones.sh && bash scripts/check-skill-refs.sh && bash plugins/exo/scripts/test-fabrica-contrato.sh` → exit 0 / PASS
+- `grep -c '^model: fable' plugins/exo/agents/consultor.md; grep -c 'checklist propio (no dispatch)' plugins/exo/skills/plan/SKILL.md; grep -c 'omítelo para el sonnet por defecto' plugins/exo/skills/brainstorm/consultor-brief.md` → antes `0 1 1`, después `1 0 0`
+- `bash scripts/test-versiones.sh && bash scripts/check-skill-refs.sh && bash plugins/exo/scripts/test-fabrica-contrato.sh && bash plugins/exo/scripts/test-reglas-mod.sh` → exit 0 / PASS (el último corre `claude plugin validate`)
 
 **Review Focus:**
 - brainstorm: la línea 159 (YAGNI) se sustituye por la regla, no se suma; la regla va en el párrafo «Enfoques» de § Proceso y en § Tamaño del trabajo (l. 109), con la condición de instrumento o gate. Builder check: comprueba si la línea es concreta o boilerplate, sin añadir preguntas al usuario.
@@ -77,6 +79,8 @@ Puntos 1-12, 12b, 18 y 19 de la spec (el 17 se quitó).
   - § Informe final y `campana.md` § Al terminar: si se eligió algo mayor, `Ruling: elegí X sobre Y — no basta porque… — coste si está mal`, el primero si es puerta de un sentido; si se eligió la simple, una línea. El `mas_simple` va al mismo sitio.
   - `campana.md` paso 3 (l. 59-60): anota `contraste.mas_simple` en `.fabrica/notas.md`, sin reflowear la línea del `jq '(.result // .)…'` (l. 54), que `chk_cadena` busca literal. Paso 6: la siguiente apuesta es la más pequeña que prueba algo nuevo.
 - Versión: los tres JSON a 1.44.0 (`test-versiones.sh` exige plugin == codex == marketplace).
+- Punto 20: en `brainstorm` § Después del diseño (l. 149) desaparece el «Si la spec descansa en hechos comprobables»: en tamaño proyecto, consultor fresco siempre antes del gate de review del usuario; saltarla lo decide el usuario. En `plan` § Self-review y handoff (guiado), tras `--lint` y antes de pedir confirmación, consultor fresco que ejecuta las Verificaciones que no mutan y anota el «antes». El checklist 1-5 sigue.
+- Punto 21: `agents/consultor.md` `model: fable`; en `consultor-brief.md` (l. 18-19, 28, 90) `model` solo para bajar a sonnet en consultas baratas y reversibles. Coherente con el punto 18 en el mismo fichero: no lo pises.
 
 ### Task 2: Workflows de campaña
 

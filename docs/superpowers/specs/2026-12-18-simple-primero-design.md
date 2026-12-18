@@ -145,6 +145,41 @@ sitios la reformulan en una o dos frases adaptadas a su lector.
     quedándose con la mejor aunque sea la suya. Sustituye «Añade otras si las
     ves mejores», que ancla al consultor en las opciones del orquestador.
 
+### Proceso: review fresca y modelo del consultor (de la meta-review de esta sesión)
+
+*No son de #320: salen de la meta-review de esta sesión, en la que Paul tuvo que pedir a mano 4 de sus 9 intervenciones una review del consultor, y todos los consultores corrieron en sonnet. Paul decidió meterlos en este PR.*
+
+20. Review fresca siempre, no a juicio del autor.
+    - `brainstorm/SKILL.md` § Después del diseño (l. 149): «Si la spec
+      descansa en hechos comprobables…» deja de ser condicional. En tamaño
+      **proyecto**, consultor fresco con `consultor-brief.md` siempre, antes
+      del gate de review del usuario. Saltarla lo decide el usuario, no el
+      agente; no se dice «verificado» sin nombrar quién verificó y sobre qué
+      texto.
+    - `plan/SKILL.md` § Self-review y handoff (flujo guiado): tras `task-dag
+      --lint` y antes de pedir confirmación, consultor fresco contra la spec
+      y el repo que ejecuta las Verificaciones que no mutan y anota su
+      resultado «antes». Hoy dice «checklist propio (no dispatch)».
+    - Invalidación: si de las 5 próximas reviews de spec o plan, 4 o más
+      vuelven sin ninguna corrección aplicada, vuelve a ser condicional. En
+      esta sesión dieron 2, 3 y una pasada Fable con 5 correcciones.
+21. Modelo del consultor fijado donde se despacha.
+    - `plugins/exo/agents/consultor.md:4`: `model: sonnet` → `model: fable`.
+      Hoy se contradicen tres fuentes: el frontmatter (sonnet), la plantilla
+      («omítelo para el sonnet por defecto») y el perfil de Paul («todas mis
+      decisiones… por un filtro de un consultor fable»). La política de
+      modelos vive en el código que despacha, como en #318.
+    - `consultor-brief.md` (l. 18-19, 28, 90): `model` solo para **bajar** a
+      sonnet en consultas baratas y reversibles; por defecto, el del agente.
+    - Scouts, builder check y ejecutores siguen en sonnet.
+    - Comprobado: `claude plugin validate` acepta `model: fable`, pero
+      también un nombre inventado, así que no discrimina. Que el runtime
+      despache de verdad en Fable desde el frontmatter es [sin dato]: se
+      comprueba tras instalar 1.44.0, despachando un `exo:consultor` sin
+      `model` y leyendo `.message.model` en el `subagents/*.jsonl` de la
+      sesión. Si no es Fable, la plantilla pasa a exigir `model: fable`
+      explícito.
+
 ### Versión
 
 19. Subir `version` de 1.43.0 a 1.44.0 en los tres ficheros que
