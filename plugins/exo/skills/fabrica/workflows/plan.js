@@ -1,7 +1,7 @@
 export const meta = {
   name: 'fabrica-plan',
   description: 'Fábrica: de una idea a un plan de versión ya cerrado (prior art, divergencia, plan, ataque de premisas y cierre)',
-  whenToUse: 'Fase de planificación del skill exo:fabrica. args: {idea, estado?, notas?, caro?}',
+  whenToUse: 'Fase de planificación del skill exo:fabrica. args: {idea, estado?, notas?, caro?, skill?}',
   phases: [
     { title: 'Prior art', detail: 'dos scouts en paralelo: el propio repo y lo que existe fuera' },
     { title: 'Divergir', detail: 'lo obvio y las ideas que lo contradicen' },
@@ -114,7 +114,8 @@ const PLAN = {
       },
     },
     receta: { type: 'string', description: 'cómo arrancar y usar el producto: comandos exactos, puerto, dispositivo o binario' },
-    congelados: { type: 'array', items: { type: 'string' }, description: 'rutas del repo que nadie debe modificar para pasar: fixtures de medición, contratos, datos esperados' },
+    congelados: { type: 'array', items: { type: 'string' }, description: 'rutas del repo que nadie debe modificar para pasar: fixtures de medición, contratos, datos esperados. Nunca .fabrica/arreglos.md, que crece en cada arreglo' },
+    verificacion: { type: 'array', items: { type: 'string' }, description: 'comandos que el CI del repo corre (lint, tests, build), tal cual, desde la raíz del repo' },
     pide_aprobacion: { type: 'array', items: { type: 'string' }, description: 'pasos que tocan datos de producción, secretos, publicación en tiendas, gasto o historial de main' },
   },
 }
@@ -213,7 +214,8 @@ Qué entregas:
 - Una tarea final de extremo a extremo que recorra la apuesta con el producto arrancado y cuyo test se demuestre rompiendo el código a propósito y viéndolo caer.
 - Los INVARIANTE que traiga el prior art del repo o las notas son restricciones: la tarea que toque esa zona lo nombra en su brief.
 - Entre cinco y doce escenarios de aceptación: historias de uso de principio a fin que un evaluador recorrerá usando el producto de verdad. Los ejecutores no los verán. Incluye los caminos feos (sin red, datos vacíos, entrada absurda) y al menos uno, marcado con apuesta: true, que solo pase si la apuesta funciona. Cada "se_cumple_si" tiene que poder decidirse mirando el producto, sin interpretación: el evaluador puntúa exactamente lo escrito.
-- "congelados": los ficheros que nadie debe modificar para que algo pase (fixtures de medición, contratos, datos esperados). Vacío si no hay.
+- "congelados": los ficheros que nadie debe modificar para que algo pase (fixtures de medición, contratos, datos esperados). Vacío si no hay. No pongas .fabrica/arreglos.md: es la bitácora del bucle y crece en cada arreglo. Tampoco un guion de una versión anterior que esta versión tenga que cambiar a propósito: dilo en la tarea que lo cambia.
+- "verificacion": los comandos que el CI del repo corre (lint, tests, build), sacados de .github/workflows, Makefile o package.json, tal cual. Se correrán sobre el commit evaluado y en rojo impiden mergear. Vacío si el repo no tiene ninguno.
 - La receta exacta para arrancar y usar el producto.
 - Las decisiones de gusto. Antes de tomarlas busca si el dueño ya dejó escrita su preferencia: exo search "<tema>". Si hay nota, cítala por su ruta. Si no la hay, elige lo mínimo y reversible y dilo.
 - Los pasos que tocan datos de producción, secretos, publicación en tiendas, gasto en servicios de pago o el historial de main: van en pide_aprobacion y fuera de las tareas.
@@ -281,7 +283,13 @@ log(`Plan cerrado: ${tareas.length} tareas, ${escenarios.length} escenarios, ${a
 return {
   plan: cerrado,
   escenarios,
-  build: { tareas: tareas.map(t => ({ id: t.id, ola: t.ola })), ids: escenarios.map(e => e.id) },
+  build: {
+    tareas: tareas.map(t => ({ id: t.id, ola: t.ola })),
+    ids: escenarios.map(e => e.id),
+    congelados: (cerrado.congelados || []).filter(f => f !== '.fabrica/arreglos.md'),
+    verificacion: cerrado.verificacion || [],
+  },
+  skill: a.skill ? String(a.skill) : '',
   contraste: ataque
     ? { mas_debil: ataque.mas_debil, prueba: ataque.prueba, resultado_prueba: ataque.resultado_prueba, aplicados, sin_aplicar }
     : { sin_contrastar: true, aplicados, sin_aplicar },

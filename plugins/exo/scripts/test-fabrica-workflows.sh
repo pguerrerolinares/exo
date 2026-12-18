@@ -53,7 +53,7 @@ sin_texto() { # salida texto regex-labels [no]
     | .label' "$1"
 }
 
-EJEC='^(tarea|integrar|arreglo|rediseño):'
+EJEC='^(tarea|integrar|arreglo|rediseño|checks):'
 
 # Falla (devuelve 1) imprimiendo los labels que no llevan su bloque de Límites.
 limites_ok() { # dir-wf script salida args...
@@ -88,6 +88,11 @@ if [ "$n" -ge 5 ]; then ok "plan_emite_5_prompts_o_mas ($n)"; else fail "plan_em
 sandbox "$WF" plan.js "$TMP/plan-str.json" --args "$ARGS_PLAN" --args-string; rc=$?
 check plan_args_string_exit0 0 "$rc"
 check plan_args_string_devuelve_build true "$(jq '.ok and (.result.build | has("tareas") and has("ids"))' "$TMP/plan-str.json")"
+
+GUION_PLAN_CV='{"planner":{"objetivo_version":"o","apuesta":"a","receta":"r","tareas":[{"id":"T1","titulo":"t","brief":"b","ficheros":["f"],"hecho":"h","ola":1}],"escenarios":[{"id":"e1","historia":"h","pasos":["p"],"se_cumple_si":"s"}],"congelados":[".fabrica/arreglos.md","fix.json"],"verificacion":["make test"]},"deductivo":{"mas_debil":"m","prueba":"p","resultado_prueba":"r","cambios":[]}}'
+printf '%s' "$GUION_PLAN_CV" >"$TMP/guion-plan-cv.json"
+sandbox "$WF" plan.js "$TMP/plan-cv.json" --args "$(jq -c '. + {skill: "sello"}' <<<"$ARGS_PLAN")" --guion "$TMP/guion-plan-cv.json"
+check plan_build_lleva_congelados_sin_bitacora_y_verificacion '[["fix.json"],["make test"],"sello"]' "$(jq -c '.result | [.build.congelados, .build.verificacion, .skill]' "$TMP/plan-cv.json")"
 
 # --- build.js
 sandbox "$WF" build.js "$TMP/verde.json" --args "$ARGS_BUILD" --guion "$DATA/build-verde.json"; rc=$?
@@ -167,6 +172,53 @@ bucle hielo2 "$SOLO_BUCLE" "$(jq -nc --argjson e "$EV_VERDE" '{"evaluador:1": ($
 check congelados_sobreviven_al_evaluador_muerto '["fix.json"]' "$(res hielo2 .continuar.congelados)"
 check verde_sin_pendientes '[[],false,""]' "$(jq -c '.result | [.pendientes, .reanudable, .corte]' "$TMP/verde.json")"
 
+# «roto» bloquea: dispara arreglo y, sin cerrarse, no es mergeable.
+ROTO='{"clave":"purga-negativa","que":"borra de más","gravedad":"roto","reproduccion":"purgar --dias -5"}'
+bucle roto "$SOLO_BUCLE" "$(jq -nc --argjson e "$EV_VERDE" --argjson h "$ROTO" '{"evaluador:1": ($e | .hallazgos = [$h]), "arreglo:1": null}')"
+check roto_bloquea_y_pide_arreglo '[false,["purga-negativa"],true]' "$(res roto '[.mergeable, .bloqueantes, (.corte | contains("arreglador"))]')"
+check gravedades_definidas_en_el_prompt true "$(jq '.prompts[0].prompt | contains("roto, una función prometida no hace lo que dice") and contains("Todas menos molesto impiden mergear")' "$TMP/roto.json")"
+
+# Un árbol sucio es pendiente: el arreglador recibe la orden de commitear lo generado.
+bucle sucio "$SOLO_BUCLE" "$(jq -nc --argjson e "$EV_VERDE" '{"evaluador:1": ($e | .limpio = false), "arreglo:1": {estado: "hecho", resumen: "r"}, "evaluador:2": ($e | .commit = "c2")}')"
+check sucio_lanza_arreglo_y_cierra_limpio '["evaluador:1 arreglo:1 evaluador:2",true]' "$(jq -c '[([.prompts[].label] | join(" ")), .result.mergeable]' "$TMP/sucio.json")"
+check sucio_el_arreglo_pide_commitear true "$(jq '.prompts[] | select(.label == "arreglo:1") | .prompt | contains("cambios sin commitear") and contains("git status --short vacío")' "$TMP/sucio.json")"
+
+# Congelados: llegan a quien construye, arregla y evalúa desde el principio; la bitácora nunca es congelado.
+CONG="$(jq -c '. + {congelados: ["fix.json", ".fabrica/arreglos.md"], base: "b0"}' "$DATA/args-build.json")"
+bucle cong "$CONG" "$(cat "$DATA/build-verde.json")"
+check congelados_en_tarea_y_evaluador '[true,true,true]' "$(jq -c '[(.prompts[] | select(.label == "tarea:T1") | .prompt | contains("congelados del plan, que nadie modifica para que algo pase: fix.json.") and contains("git diff --cached --stat -- fix.json")),
+  (.prompts[] | select(.label == "evaluador:1") | .prompt | contains("Congelados del plan: fix.json.") and contains("git diff --stat b0 HEAD -- fix.json .fabrica/arreglos.md")),
+  (.prompts[] | select(.label == "tarea:T1") | .prompt | contains(".fabrica/arreglos.md solo crece"))]' "$TMP/cong.json")"
+check bitacora_no_es_congelado false "$(jq '.prompts[] | select(.label == "tarea:T1") | .prompt | test("modifica para que algo pase: [^\\n]*arreglos\\.md\\. Antes")' "$TMP/cong.json")"
+check tarea_termina_limpia true "$(jq '.prompts[] | select(.label == "tarea:T1") | .prompt | contains("git status --short vacío")' "$TMP/cong.json")"
+
+# Un congelado que sigue tocado tras pedir que se devuelva corta: otra ronda solo lo revertiría.
+HIELO_EV="$(jq -c '.congelados_tocados = ["fix.json"]' <<<"$EV_VERDE")"
+bucle conflicto "$SOLO_BUCLE" "$(jq -nc --argjson e "$HIELO_EV" '{"evaluador:1": $e, "arreglo:1": {estado: "hecho", resumen: "r"}, "evaluador:2": ($e | .commit = "c2")}')"
+check congelado_persistente_corta '["evaluador:1 arreglo:1 evaluador:2",false,true]' "$(jq -c '[([.prompts[].label] | join(" ")), .result.mergeable, (.result.corte | contains("congelados en conflicto con la versión: fix.json"))]' "$TMP/conflicto.json")"
+bucle devuelto "$SOLO_BUCLE" "$(jq -nc --argjson e "$HIELO_EV" --argjson v "$EV_VERDE" '{"evaluador:1": $e, "arreglo:1": {estado: "hecho", resumen: "r"}, "evaluador:2": ($v | .commit = "c2")}')"
+check congelado_devuelto_es_mergeable '[true,""]' "$(res devuelto '[.mergeable, .corte]')"
+
+# Checks del repo al cierre, sobre el commit evaluado.
+VER="$(jq -c '. + {verificacion: ["ruff check .", "pytest"], skill: "skill exo 9.9.9 plan.js:aaaa build.js:bbbb"}' "$DATA/args-build.json")"
+checks() { # nombre respuesta-checks
+  bucle "$1" "$VER" "$(jq -c --argjson c "$2" '. + {"checks:repo": $c}' "$DATA/build-verde.json")"
+}
+checks chverde '{"commit":"c1","resultados":[{"cmd":"ruff check .","ejecutado":true,"exit":0},{"cmd":"pytest","ejecutado":true,"exit":0}]}'
+check checks_verdes_mergeable_y_sello '[true,"skill exo 9.9.9 plan.js:aaaa build.js:bbbb",2]' "$(res chverde '[.mergeable, .skill, (.checks | length)]')"
+check checks_prompt_fuerza_ejecucion_real true "$(jq '.prompts[] | select(.label == "checks:repo") | .prompt | contains("ruff check .") and contains("--rerun-tasks") and contains("c1")' "$TMP/chverde.json")"
+checks chrojo '{"commit":"c1","resultados":[{"cmd":"ruff check .","ejecutado":true,"exit":1},{"cmd":"pytest","ejecutado":true,"exit":0}]}'
+check checks_rojos_bloquean '[false,"checks del repo en rojo: ruff check ."]' "$(res chrojo '[.mergeable, .motivo]')"
+checks chbase '{"commit":"c1","resultados":[{"cmd":"ruff check .","ejecutado":true,"exit":1,"rojo_en_base":true},{"cmd":"pytest","ejecutado":true,"exit":0}]}'
+check checks_rojos_en_base_informan_sin_bloquear '[true,["ruff check ."]]' "$(res chbase '[.mergeable, .checks_rojos_en_base]')"
+checks chnocorre '{"commit":"c1","resultados":[{"cmd":"ruff check .","ejecutado":true,"exit":0}]}'
+check checks_sin_ejecutar_bloquean '[false,"checks del repo sin ejecutar: pytest"]' "$(res chnocorre '[.mergeable, .motivo]')"
+checks chotro '{"commit":"zz","resultados":[{"cmd":"ruff check .","ejecutado":true,"exit":0},{"cmd":"pytest","ejecutado":true,"exit":0}]}'
+check checks_sobre_otro_commit_bloquean false "$(res chotro .mergeable)"
+checks chmuerto 'null'
+check checks_muertos_bloquean_y_reanudan '[false,true]' "$(res chmuerto '[.mergeable, .reanudable]')"
+check sin_verificacion_no_hay_checks false "$(jq '[.prompts[].label] | any(. == "checks:repo")' "$TMP/verde.json")"
+
 # El worktree de una tarea puede ir por delante de la versión (nace del remoto): mezcla, no exige fast-forward.
 check tarea_aislada_no_exige_ff 'false true' "$(jq -r '.prompts[] | select(.label == "tarea:T1") | .prompt | "\(contains("--ff-only")) \(contains("git merge --no-edit worktree-fabrica-v1"))"' "$TMP/verde.json")"
 check todos_paran_sus_procesos "" "$(sin_texto "$TMP/reincide.json" 'para por su PID los procesos que hayas arrancado' '.')"
@@ -215,6 +267,12 @@ sed -i 's/^let a = args || {}$/Date.now()\n&/' "$COPIA/plan.js"
 sandbox "$COPIA" plan.js "$TMP/mut2.json" --args "$ARGS_PLAN"; rc=$?
 check mutacion_date_now_exit1 1 "$rc"
 check mutacion_date_now_nombra_api true "$(jq '.error | contains("Date.now")' "$TMP/mut2.json")"
+
+cp "$WF/build.js" "$COPIA/build.js"
+sed -i "s/^const BLOQUEA = \['perdida_datos', 'seguridad', 'regresion', 'roto'\]/const BLOQUEA = ['perdida_datos', 'seguridad', 'regresion']/" "$COPIA/build.js"
+printf '%s' "$(jq -nc --argjson e "$EV_VERDE" --argjson h "$ROTO" '{"evaluador:1": ($e | .hallazgos = [$h]), "arreglo:1": null}')" >"$TMP/mut3.guion"
+sandbox "$COPIA" build.js "$TMP/mut3.json" --args "$SOLO_BUCLE" --guion "$TMP/mut3.guion"
+check mutacion_roto_fuera_de_bloquea_es_mergeable true "$(jq '.result.mergeable' "$TMP/mut3.json")"
 
 printf '\n%d pass, %d fail\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

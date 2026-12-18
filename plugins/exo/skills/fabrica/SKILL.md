@@ -157,6 +157,9 @@ construir, evaluar, arreglar, decidir) y los Workflows de `workflows/`.
 Invocar este skill pidiendo campaña es la autorización para lanzar los dos
 Workflows (`workflows/plan.js` y `workflows/build.js`). «Qué decides tú» y
 «Pide aprobación antes de» valen igual; el cierre sigue `## Cierre`.
+Los Workflows salen del directorio base del Skill invocado, nunca de una
+versión elegida a mano en la caché de plugins, y la campaña deja su sello de
+versión en `.fabrica/notas.md` (`campana.md`, paso 1).
 
 ## Cierre
 

@@ -55,7 +55,7 @@ sin_texto() { # salida regex texto
     | select((.prompt | gsub("\\s+"; " ")) | contains($t) | not) | .label' "$1"
 }
 
-EJEC='^(tarea|integrar|arreglo|rediseño):'
+EJEC='^(tarea|integrar|arreglo|rediseño|checks):'
 ARGS_PLAN="$(cat "$DATA/args-plan.json")"
 
 # Guion de plan.js con tres tareas en dos olas y tres escenarios, para que lo que plan entrega encaje con build-verde.
@@ -109,7 +109,7 @@ chk_cadena() { # skill-dir
   [ "$ns" = 0 ] || return 1
 
   local args
-  args="$(jq -c --slurpfile r "$w/g-plano.json" '. + {tareas: $r[0].build.tareas, ids: $r[0].build.ids}' "$DATA/args-build.json")"
+  args="$(jq -c --slurpfile r "$w/g-plano.json" '. + $r[0].build' "$DATA/args-build.json")"
   guion_reincide "$DATA/build-verde.json" >"$w/guion-reincide.json"
   sandbox "$scratch" build.js "$w/verde.json" --args "$args" --guion "$DATA/build-verde.json" || { echo "build.js (verde) no termina: $(jq -r '.error' "$w/verde.json")"; return 1; }
   sandbox "$scratch" build.js "$w/reincide.json" --args "$args" --guion "$w/guion-reincide.json" || { echo "build.js (reincide) no termina: $(jq -r '.error' "$w/reincide.json")"; return 1; }
