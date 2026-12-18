@@ -41,7 +41,9 @@ Subagent (exo:executor):
        con `red-witness` ANTES de tocar el código (debe fallar) y otra vez al
        acabar (debe pasar); si antes del cambio ya pasa, no demuestra nada:
        busca una reproducción efímera que sí falle (un script en tu `mktemp
-       -d`, sin commitear) o dilo en el report. Corre el RED con
+       -d`, sin commitear); si no hay nada que pueda fallar antes (refactor
+       sin cambio de conducta, prosa), escribe en el report `sin testigo:
+       <por qué>`: declararlo es una salida válida, callarlo no. Corre el RED con
        `red-witness <cmd>` (`[SCRIPTS]/red-witness`; sin pipe y sin tirar su
        stderr: su última línea, `exo-red-witness exit=N`, es el testigo que
        el hook anota con tu agent_id; sale con el exit real y deja copia en

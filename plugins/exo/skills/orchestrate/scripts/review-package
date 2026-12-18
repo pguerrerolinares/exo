@@ -780,13 +780,13 @@ tests_seccion() {
         | grep -Ec '^\+[[:space:]]*(#\[([a-z_]+::)?test([^a-z_]|$)|@(Parameterized)?Test([^A-Za-z]|$)|(async[[:space:]]+)?def test_)' || true)
   if [ "$pl" -gt 0 ]; then rz="$(razon "$tl" "$pl"):1"; else rz="sin producción"; fi
   echo "TESTS: ${tl} líneas de test / ${pl} de producción = ${rz} — ${nt} test(s) añadido(s)"
-  echo "(test = ficheros de test del diff${inl:+ + ${inl} líneas inline tras \`#[cfg(test)]\`}; producción = el resto. Base de exo: p50 0,9 · p75 2,1 · p90 4,3. La proporción dispara el delta-kill, no es veredicto.)"
+  echo "(test = ficheros de test del diff$([ "$inl" -gt 0 ] && echo " + ${inl} líneas inline tras \`#[cfg(test)]\`"); producción = el resto. Base de exo: p50 0,9 · p75 2,1 · p90 4,3. La proporción dispara el delta-kill, no es veredicto.)"
 
   if [ "$tl" -le "$TESTS_MIN_LINEAS" ] || [ "$tl" -le $((TESTS_MAX_RATIO * pl)) ]; then
     echo "DELTA-KILL: no disparado (umbral: más de ${TESTS_MAX_RATIO}:1 y más de ${TESTS_MIN_LINEAS} líneas de test)"; return 0
   fi
   if [ "$pl" -eq 0 ]; then echo "DELTA-KILL: no aplica (diff sin producción que mutar)"; return 0; fi
-  local re='^MUTACIÓN: ([0-9]+)/([0-9]+) ' c1 t1 c2 t2 o2 l2 nota=""
+  local re='^MUTACIÓN: ([0-9]+)/([0-9]+) ' c1 t1 c2 t2 l2 nota=""
   if ! [[ "$mut1" =~ $re ]]; then
     echo "DELTA-KILL: no disponible (mutación con los tests del diff: ${mut1#MUTACIÓN: })"; return 0
   fi
@@ -794,8 +794,13 @@ tests_seccion() {
   if [ "$nf" -eq 0 ]; then
     echo "DELTA-KILL: no disponible (las ${inl} líneas de test son inline: no se pueden separar de producción)"; return 0
   fi
-  o2=$(MUT_SIN_TESTS=1 mutacion "$head" 2>/dev/null) || true
-  l2=${o2%%$'\n'*}
+  # A fichero y en este shell (no en $(…)): así el trap limpia el worktree temporal si
+  # matan el package a mitad. mutacion pisa MUT_AVISO: se guarda el de la primera corrida.
+  local aviso1=${MUT_AVISO:-} f2
+  f2=$(mktemp) || { echo "DELTA-KILL: no disponible (sin fichero temporal)"; return 0; }
+  MUT_SIN_TESTS=1 mutacion "$head" > "$f2" 2>/dev/null || true
+  MUT_AVISO=$aviso1
+  l2=$(head -n 1 "$f2"); rm -f "$f2"
   if ! [[ "$l2" =~ $re ]]; then
     echo "DELTA-KILL: no disponible (mutación con los tests de BASE: ${l2#MUTACIÓN: })"; return 0
   fi
@@ -805,6 +810,7 @@ tests_seccion() {
   fi
   case "$mut1" in *"IC95 ["*) nota="${nota} Sobre una muestra de mutantes." ;; esac
   [ "$inl" -gt 0 ] && nota="${nota} Las ${inl} líneas inline quedan fuera: no se pueden separar."
+  case "$mut1" in *"sin score"*) nota="${nota} Hay proyectos sin score: el delta no los cubre." ;; esac
   echo "DELTA-KILL: $((c1 - c2)) mutante(s) (con los tests del diff: ${c1}/${t1}; con los tests de BASE: ${c2}/${t2}).${nota}"
   if [ "$c1" -eq "$c2" ]; then
     echo "DELTA-KILL candidato delete-test: los tests añadidos o cambiados en este diff no matan ningún mutante que los de BASE no maten ya. Ficheros:"
@@ -831,8 +837,9 @@ normativos() {
     BEGIN { re = "(^|[^a-z0-9_])(nunca|jamás|siempre|never|always|must|do not|don\047?t|no deben?|prohibid[oa]s?|obligatori[oa]s?)([^a-z0-9_]|$)" }
     function limpia(s) { gsub(/^[ \t]+|[ \t\r]+$/, "", s); return s }
     /^diff --git/ { inh = 0; next }
-    !inh && /^--- / { fo = substr($0, 7); next }
-    !inh && /^\+\+\+ / { fn = substr($0, 7); next }
+    # git añade un TAB al final de la ruta cuando lleva espacios
+    !inh && /^--- / { fo = substr($0, 7); sub(/\t$/, "", fo); next }
+    !inh && /^\+\+\+ / { fn = substr($0, 7); sub(/\t$/, "", fn); next }
     /^@@ / {
       inh = 1
       if (match($0, /-[0-9]+/)) lo = substr($0, RSTART + 1, RLENGTH - 1) + 0
@@ -843,8 +850,9 @@ normativos() {
     inh && /^\+/ { t = limpia(substr($0, 2)); if (tolower(t) ~ re) { na++; A[na] = fn ":" ln; TA[na] = t; ca[t]++ } ln++; next }
     END {
       for (t in ca) if (t in cb) { m = (ca[t] < cb[t]) ? ca[t] : cb[t]; ma[t] = m; mb[t] = m; mov += m }
-      for (i = 1; i <= na; i++) { t = TA[i]; if (ma[t] > 0) { ma[t]--; continue } o[++no] = "+ " A[i] ": " substr(t, 1, 200) ; ka++ }
+      # Las borradas primero: son el caso peligroso y no deben caer en el truncado.
       for (i = 1; i <= nb; i++) { t = TB[i]; if (mb[t] > 0) { mb[t]--; continue } o[++no] = "- " B[i] ": " substr(t, 1, 200); kb++ }
+      for (i = 1; i <= na; i++) { t = TA[i]; if (ma[t] > 0) { ma[t]--; continue } o[++no] = "+ " A[i] ": " substr(t, 1, 200) ; ka++ }
       printf "NORMATIVOS: %d añadida(s), %d borrada(s)%s\n", ka, kb, (mov ? sprintf(" (%d movida(s) sin cambio, no listadas)", mov) : "")
       for (i = 1; i <= no && i <= max; i++) print o[i]
       if (no > max) printf "… (+%d más)\n", no - max
@@ -921,13 +929,16 @@ trap 'exit 130' INT
   echo
   echo "## MUTACIÓN"
   # A fichero y no a $(…): mutacion deja MUT_AVISO en una global.
-  PKG_TMP=$(mktemp)
-  mutacion "$head" > "$PKG_TMP" || echo "MUTACIÓN: no disponible (error interno)" > "$PKG_TMP"
-  cat "$PKG_TMP"
+  if PKG_TMP=$(mktemp); then
+    mutacion "$head" > "$PKG_TMP" || echo "MUTACIÓN: no disponible (error interno)" > "$PKG_TMP"
+  else
+    PKG_TMP=""; echo "MUTACIÓN: no disponible (sin fichero temporal)"
+  fi
+  [ -z "$PKG_TMP" ] || cat "$PKG_TMP"
   if [ -n "${MUT_AVISO:-}" ]; then echo "MUTACIÓN aviso: ${MUT_AVISO}"; fi
   echo
   echo "## TESTS"
-  tests_seccion "$(head -n 1 "$PKG_TMP")" || echo "TESTS: no disponible (error interno)"
+  tests_seccion "$([ -z "$PKG_TMP" ] && echo 'MUTACIÓN: no disponible (sin fichero temporal)' || head -n 1 "$PKG_TMP")" || echo "TESTS: no disponible (error interno)"
   echo
   echo "## NORMATIVOS"
   normativos || echo "NORMATIVOS: no disponible (error interno)"

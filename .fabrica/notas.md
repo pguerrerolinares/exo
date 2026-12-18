@@ -68,3 +68,19 @@ Encargo: revisar, analizar y solventar los huecos de la captura automática. Med
 - El barrendero nuevo sobre sesiones reales (no se ha barrido nada con 0.22.0: barrer escribe en la KB real).
 - El paso 3b de `/distill` ejecutado por un agente sobre la KB real.
 - CI remoto; Windows/macOS (el detector usa `git log` y `fs::canonicalize`, sin código por plataforma).
+
+## exo poda lo que acumula (2026-12-18, carril pequeño en dos PRs, plugin 1.41.0 y 1.42.0)
+
+Encargo: que el plugin deje de acumular tests de relleno, reglas duras sin check y comentarios normativos. Spec: `docs/superpowers/specs/2026-12-18-poda-lo-que-acumula-design.md` (Enfoques, Rulings e invalidación pre-registrada).
+
+### Visto correr
+- PR 1: `test-task-dag` 47/47, `test-red-gate` 22/22, `test-review-package` 95/95, el resto de `plugins/exo/scripts/test-*.sh` y los gates de `scripts/`.
+- PR 2: `cargo fmt`, `clippy -D warnings`, `cargo test` entero; `exo rules --coverage` sobre la KB real: 186 reglas, 0 con `check:`.
+- `evals/poda-normativos`: 4 corridas (sonnet, 2 con sección y 2 sin), 4/4 adjudicadas y correctas en todas. No distingue brazos.
+
+### No visto correr
+- `evals/poda-tests` (preparado, sin correr). El delta-kill con una herramienta real (solo el stub de cargo-mutants). La conducta de `exo:tdd`, `exo:plan`, implementer y `/distill` con los textos nuevos.
+
+### Review y evaluación
+- Evaluador fresco: **6/6** sobre 7c2f731. Un defecto (TAB tras rutas con espacios en `## NORMATIVOS`), arreglado.
+- Reviewer fresco: 0 Critical, 1 Important, 8 Minor. El Important era una segunda banda sin salida (`Tests: ninguno` con una `Verificación` que ya pasaba): arreglado con el estado `sin testigo:`. Minor arreglados: M1, M2, M3 (nota), M5, M6, M7. Sin arreglar: M4 (delta negativo si el diff borra tests: sale el número, sin candidato) y M8 (el lint da por buena una `Verificación` sin comando si la línea siguiente trae backticks).

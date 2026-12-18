@@ -97,6 +97,13 @@ también se cubre: una tarea con tests pero sin `red exit≠0` sigue saliendo
 en `red-gate`, y una con `RED: n/a` sin contraste sale como
 `na-sin-contraste`.
 
+Segunda banda, hallada en la review del PR 1: `Tests: ninguno` ∩ «sin
+contraste fallo→pase es Important» ∩ una `Verificación` que ya pasaba antes
+del cambio (refactor, prosa) = fix loop sin salida. Estado nombrado: **`sin
+testigo: <motivo>`**, declarado por el executor en su report; va a
+«desprotegido por decisión» y el orquestador emite el Ruling. Solo es
+Important que el report calle.
+
 ## Frente 2 — comentarios normativos (PR 1)
 
 - `review-package`, sección `## NORMATIVOS`: líneas `+` y `-` del diff de

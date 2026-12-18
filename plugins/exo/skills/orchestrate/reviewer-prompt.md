@@ -154,8 +154,12 @@ Subagent (general-purpose):
     (o `n/a`), el plan decidió no testear esa tarea. Ahí un ítem de Review
     Focus sin test no es Missing: va a la sección «Desprotegido por
     decisión» del report, informativo, y no cuenta en C/I/M. Comprueba en su
-    lugar que el report trae la `Verificación` fallando antes del cambio y
-    pasando después; si falta ese contraste, eso sí es Important.
+    lugar el testigo: el report trae la `Verificación` (o una reproducción
+    efímera) fallando antes del cambio y pasando después. Si el report
+    declara que no hay nada que pueda fallar antes (un refactor, un cambio
+    de prosa: la `Verificación` ya pasaba), tampoco es un finding: va a
+    «Desprotegido por decisión» como `sin testigo: <lo que declara>`. Solo
+    es Important que el report calle: ni contraste ni declaración.
 
     Si un requirement no se puede verificar solo con este diff (vive en
     código sin cambios o cruza tareas), repórtalo como ⚠️ en vez de

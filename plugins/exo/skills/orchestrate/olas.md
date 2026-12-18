@@ -124,7 +124,10 @@ orquestador (regla única en `SKILL.md`, con `PR-pendiente` si es caro).
   Minor.
 - **Desprotegido por decisión** (tareas con `Tests: ninguno`): un `Ruling:
   T<n> — sin test: <ítem> — <por qué se acepta>` por línea, o conviertes el
-  ítem en un test con un fix. Informativo: no bloquea la tarea.
+  ítem en un test con un fix. Informativo: no bloquea la tarea. Una línea
+  `sin testigo:` (la `Verificación` ya pasaba antes del cambio) es lo mismo:
+  Ruling, no ronda de fix; `red-gate` la habrá logueado como
+  `na-sin-contraste`, y ese recuento es el dato.
 
 Una ronda = un fix + una re-review acotada; **máximo 5 por tarea** (2 en
 modo libre, y luego un executor fresco rehace la tarea: `SKILL.md` § Modo

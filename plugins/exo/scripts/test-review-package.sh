@@ -695,7 +695,7 @@ cierra() { git -C "$r" add -A >/dev/null; git -C "$r" commit -qm head2; HEAD=$(g
 mkbase tbajo
 lineas 10 "fn prod" >> "$r/src/lib.rs"; { echo '#[test]'; echo 'fn t() {}'; lineas 3 "// t"; } > "$r/tests/nuevo.rs"; cierra
 corre "$r" "$(stubs_para tbajo cargo-mutants)"
-if contains "$(sec_tests)" "TESTS: 5 líneas de test / 10 de producción = 0,5:1 — 1 test(s) añadido(s)" \
+if contains "$(sec_tests)" "TESTS: 5 líneas de test / 10 de producción = 0,5:1 — 1 test(s) añadido(s)" && not_contains "$(sec_tests)" "inline" \
    && contains "$(sec_tests)" "DELTA-KILL: no disparado" && [ "$(grep -c '^argv=' "$LOG")" = 1 ]; then pass tests_proporcion_baja; else fail tests_proporcion_baja "$(sec_tests) argv=$(grep -c '^argv=' "$LOG")"; fi
 
 # 3:1 pero 150 líneas o menos: no dispara (los dos umbrales a la vez)
@@ -772,12 +772,24 @@ git -C "$r" rm -q app/src/main/A.kt; git -C "$r" commit -qm del; BASE=$HEAD; HEA
 corre "$r" "$(stubs_para norm2)"
 if contains "$(sec_norm)" "NORMATIVOS: 0 añadida(s), 2 borrada(s)" && contains "$(sec_norm)" "- app/src/main/A.kt:5: // Never write to prod from here"; then pass normativos_fichero_borrado; else fail normativos_fichero_borrado "$(sec_norm)"; fi
 
+# ruta con espacios: git le pone un TAB final en la cabecera del diff; no llega a la lista
+mkrepo normesp ""; r=$REPO
+mkdir -p "$r/dir con espacio"; echo 'x = 1  # never X' > "$r/dir con espacio/a b.py"
+git -C "$r" add -A >/dev/null; git -C "$r" commit -qm h; HEAD=$(git -C "$r" rev-parse HEAD)
+corre "$r" "$(stubs_para normesp)"
+if contains "$(sec_norm)" "+ dir con espacio/a b.py:1: x = 1  # never X"; then pass normativos_ruta_con_espacios; else fail normativos_ruta_con_espacios "$(sec_norm | cat -A | head -3)"; fi
+
 # más de 30: lista truncada con el resto contado
 mkrepo normt ""; r=$REPO
 for i in $(seq 1 35); do echo "x$i = 1  # never $i"; done > "$r/m.py"
 git -C "$r" add -A >/dev/null; git -C "$r" commit -qm h; HEAD=$(git -C "$r" rev-parse HEAD)
 corre "$r" "$(stubs_para normt)"
-if contains "$(sec_norm)" "NORMATIVOS: 35 añadida(s), 0 borrada(s)" && contains "$(sec_norm)" "… (+5 más)" && [ "$(sec_norm | grep -c '^+ ')" = 30 ]; then pass normativos_trunca_a_30; else fail normativos_trunca_a_30 "$(sec_norm | tail -3)"; fi
+echo "y = 1" > "$r/m.py"; echo "z = 1  # nunca Z" > "$r/v.py"; git -C "$r" add -A >/dev/null; git -C "$r" commit -qm v; BASE=$(git -C "$r" rev-parse HEAD)
+for i in $(seq 1 35); do echo "x$i = 1  # never $i"; done > "$r/m.py"; git -C "$r" rm -q v.py
+git -C "$r" add -A >/dev/null; git -C "$r" commit -qm h2; HEAD=$(git -C "$r" rev-parse HEAD)
+corre "$r" "$(stubs_para normt2)"
+# la borrada va primero: no puede caer en el truncado
+if contains "$(sec_norm)" "NORMATIVOS: 35 añadida(s), 1 borrada(s)" && contains "$(sec_norm)" "… (+6 más)" && [ "$(sec_norm | sed -n 3p)" = "- v.py:1: z = 1  # nunca Z" ] && [ "$(sec_norm | grep -c '^+ ')" = 29 ]; then pass normativos_trunca_a_30; else fail normativos_trunca_a_30 "$(sec_norm | tail -3)"; fi
 
 printf '\n%d pass, %d fail\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
