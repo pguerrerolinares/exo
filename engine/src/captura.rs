@@ -691,18 +691,32 @@ fn retoma_de(en: &Entorno, b: &Borrador, ediciones: &[&journal::Registro]) -> Op
         Duration::from_secs(en.seams.git_timeout_s),
     )
     .raiz;
-    let raices = [
-        fs::canonicalize(&raiz).unwrap_or_else(|_| raiz.clone()),
-        raiz,
-    ];
     Some(ediciones.iter().flat_map(|r| &r.paths).any(|p| {
-        let p = Path::new(p);
-        raices.iter().any(|base| {
-            p.strip_prefix(base)
-                .ok()
-                .is_some_and(|rel| entregados.contains(&rel.to_string_lossy().replace('\\', "/")))
-        })
+        bajo_raiz(Path::new(p), &raiz)
+            .is_some_and(|rel| entregados.contains(&rel.to_string_lossy().replace('\\', "/")))
     }))
+}
+
+/// Ruta de `p` relativa a `raiz`, o `None` si cae fuera. Prueba la forma literal y, si no casa,
+/// la canónica: git da la raíz resuelta y con nombres largos, y el harness puede nombrar el
+/// fichero por un symlink (`/tmp` en macOS) o con nombre corto 8.3 (`RUNNER~1` en Windows).
+/// Sin esto la ruta absoluta, con el usuario dentro, acababa en la bandeja de la KB.
+fn bajo_raiz(p: &Path, raiz: &Path) -> Option<PathBuf> {
+    if let Ok(r) = p.strip_prefix(raiz) {
+        return Some(r.to_path_buf());
+    }
+    let raiz = fs::canonicalize(raiz).ok()?;
+    // El fichero puede no existir ya: se canoniza el ancestro más profundo que exista.
+    let mut resto = Vec::new();
+    let mut a = p;
+    loop {
+        if let Ok(mut c) = fs::canonicalize(a) {
+            c.extend(resto.iter().rev());
+            return c.strip_prefix(&raiz).ok().map(Path::to_path_buf);
+        }
+        resto.push(a.file_name()?);
+        a = a.parent()?;
+    }
 }
 
 /// `ts` RFC3339 desplazado `s` segundos (para no repetir el commit del corte anterior).
@@ -1211,7 +1225,7 @@ fn compone_entrada(
         .iter()
         .map(|p| {
             let p = Path::new(p);
-            let r = p.strip_prefix(&base).unwrap_or(p);
+            let r = bajo_raiz(p, &base).unwrap_or_else(|| p.to_path_buf());
             limpia_linea(&r.display().to_string().replace('\\', "/"))
         })
         .filter(|p| !p.is_empty())
@@ -1499,6 +1513,37 @@ pub fn tasa(en: &Entorno, dias: i64, ahora: i64) -> Tasa {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn bajo_raiz_casa_por_un_symlink_y_con_el_fichero_ya_borrado() {
+        let t = tempfile::tempdir().unwrap();
+        let real = t.path().join("real");
+        fs::create_dir_all(real.join("src")).unwrap();
+        let enlace = t.path().join("enlace");
+        std::os::unix::fs::symlink(&real, &enlace).unwrap();
+        // Literal, por el symlink, y con un fichero y un directorio que no existen.
+        assert_eq!(
+            bajo_raiz(&real.join("src/a.txt"), &real),
+            Some("src/a.txt".into())
+        );
+        assert_eq!(
+            bajo_raiz(&enlace.join("src/a.txt"), &real),
+            Some("src/a.txt".into())
+        );
+        assert_eq!(
+            bajo_raiz(&real.join("src/a.txt"), &enlace),
+            Some("src/a.txt".into())
+        );
+        assert_eq!(
+            bajo_raiz(&enlace.join("no/hay/b.txt"), &real),
+            Some("no/hay/b.txt".into())
+        );
+        // Fuera de la raíz no casa, tampoco por un hermano con el mismo prefijo de nombre.
+        fs::create_dir_all(t.path().join("real2")).unwrap();
+        assert_eq!(bajo_raiz(&t.path().join("real2/x"), &real), None);
+        assert_eq!(bajo_raiz(t.path(), &real), None);
+    }
 
     fn caso(trabajo: bool, memoria: &str, razon: Option<&str>) -> Asiento {
         Asiento {
