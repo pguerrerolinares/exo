@@ -21,3 +21,5 @@
 
 **Tests:**
 - `t_uno`: `a` da `b`. Falla si x.
+
+**Verificación:** `cargo test` → verde

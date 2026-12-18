@@ -110,8 +110,9 @@ Prompts en `agentes.md`.
    se arranca y qué salida se espera. Es tu contrato y la base del PR.
 3. **Deductivo sobre el brief.** Subagente fresco. Mientras corre no esperes
    parado: escribe los tests en rojo de lo que no dependa de una premisa
-   dudosa. Al volver, aplica los cambios que traigan evidencia y ajusta esos
-   tests. Se salta solo si el cambio no descansa en ninguna premisa de
+   dudosa (solo los que cacen algo que la suite no caza: `exo:tdd` separa
+   ver fallar de commitear el test). Al volver, aplica los cambios que
+   traigan evidencia y ajusta esos tests. Se salta solo si el cambio no descansa en ninguna premisa de
    librería, plataforma o código ajeno.
 4. **Implementa tú**, con `exo:tdd`, y commitea en tu rama al acabar: la
    review se hace sobre un commit. Si el cambio se parte en dos o tres

@@ -4,6 +4,8 @@
 # Registra cwd, argv y las líneas `+++` del patch en $STUB_LOG y escribe
 # DIR/mutants.out/{outcomes.json,missed.txt}.
 # Env: STUB_SLEEP=<s> duerme; STUB_MODE=garbage escribe un outcomes.json ilegible.
+# STUB_TEST_FILE=<ruta relativa al cwd> + STUB_CAUGHT_SIN=<n>: si ese fichero de test NO
+# está en el árbol (delta-kill: tests en su estado de BASE), caza n de 10 en vez de 8.
 { printf 'cwd=%s\n' "$PWD"; printf 'argv=%s\n' "$*"; } >> "${STUB_LOG:?}"
 [ -n "${STUB_SLEEP:-}" ] && sleep "$STUB_SLEEP"
 out=""
@@ -27,8 +29,8 @@ if [ "${STUB_MODE:-}" = baselinefail ]; then
 J
   exit 4
 fi
-cat > "$out/mutants.out/outcomes.json" <<'J'
-{"total_mutants":10,"caught":8,"missed":2,"timeout":0,"unviable":0,"success":0}
-J
+caught=8
+if [ -n "${STUB_TEST_FILE:-}" ] && [ ! -e "$STUB_TEST_FILE" ]; then caught=${STUB_CAUGHT_SIN:-8}; fi
+printf '{"total_mutants":10,"caught":%d,"missed":%d,"timeout":0,"unviable":0,"success":0}\n' "$caught" "$((10 - caught))" > "$out/mutants.out/outcomes.json"
 printf '%s\n' 'src/lib.rs:3:5: replace add -> i32 with 0' 'src/lib.rs:9:8: replace == with != in cmp' > "$out/mutants.out/missed.txt"
 exit 2

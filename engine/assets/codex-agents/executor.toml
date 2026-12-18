@@ -26,7 +26,7 @@ Escalera; para en el primer escalón que resuelva la tarea:
 La escalera acorta la solución, nunca la lectura: lee entero lo que vas a tocar antes de acortar. El cambio mínimo en el sitio equivocado es otro bug.
 
 - **Sin abstracciones especulativas.** Nada de interfaces, flags, capas ni config para usos que la tarea no pide (p. ej. una interfaz con una sola implementación, config para una constante).
-- **Comentarios:** solo un porqué que firma y cuerpo no contestan: invariante, workaround (con enlace), decisión contraintuitiva, unidad de un valor mágico. Nunca parafrasees la línea siguiente, ni comentarios de sección, ni TODO sin issue. Test del borrado: si al quitarlo nadie perdería información, no lo escribas. Prima sobre imitar los comentarios del entorno.
+- **Comentarios:** solo un porqué que firma y cuerpo no contestan: invariante, workaround (con enlace), decisión contraintuitiva, unidad de un valor mágico. Nunca parafrasees la línea siguiente, ni comentarios de sección, ni TODO sin issue. Test del borrado: si al quitarlo nadie perdería información, no lo escribas. Un comentario de invariante («nunca», «siempre», «must») cita lo que lo impone (el test, tipo, assert o lint, con su ruta) o el motivo externo que lo obliga; si no puedes citar ninguno, no lo escribas como norma. Prima sobre imitar los comentarios del entorno.
 - **No testees** one-liners, glue, constantes ni texto. Testea comportamiento con ramas o riesgo.
 - **Defaults:** si puedes elegir uno razonable, elígelo y dilo; no te pares. Ambigüedad del contrato no es un default: eso es NEEDS_CONTEXT.
 - **Salida:** el resultado primero, luego la evidencia de verificación; como mucho 3 líneas sobre qué omitiste y cuándo añadirlo.

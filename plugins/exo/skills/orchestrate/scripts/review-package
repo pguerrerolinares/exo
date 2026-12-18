@@ -12,7 +12,21 @@
 # El repo es el que dice sdd-repo (el del directorio actual); -C DIR actúa como si se
 # arrancara en DIR, igual que en sdd-workspace.
 #
-# Al final del package va la sección "## MUTACIÓN": mutation testing solo sobre
+# Tras el diff van tres secciones, todas informativas (nunca bloquean):
+#   "## MUTACIÓN"   mutation testing del diff (abajo).
+#   "## TESTS"      proporción de líneas añadidas de test frente a producción y nº de
+#                   tests añadidos. Por encima de 3:1 y con más de 150 líneas de test
+#                   dispara el DELTA-KILL: la mutación otra vez, con los ficheros de test
+#                   del diff en su estado de BASE. Delta 0 = los tests del diff no matan
+#                   ningún mutante que los de BASE no maten ya (candidato `delete-test`).
+#                   La proporción dispara; el veredicto es el delta. Es de conjunto
+#                   (score con y sin), no por test: mutmut 2.x corre con `-x`.
+#   "## NORMATIVOS" líneas añadidas y borradas del diff de producción con vocabulario
+#                   normativo (nunca/never/siempre/always/must/…), para que el reviewer
+#                   adjudique cada una. No lista ficheros de test, de prosa (.md, .txt…) ni de
+#                   config (.yml, .json, .lock: `if: always()` no es una norma).
+#
+# La sección "## MUTACIÓN": mutation testing solo sobre
 # los ficheros de producción del diff (cargo-mutants / mutmut 2.x / stryker).
 # Se muta en un `git worktree add --detach` temporal de HEAD (nunca el árbol del
 # usuario: mutmut 2.x muta en sitio y con un timeout dejaría el código mutado).
@@ -110,6 +124,10 @@ mut_tail() { # crudo: últimas ~20 líneas de los ficheros dados que existan
   for f in "$@"; do [ -f "$f" ] && tail -n 20 "$f"; done
   echo '```'
 }
+
+# Fichero de test: lo usan MUTACIÓN (no se muta), TESTS (proporción) y NORMATIVOS.
+RE_TEST='(^|/)(tests?|__tests__|testdata|fixtures)/|(^|/)src/(test|androidTest)/|(^|/)test_[^/]*$|_tests?\.[^/]*$|\.(test|spec)\.[^/]*$|(^|/)(conftest\.py|tests\.rs)$'
+es_test() { printf '%s\n' "$1" | grep -Eq "$RE_TEST"; }
 
 # git diff inmune a la config del usuario (noprefix, mnemonicPrefix, color, diff externo):
 # el parseo de paths y rangos exige `a/` y `b/` y texto plano. Uso: mut_gitdiff DIR args...
@@ -249,6 +267,22 @@ mut_limpia() {
   return 0
 }
 
+# Delta-kill: deja los ficheros de test del diff como estaban en BASE dentro del
+# worktree temporal $1 (añadidos fuera; modificados y borrados, restaurados). Solo
+# toca ese worktree, que se borra al acabar.
+mut_tests_a_base() {
+  local wt=$1 st f
+  while IFS=$'\t' read -r st f; do
+    [ -n "$f" ] || continue
+    es_test "$f" || continue
+    case "$st" in
+      A) rm -f "$wt/$f" ;;
+      *) mkdir -p "$wt/$(dirname "$f")" && git -C "$wt" show "${base}:${f}" > "$wt/$f" || return 1 ;;
+    esac
+  done < <(mut_gitdiff "$wt" --name-status --no-renames "${base}..${head}" -- ':(top)')
+  return 0
+}
+
 # Manifest más cercano de FICHERO para el ecosistema de su extensión.
 # Imprime "<dir-relativo>|<eco>" ("." = raíz) o nada. Sube hasta la raíz del repo.
 mut_proyecto_de() {
@@ -377,6 +411,9 @@ mut_uno_() {
     R_TEXT="no disponible (worktree: $(printf '%s' "$wterr" | tail -n 1))"; return 0
   fi
   MUT_WT="$tmp/wt"
+  if [ "${MUT_SIN_TESTS:-0}" = 1 ] && ! mut_tests_a_base "$MUT_WT"; then
+    R_TEXT="no disponible (no se pudo llevar los tests a BASE)"; return 0
+  fi
   pd="$MUT_WT"; [ "$dir" != "." ] && pd="$MUT_WT/$dir"
   # stryker necesita las dependencias instaladas: se enlazan las del usuario.
   [ "$eco" = js ] && [ -d "$ud/node_modules" ] && [ ! -e "$pd/node_modules" ] && ln -s "$ud/node_modules" "$pd/node_modules"
@@ -622,7 +659,7 @@ mutacion() {
         *) continue ;;
       esac
     fi
-    printf '%s\n' "$f" | grep -Eq '(^|/)(tests?|__tests__|testdata|fixtures)/|(^|/)src/(test|androidTest)/|(^|/)test_[^/]*$|_tests?\.[^/]*$|\.(test|spec)\.[^/]*$|(^|/)(conftest\.py|tests\.rs)$' && continue
+    es_test "$f" && continue
     cand=$((cand + 1))
     if [ -n "$pr" ]; then pr="$pr|decl"; else pr=$(mut_proyecto_de "$f" "$head"); fi
     [ -n "$pr" ] || continue
@@ -707,6 +744,121 @@ $pr" ;;
   return 0
 }
 
+# Líneas añadidas a FICHERO .rs desde su primer `#[cfg(test)]` (en HEAD) hasta el final:
+# el regex de test no ve los `mod tests` inline de Rust.
+rs_inline() {
+  local n
+  n=$(git -C "$repo" show "${head}:$1" 2>/dev/null | sed -n '/^[[:space:]]*#\[cfg(test)\]/{=;q;}' || true)
+  [ -n "$n" ] || { echo 0; return 0; }
+  mut_gitdiff "$repo" -U0 --no-renames "${base}..${head}" -- ":(top)$1" | awk -v n="$n" '
+    /^@@ / { inh = 1; if (match($0, /\+[0-9]+/)) ln = substr($0, RSTART + 1, RLENGTH - 1) + 0; next }
+    inh && /^\+/ { if (ln >= n) c++; ln++ }
+    END { print c + 0 }'
+}
+
+# "a/b" con un decimal y coma (10,1). b > 0.
+razon() { LC_ALL=C awk -v a="$1" -v b="$2" 'BEGIN { printf "%.1f", a / b }' | tr . ,; }
+
+# Sección TESTS. $1 = primera línea de la sección MUTACIÓN (el score con los tests de HEAD).
+TESTS_MAX_RATIO=3; TESTS_MIN_LINEAS=150
+tests_seccion() {
+  local mut1=$1 a d f i tl=0 pl=0 inl=0 nt tfiles="" nf=0 rz
+  while IFS=$'\t' read -r a d f; do
+    [ -n "$f" ] || continue
+    case "$a" in ''|*[!0-9]*) continue ;; esac   # binario: `-`
+    if es_test "$f"; then
+      tl=$((tl + a))
+      if [ "$a" -gt 0 ]; then tfiles="${tfiles}${f}"$'\n'; nf=$((nf + 1)); fi
+    else
+      i=0
+      case "$f" in *.rs) [ "$a" -gt 0 ] && i=$(rs_inline "$f") ;; esac
+      inl=$((inl + i)); pl=$((pl + a - i))
+    fi
+  done < <(mut_gitdiff "$repo" --numstat --no-renames "${base}..${head}" -- ':(top)' ${EXCL_SPECS[@]+"${EXCL_SPECS[@]}"})
+  tl=$((tl + inl))
+  nt=$(mut_gitdiff "$repo" -U0 --no-renames "${base}..${head}" -- ':(top)' ${EXCL_SPECS[@]+"${EXCL_SPECS[@]}"} \
+        | grep -Ec '^\+[[:space:]]*(#\[([a-z_]+::)?test([^a-z_]|$)|@(Parameterized)?Test([^A-Za-z]|$)|(async[[:space:]]+)?def test_)' || true)
+  if [ "$pl" -gt 0 ]; then rz="$(razon "$tl" "$pl"):1"; else rz="sin producción"; fi
+  echo "TESTS: ${tl} líneas de test / ${pl} de producción = ${rz} — ${nt} test(s) añadido(s)"
+  echo "(test = ficheros de test del diff$([ "$inl" -gt 0 ] && echo " + ${inl} líneas inline tras \`#[cfg(test)]\`"); producción = el resto. Base de exo: p50 0,9 · p75 2,1 · p90 4,3. La proporción dispara el delta-kill, no es veredicto.)"
+
+  if [ "$tl" -le "$TESTS_MIN_LINEAS" ] || [ "$tl" -le $((TESTS_MAX_RATIO * pl)) ]; then
+    echo "DELTA-KILL: no disparado (umbral: más de ${TESTS_MAX_RATIO}:1 y más de ${TESTS_MIN_LINEAS} líneas de test)"; return 0
+  fi
+  if [ "$pl" -eq 0 ]; then echo "DELTA-KILL: no aplica (diff sin producción que mutar)"; return 0; fi
+  local re='^MUTACIÓN: ([0-9]+)/([0-9]+) ' c1 t1 c2 t2 l2 nota=""
+  if ! [[ "$mut1" =~ $re ]]; then
+    echo "DELTA-KILL: no disponible (mutación con los tests del diff: ${mut1#MUTACIÓN: })"; return 0
+  fi
+  c1=${BASH_REMATCH[1]}; t1=${BASH_REMATCH[2]}
+  if [ "$nf" -eq 0 ]; then
+    echo "DELTA-KILL: no disponible (las ${inl} líneas de test son inline: no se pueden separar de producción)"; return 0
+  fi
+  # A fichero y en este shell (no en $(…)): así el trap limpia el worktree temporal si
+  # matan el package a mitad. mutacion pisa MUT_AVISO: se guarda el de la primera corrida.
+  local aviso1=${MUT_AVISO:-} f2
+  f2=$(mktemp) || { echo "DELTA-KILL: no disponible (sin fichero temporal)"; return 0; }
+  MUT_SIN_TESTS=1 mutacion "$head" > "$f2" 2>/dev/null || true
+  MUT_AVISO=$aviso1
+  l2=$(head -n 1 "$f2"); rm -f "$f2"
+  if ! [[ "$l2" =~ $re ]]; then
+    echo "DELTA-KILL: no disponible (mutación con los tests de BASE: ${l2#MUTACIÓN: })"; return 0
+  fi
+  c2=${BASH_REMATCH[1]}; t2=${BASH_REMATCH[2]}
+  if [ "$t1" != "$t2" ]; then
+    echo "DELTA-KILL: no comparable (con los tests del diff: ${c1}/${t1}; con los de BASE: ${c2}/${t2})"; return 0
+  fi
+  case "$mut1" in *"IC95 ["*) nota="${nota} Sobre una muestra de mutantes." ;; esac
+  [ "$inl" -gt 0 ] && nota="${nota} Las ${inl} líneas inline quedan fuera: no se pueden separar."
+  case "$mut1" in *"sin score"*) nota="${nota} Hay proyectos sin score: el delta no los cubre." ;; esac
+  echo "DELTA-KILL: $((c1 - c2)) mutante(s) (con los tests del diff: ${c1}/${t1}; con los tests de BASE: ${c2}/${t2}).${nota}"
+  if [ "$c1" -eq "$c2" ]; then
+    echo "DELTA-KILL candidato delete-test: los tests añadidos o cambiados en este diff no matan ningún mutante que los de BASE no maten ya. Ficheros:"
+    printf '%s' "$tfiles" | head -n 20 | sed 's/^/- /'
+    [ "$nf" -le 20 ] || echo "- … ($((nf - 20)) más)"
+  fi
+  return 0
+}
+
+# Sección NORMATIVOS: líneas `+` y `-` del diff de producción con vocabulario normativo.
+# Cualquier línea, no solo comentarios (los docstrings no llevan prefijo). Una línea que
+# sale idéntica como `+` y como `-` (movida o reindentada) no se lista.
+NORM_MAX=30
+normativos() {
+  local f; local -a fs=()
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    es_test "$f" && continue
+    case "$f" in *.md|*.mdx|*.txt|*.rst|*.adoc|*.yml|*.yaml|*.json|*.lock) continue ;; esac
+    fs+=(":(top)$f")
+  done < <(mut_gitdiff "$repo" --name-only --no-renames "${base}..${head}" -- ':(top)' ${EXCL_SPECS[@]+"${EXCL_SPECS[@]}"})
+  if [ "${#fs[@]}" -eq 0 ]; then echo "NORMATIVOS: 0 añadida(s), 0 borrada(s)"; return 0; fi
+  mut_gitdiff "$repo" -U0 --no-renames "${base}..${head}" -- "${fs[@]}" | awk -v max="$NORM_MAX" '
+    BEGIN { re = "(^|[^a-z0-9_])(nunca|jamás|siempre|never|always|must|do not|don\047?t|no deben?|prohibid[oa]s?|obligatori[oa]s?)([^a-z0-9_]|$)" }
+    function limpia(s) { gsub(/^[ \t]+|[ \t\r]+$/, "", s); return s }
+    /^diff --git/ { inh = 0; next }
+    # git añade un TAB al final de la ruta cuando lleva espacios
+    !inh && /^--- / { fo = substr($0, 7); sub(/\t$/, "", fo); next }
+    !inh && /^\+\+\+ / { fn = substr($0, 7); sub(/\t$/, "", fn); next }
+    /^@@ / {
+      inh = 1
+      if (match($0, /-[0-9]+/)) lo = substr($0, RSTART + 1, RLENGTH - 1) + 0
+      if (match($0, /\+[0-9]+/)) ln = substr($0, RSTART + 1, RLENGTH - 1) + 0
+      next
+    }
+    inh && /^-/ { t = limpia(substr($0, 2)); if (tolower(t) ~ re) { nb++; B[nb] = fo ":" lo; TB[nb] = t; cb[t]++ } lo++; next }
+    inh && /^\+/ { t = limpia(substr($0, 2)); if (tolower(t) ~ re) { na++; A[na] = fn ":" ln; TA[na] = t; ca[t]++ } ln++; next }
+    END {
+      for (t in ca) if (t in cb) { m = (ca[t] < cb[t]) ? ca[t] : cb[t]; ma[t] = m; mb[t] = m; mov += m }
+      # Las borradas primero: son el caso peligroso y no deben caer en el truncado.
+      for (i = 1; i <= nb; i++) { t = TB[i]; if (mb[t] > 0) { mb[t]--; continue } o[++no] = "- " B[i] ": " substr(t, 1, 200); kb++ }
+      for (i = 1; i <= na; i++) { t = TA[i]; if (ma[t] > 0) { ma[t]--; continue } o[++no] = "+ " A[i] ": " substr(t, 1, 200) ; ka++ }
+      printf "NORMATIVOS: %d añadida(s), %d borrada(s)%s\n", ka, kb, (mov ? sprintf(" (%d movida(s) sin cambio, no listadas)", mov) : "")
+      for (i = 1; i <= no && i <= max; i++) print o[i]
+      if (no > max) printf "… (+%d más)\n", no - max
+    }'
+}
+
 # plan_seccion NOMBRE -> líneas no vacías de la sección `## NOMBRE` del plan,
 # hasta la siguiente cabecera de nivel 1-3.
 plan_seccion() {
@@ -755,7 +907,8 @@ _ts="$(cd "$(dirname "$0")" && pwd)/../../../scripts/_timeout.sh"
 # shellcheck source=/dev/null
 [ -f "$_ts" ] && . "$_ts"
 
-trap mut_limpia EXIT
+PKG_TMP=""
+trap 'mut_limpia; [ -z "$PKG_TMP" ] || rm -f "$PKG_TMP"' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
@@ -775,8 +928,20 @@ trap 'exit 130' INT
   git -C "$repo" diff -U10 "${base}..${head}" ${EXCL_SPECS[@]+-- ":(top)" "${EXCL_SPECS[@]}"}
   echo
   echo "## MUTACIÓN"
-  mutacion "$head" || echo "MUTACIÓN: no disponible (error interno)"
+  # A fichero y no a $(…): mutacion deja MUT_AVISO en una global.
+  if PKG_TMP=$(mktemp); then
+    mutacion "$head" > "$PKG_TMP" || echo "MUTACIÓN: no disponible (error interno)" > "$PKG_TMP"
+  else
+    PKG_TMP=""; echo "MUTACIÓN: no disponible (sin fichero temporal)"
+  fi
+  [ -z "$PKG_TMP" ] || cat "$PKG_TMP"
   if [ -n "${MUT_AVISO:-}" ]; then echo "MUTACIÓN aviso: ${MUT_AVISO}"; fi
+  echo
+  echo "## TESTS"
+  tests_seccion "$([ -z "$PKG_TMP" ] && echo 'MUTACIÓN: no disponible (sin fichero temporal)' || head -n 1 "$PKG_TMP")" || echo "TESTS: no disponible (error interno)"
+  echo
+  echo "## NORMATIVOS"
+  normativos || echo "NORMATIVOS: no disponible (error interno)"
 } > "$out"
 
 commits=$(git -C "$repo" rev-list --count "${base}..${head}")

@@ -69,7 +69,21 @@ printf '#!/bin/sh\necho "exo 0.16.0"\n' > "$FAKE/exo"; chmod +x "$FAKE/exo"
 PATH="$FAKE:$PATH" run "exo:executor" "Status: DONE. RED: red.log" a8
 [ "$NLOG" = 1 ] && [[ "$PAYLOAD" == "engine-stale engine=0.16.0 "* ]] && pass "engine < 0.17 sin testigo: engine-stale, no sin-testigo" || fail "engine-stale" "n=$NLOG p=$PAYLOAD"
 
-for M in "Status: BLOCKED. sin entorno" "Status: NEEDS_CONTEXT" "Status: DONE. RED: n/a"; do
+# `RED: n/a` ya no es abstención (el camino sin tests es el mayoritario): vale solo
+# con contraste, un testigo exit≠0 y DESPUÉS un exit=0 del propio agente.
+run "exo:executor" "Status: DONE. RED: n/a" n1
+[ "$NLOG" = 1 ] && [[ "$PAYLOAD" == na-sin-contraste* ]] && pass "n/a sin testigos: loguea na-sin-contraste" || fail "n/a sin testigos" "n=$NLOG p=$PAYLOAD"
+marca n2 "red exit=0"
+run "exo:executor" "Status: DONE. RED: n/a" n2
+[ "$NLOG" = 1 ] && [[ "$PAYLOAD" == na-sin-contraste* ]] && pass "n/a con un exit=0 suelto: no vale" || fail "n/a exit=0 suelto" "n=$NLOG ok=$NOK p=$PAYLOAD"
+marca n3 "red exit=0"; marca n3 "red exit=1"
+run "exo:executor" "Status: DONE. RED: n/a" n3
+[ "$NLOG" = 1 ] && [ "$NOK" = 0 ] && pass "n/a con pase ANTES del fallo: no es contraste" || fail "n/a orden invertido" "n=$NLOG ok=$NOK"
+marca n4 "red exit=2"; marca n4 "red exit=0"
+run "exo:executor" "Status: DONE. RED:  n/a" n4
+[ "$NLOG" = 0 ] && [ "$NOK" = 1 ] && pass "n/a con fallo antes y pase después: red-gate-ok" || fail "n/a contrastado" "n=$NLOG ok=$NOK p=$PAYLOAD"
+
+for M in "Status: BLOCKED. sin entorno" "Status: NEEDS_CONTEXT"; do
   run "exo:executor" "$M" a9
   [ "$NLOG" = 0 ] && [ "$NOK" = 0 ] && pass "se abstiene: $M" || fail "se abstiene: $M" "n=$NLOG"
 done

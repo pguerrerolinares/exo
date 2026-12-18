@@ -29,4 +29,16 @@ ninguno
 **Files:**
 - Modify: `b.md`
 
-**Tests:** n/a — solo prosa de skill
+**Tests:** ninguno
+
+**Verificación:** `grep -c regla b.md` → 1
+
+### Task 3: Antiguo
+
+**Files:**
+- Modify: `c.md`
+
+**Tests:** n/a — forma antigua, sigue valiendo
+
+**Verificación:**
+- `test -s c.md` → exit 0

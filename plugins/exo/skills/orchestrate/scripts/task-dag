@@ -22,7 +22,8 @@
 # la ola 1 de esta vista no pisa ficheros de ninguna anterior; lo usa `task-brief --adelanta`.
 #
 # Usage: task-dag --lint PLAN_FILE
-# Comprueba el contrato del plan (header y campos por tarea). Stdout: una línea
+# Comprueba el contrato del plan (header y campos por tarea: `**Tests:**` con ítem o
+# `ninguno`, y `**Verificación:**` con un comando entre backticks). Stdout: una línea
 # `fichero:línea — falta X` por hueco. Exit 4 con huecos, 0 sin ellos. El 4 es
 # distinto del 2 (uso) para que un lint rojo no se esquive "calculando a mano".
 # Con `**Modo:** libre` en el header (planes de exo:fabrica) no exige `**Spec:**` y sí
@@ -48,7 +49,9 @@ if [ "$lint" = 1 ]; then
     function cierra_tarea() {
       if (!task) return
       if (!tl) hueco(tline, "**Tests:** en Task " tid)
-      else if (!tok) hueco(tl, "ítem o `n/a — <motivo>` en **Tests:** de Task " tid)
+      else if (!tok) hueco(tl, "ítem o `ninguno` en **Tests:** de Task " tid)
+      if (!vl) hueco(tline, "**Verificación:** en Task " tid)
+      else if (!vok) hueco(vl, "comando entre backticks en **Verificación:** de Task " tid)
     }
     /^```/ { infence = !infence; next }
     infence { next }
@@ -57,12 +60,12 @@ if [ "$lint" = 1 ]; then
     }
     /^#+[ \t]+Task[ \t]+[0-9]+/ {
       cierra_tarea()
-      task = 1; tline = NR; tl = 0; tok = 0; intests = 0; sec = ""
+      task = 1; tline = NR; tl = 0; tok = 0; intests = 0; vl = 0; vok = 0; inver = 0; sec = ""
       tid = $0; sub(/^#+[ \t]+Task[ \t]+/, "", tid); match(tid, /^[0-9]+/); tid = substr(tid, 1, RLENGTH)
       next
     }
     /^#+[ \t]/ {
-      intests = 0; sec = ""
+      intests = 0; inver = 0; sec = ""
       if (!task) {
         if ($0 ~ /^## Cierre de ola[ \t]*$/) { sec = "cierre"; cl = NR; hascierre = 1 }
         else if ($0 ~ /^## Mutación[ \t]*$/) hasmut = 1
@@ -87,13 +90,20 @@ if [ "$lint" = 1 ]; then
     !task && sec == "cierre" && /`[^`]+`/ { cmd = 1 }
     !task { next }
     /^\*\*Tests(:)?\*\*/ {
-      tl = NR; intests = 1
-      r = $0; sub(/^\*\*Tests(:)?\*\*[ \t]*/, "", r)
-      if (r ~ /^n\/a[ \t]*[—–:.,-][ \t]*[^ \t]/) { tok = 1; intests = 0 }
+      tl = NR; intests = 1; inver = 0
+      r = tolower($0); sub(/^\*\*tests(:)?\*\*[ \t]*/, "", r)
+      # `ninguno` no pide motivo; `n/a` es la forma antigua y vale igual.
+      if (r ~ /^(ninguno|n\/a)([^a-z]|$)/) { tok = 1; intests = 0 }
       next
     }
-    /^\*\*[^*]+(:)?\*\*/ { intests = 0; next }
+    /^\*\*Verificación(:)?\*\*/ {
+      vl = NR; inver = 1; intests = 0
+      if ($0 ~ /`[^`]+`/) vok = 1
+      next
+    }
+    /^\*\*[^*]+(:)?\*\*/ { intests = 0; inver = 0; next }
     intests && /^[ \t]*([-*]|[0-9]+\.)[ \t]+[^ \t]/ { tok = 1 }
+    inver && /`[^`]+`/ { vok = 1 }
     END {
       cierra_tarea()
       if (!hascierre) hueco(1, "## Cierre de ola")

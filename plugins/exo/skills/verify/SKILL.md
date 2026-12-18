@@ -37,6 +37,11 @@ línea, no "tests pass".
 Test de regresión = ciclo red-green VERIFICADO: escribir → pasa → revertir
 el fix → DEBE fallar → restaurar → pasa. Sin eso no hay test de regresión.
 
+Cambio sin test nuevo (`exo:tdd`: el test solo se queda si caza algo que la
+suite no caza): la evidencia es el comando de verificación visto fallar
+antes del cambio y pasar después. Un pase suelto no prueba que el cambio
+hiciera algo.
+
 Trabajo delegado: el reporte de éxito de un agente no es evidencia — verifica
 el diff del VCS y los cambios reales antes de reportar estado.
 

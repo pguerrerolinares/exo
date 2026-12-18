@@ -34,8 +34,16 @@ Subagent (exo:executor):
     1. Implementa lo que pide la tarea. El brief es un contrato (Files,
        Interfaces, Tests, Verificación, Review Focus, Notas): **tú escribes el cuerpo**
        de los tests y del código, con las firmas y aserciones del brief.
-    2. Escribe primero los tests del brief y velos fallar (`exo:tdd`); solo te
-       los saltas si el brief dice `Tests: n/a`. Corre el RED con
+    2. Escribe primero los tests del brief y velos fallar (`exo:tdd`). No
+       añadas tests que el brief no pide salvo que cacen algo que la suite no
+       caza: prefiere ningún test nuevo a un test malo. Si el brief dice
+       `Tests: ninguno` (o `n/a`), el testigo es su `Verificación`: córrela
+       con `red-witness` ANTES de tocar el código (debe fallar) y otra vez al
+       acabar (debe pasar); si antes del cambio ya pasa, no demuestra nada:
+       busca una reproducción efímera que sí falle (un script en tu `mktemp
+       -d`, sin commitear); si no hay nada que pueda fallar antes (refactor
+       sin cambio de conducta, prosa), escribe en el report `sin testigo:
+       <por qué>`: declararlo es una salida válida, callarlo no. Corre el RED con
        `red-witness <cmd>` (`[SCRIPTS]/red-witness`; sin pipe y sin tirar su
        stderr: su última línea, `exo-red-witness exit=N`, es el testigo que
        el hook anota con tu agent_id; sale con el exit real y deja copia en
@@ -111,7 +119,9 @@ Subagent (exo:executor):
     quality (¿es tu mejor trabajo? ¿nombres claros?), discipline (YAGNI,
     solo lo pedido, patrones existentes del codebase), testing (tests
     verifican comportamiento real, no mocks; TDD; output
-    pristine). Si encuentras issues, arréglalos ahora, antes de reportar.
+    pristine; cada test que commiteas caza algo que la suite no cazaba, y
+    cada comentario normativo que añades cita lo que lo impone). Si
+    encuentras issues, arréglalos ahora, antes de reportar.
 
     ## Tras findings del reviewer
 
@@ -140,7 +150,9 @@ Subagent (exo:executor):
     - Commits creados (SHA corto + subject), o "sin commit (política)"
     - Rulings, si los hay
     - `RED: red.log` (el RED corrió con red-witness) o `RED: n/a` (brief con
-      `Tests: n/a`)
+      `Tests: ninguno`; la `Verificación` corrió con red-witness antes,
+      fallando, y después, pasando: el gate busca ese par, un pase suelto no
+      vale)
     - Resumen de test en una línea (p.ej. "14/14 passing, output pristine")
     - Tus concerns, si los hay
     - El path del report file
