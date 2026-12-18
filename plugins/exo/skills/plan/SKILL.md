@@ -28,8 +28,9 @@ usuario sobre ubicación gana).
 
 Header: Goal (1 frase), Architecture (2-3 frases), Tech Stack, `Spec: <ruta>`,
 `## Cierre de ola` (comandos literales por stack: es la definición de «suite
-completa»), `## Mutación` (instrumento o `manual` por stack que no se
-autodetecta), `## Recursos compartidos` y, si hace falta, `## Setup del worktree`
+completa»), `## Mutación` (opcional: solo si el proyecto enciende la
+mutación, que va apagada por defecto; instrumento o `manual` por stack),
+`## Recursos compartidos` y, si hace falta, `## Setup del worktree`
 y Global Constraints con valores exactos copiados verbatim de la spec; toda
 tarea los hereda. Opcional, `## Aceptación`: la receta para arrancar el
 producto y los escenarios que debe cumplir, vistos por quien lo usa; si el
@@ -142,10 +143,11 @@ de una decisión de diseño sin consultar, consultor (`exo:consultor`) con
 
 Fix inline. Antes de pedir confirmación corre
 `../orchestrate/scripts/task-dag --lint <plan>`: exit 4 lista `fichero:línea —
-falta X` (header sin `## Cierre de ola` con comando, `## Mutación`,
+falta X` (header sin `## Cierre de ola` con comando,
 `## Recursos compartidos` o `**Spec:**` (en modo libre solo `## Cierre de
 ola`, `## Prior art` y `## Aceptación`); tarea sin `**Tests:**` con ítem o
-`ninguno`; tarea sin `**Verificación:**` con un comando entre backticks;
+`ninguno`; tarea sin `**Verificación:**` con un comando entre backticks en su
+línea o en un bullet suyo;
 `TBD`/`TODO`/«handle edge cases»/«add error handling»).
 Corrige hasta exit 0. Tras el self-review, enlaza el plan guardado y pide al usuario que
 lo revise y confirme que recoge lo que quiere; no hay implementación hasta esa

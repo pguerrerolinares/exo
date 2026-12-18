@@ -42,12 +42,13 @@ los recalcules a mano. Además:
 - **Cierre de ola**: copia los comandos de `## Cierre de ola` del plan a la
   cabecera del ledger. Sin esa sección ⇒ Ruling que la define (comandos
   literales por stack, e2e incluido) antes de la ola 1; nunca de memoria.
-- **Mutación**: una fila por stack del plan, `Mutación: <dir> → <comando> |
-  manual | autodetect (<herramienta>)`, sacada de `## Mutación` y de lo que
-  `review-package` autodetecta. Stack sin ninguna de las dos ⇒ Ruling
-  `manual`. Las tareas de un stack `manual` reciben en `[Encaje]` «mutación
-  manual: tabla en el report». Es el único sitio donde se dice que no hay
-  instrumento: no se repite por review.
+- **Mutación**: apagada por defecto (§ Mutación). Sin `## Mutación` en el
+  plan, una sola fila `Mutación: desactivada` y nada más: ni Ruling ni tabla
+  manual. Con `## Mutación` (o `EXO_MUTATION=1` en el entorno), una fila por
+  stack, `Mutación: <dir> → <comando> | manual | autodetect (<herramienta>)`;
+  las tareas de un stack declarado `manual` reciben en `[Encaje]` «mutación
+  manual: tabla en el report». Es el único sitio donde se dice: no se repite
+  por review.
 - **Recursos compartidos**: una fila con la sección del plan (locks, puertos,
   dispositivos, BD destructiva, config git). Dos tareas de la misma ola sobre
   el mismo recurso ⇒ secuenciales o Ruling.
@@ -110,10 +111,11 @@ orquestador (regla única en `SKILL.md`, con `PR-pendiente` si es caro).
 
 ### Poda: lo que el reviewer devuelve fuera de C/I/M
 
-- **`delete-test`** (solo existe con una línea `DELTA-KILL candidato
-  delete-test` en el package): entra en la ronda de fix como «borra estos
-  tests y re-corre la suite», o lo conservas con un `Ruling: T<n> — se
-  conserva <test> — <qué caza que la mutación no ve>`. No se difiere como un
+- **`delete-test`** (existe con una categoría de «test malo» de `exo:tdd`
+  citada con su evidencia o, con la mutación encendida, con una línea
+  `DELTA-KILL candidato delete-test`): entra en la ronda de fix como «borra
+  estos tests y re-corre la suite», o lo conservas con un `Ruling: T<n> — se
+  conserva <test> — <qué caza que la categoría o la mutación no ven>`. No se difiere como un
   Minor: diferirlo es conservarlo sin decirlo.
 - **Normativos:** compara `Normativos: <adjudicadas>/<listadas>` del mensaje
   del reviewer con la primera línea de `## NORMATIVOS` del package. Si
@@ -199,7 +201,11 @@ residual llega al humano en «Rulings I made» y al terminar la rama.
 
 ## Mutación (review-package)
 
-`EXO_MUTATION=0` la desactiva; `EXO_MUTATION_TIMEOUT` fija el timeout en
+**Apagada por defecto**: la sección dice `MUTACIÓN: desactivada (EXO_MUTATION=1
+la activa)` y el delta-kill `desactivado`. Es instrumento de eval, no del flujo
+diario: en un proyecto con BD y suite lenta, medir tres PRs costó horas de CPU y
+un entorno a medida (exo#313). `EXO_MUTATION=1` la enciende; lo que sigue vale
+entonces. `EXO_MUTATION_TIMEOUT` fija el timeout en
 segundos (por defecto 600; uno inválido avisa en la sección y usa 600). Muta en
 un worktree temporal de `HEAD`: el árbol del usuario no se toca y vale
 cualquier `BASE..HEAD`. En monorepo hay además una línea `MUTACIÓN [<dir>]: …`
@@ -275,9 +281,9 @@ no es comparable con el score final.
 
 - Sin sección `MUTACIÓN:`, o `no disponible (<motivo>)`/`parcial (<motivo>)` ⇒
   esa línea al ledger; no bloquees ni corras mutación a mano.
-- Coste: techo 600 s × N proyectos por package. `EXO_MUTATION=0` en re-reviews
-  de fixes sin lógica nueva. En la review final, según si las tareas ya pasaron
-  mutación: si todas la pasaron, `0`; si no, se deja activa.
+- Coste, encendida: techo 600 s × N proyectos por package. Apágala
+  (`EXO_MUTATION=0`) en re-reviews de fixes sin lógica nueva y en la review
+  final si todas las tareas ya la pasaron.
 
 ## Ruling
 
@@ -308,5 +314,4 @@ ahora es finding> — <coste si está mal>`.
 - Un campo que no se pudo calcular sale `?` (p. ej. un package ilegible) y el close sigue igual: la métrica nunca rompe el cierre.
 
 Sigue siendo a mano del orquestador: wall-clock y turnos de la fase plan, y `basura` = nº de packages con una línea
-`DELTA-KILL candidato delete-test` sobre los que dispararon el delta-kill (`n/d` si ninguno disparó; ya no es una
-muestra clasificada a ojo por el reviewer final); los anexa al ledger como línea aparte (`Métricas manuales: wallclock=… turnos=… basura=…`) antes del close.
+`delete-test` propuesto (por categoría o por delta-kill) sobre el total de packages (`n/d` si no hubo packages); los anexa al ledger como línea aparte (`Métricas manuales: wallclock=… turnos=… basura=…`) antes del close.

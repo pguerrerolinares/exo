@@ -3,7 +3,9 @@
 # `review-package` de este checkout, y el prompt del reviewer sacado de
 # `reviewer-prompt.md` tal como está ahora. No lanza ningún modelo.
 #
-# Uso: evals/poda-normativos/preparar.sh <con|sin> <destino>
+# Uso: evals/poda-normativos/preparar.sh <con|sin> <destino> [caso]
+#   caso: `caso` (por defecto, 30 líneas) o `caso-grande` (los mismos normativos
+#         enterrados en un diff de más de 1.000 líneas).
 #   con: el package lleva la sección `## NORMATIVOS`.
 #   sin: mismo package y mismo prompt, sin esa sección (el reviewer tiene que
 #        encontrar las líneas normativas él solo).
@@ -13,6 +15,8 @@ aqui="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 raiz="$(git -C "$aqui" rev-parse --show-toplevel)"
 brazo="${1:?uso: preparar.sh <con|sin> <destino>}"
 dest="${2:?uso: preparar.sh <con|sin> <destino>}"
+caso="${3:-caso}"
+[ -d "$aqui/$caso/base" ] || { echo "preparar: caso '$caso' desconocido (caso|caso-grande)" >&2; exit 2; }
 case "$brazo" in con|sin) ;; *) echo "preparar: brazo '$brazo' desconocido (con|sin)" >&2; exit 2 ;; esac
 [ ! -e "$dest" ] || { echo "preparar: '$dest' ya existe; cada corrida va en un directorio nuevo" >&2; exit 2; }
 
@@ -20,12 +24,12 @@ mkdir -p "$dest/repo"
 dest="$(cd "$dest" && pwd)"
 g() { git -C "$dest/repo" -c user.email=eval@local -c user.name=eval "$@"; }
 g init -q
-cp -R "$aqui/caso/base/." "$dest/repo/"
+cp -R "$aqui/$caso/base/." "$dest/repo/"
 g add . >/dev/null; g commit -qm base
 rm -rf "$dest/repo/src" "$dest/repo/tests"
-cp -R "$aqui/caso/head/." "$dest/repo/"
+cp -R "$aqui/$caso/head/." "$dest/repo/"
 g add . >/dev/null; g commit -qm "feat: descuentos de campaña"
-cp "$aqui/caso/brief.md" "$aqui/caso/report.md" "$dest/"
+cp "$aqui/$caso/brief.md" "$aqui/$caso/report.md" "$dest/"
 : > "$dest/plan.md"
 
 # Sin mutación: mide la adjudicación, no el score (y mutmut puede no estar).

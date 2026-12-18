@@ -83,10 +83,11 @@ mkrepo() {
 }
 
 # corre REPO PATHDIR [ENV=..]... -> $OUT (contenido del package), $LOG (log de los stubs)
+# La mutación va apagada por defecto: corre la enciende (EXO_MUTATION=1) salvo que el caller la pise.
 corre() {
   local r=$1 pdir=$2; shift 2
   LOG="$TMP/stub-$$-$RANDOM.log"; : > "$LOG"
-  ( cd "$r" && env PATH="$pdir" STUB_LOG="$LOG" "$@" "$RP" "$TMP/plan.md" "$BASE" "$HEAD" "$TMP/out.diff" >/dev/null 2>"$TMP/err" )
+  ( cd "$r" && env PATH="$pdir" STUB_LOG="$LOG" EXO_MUTATION=1 "$@" "$RP" "$TMP/plan.md" "$BASE" "$HEAD" "$TMP/out.diff" >/dev/null 2>"$TMP/err" )
   RC=$?
   OUT=$(cat "$TMP/out.diff")
 }
@@ -136,10 +137,12 @@ mkrepo sinprod Cargo.toml docs/x.md tests/it.rs; r=$REPO
 corre "$r" "$(stubs_para sinprod cargo-mutants)"
 if contains "$OUT" "MUTACIÓN: no disponible (diff sin código de producción)" && [ ! -s "$LOG" ]; then pass diff_sin_produccion; else fail diff_sin_produccion "log=$(cat "$LOG")"; fi
 
-# ---- desactivada
+# ---- desactivada: apagada por defecto (sin EXO_MUTATION o vacío) y con EXO_MUTATION=0; nunca llama a la herramienta
 mkrepo off Cargo.toml src/lib.rs; r=$REPO
-corre "$r" "$(stubs_para off cargo-mutants)" EXO_MUTATION=0
-if contains "$OUT" "MUTACIÓN: no disponible (desactivada)" && [ ! -s "$LOG" ]; then pass desactivada; else fail desactivada "$(seccion)"; fi
+for v in "" 0; do
+  corre "$r" "$(stubs_para off cargo-mutants)" EXO_MUTATION="$v"
+  if contains "$OUT" "MUTACIÓN: desactivada (EXO_MUTATION=1 la activa)" && not_contains "$OUT" "no disponible" && [ ! -s "$LOG" ]; then pass "desactivada_${v:-defecto}"; else fail "desactivada_${v:-defecto}" "$(seccion)"; fi
+done
 
 # ---- regresion_package
 mkrepo reg Cargo.toml src/lib.rs; r=$REPO
@@ -743,12 +746,25 @@ chmod +x "$p/cargo-mutants"
 corre "$r" "$p"
 if contains "$(sec_tests)" "DELTA-KILL: no disponible (mutación con los tests de BASE: parcial (baseline falló))" && not_contains "$(sec_tests)" "delete-test"; then pass delta_kill_baseline_rojo; else fail delta_kill_baseline_rojo "$(sec_tests)"; fi
 
+# el diff borra un fichero de test que mataba: los de BASE matan más. Nunca un delta negativo
+mkbase tdelneg
+lineas 10 "fn prod" >> "$r/src/lib.rs"; lineas 200 "// t" > "$r/tests/nuevo.rs"; git -C "$r" rm -q tests/viejo.rs; cierra
+corre "$r" "$(stubs_para tdelneg cargo-mutants)" STUB_TEST_FILE=tests/nuevo.rs STUB_CAUGHT_SIN=9
+if contains "$(sec_tests)" "DELTA-KILL: el diff pierde 1 mutante(s) neto (con los tests del diff: 8/10; con los tests de BASE: 9/10)" \
+   && not_contains "$(sec_tests)" "DELTA-KILL: -" && not_contains "$(sec_tests)" "delete-test"; then pass delta_kill_negativo_pierde; else fail delta_kill_negativo_pierde "$(sec_tests)"; fi
+
 # tests inline de Rust: cuentan en la proporción (desde #[cfg(test)]) y no se pueden separar
 mkbase tinline
 { lineas 10 "fn prod"; echo '#[cfg(test)]'; echo 'mod tests {'; lineas 198 "// t"; echo '#[test]'; echo '}'; } >> "$r/src/lib.rs"; cierra
 corre "$r" "$(stubs_para tinline cargo-mutants)"
 if contains "$(sec_tests)" "TESTS: 202 líneas de test / 10 de producción = 20,2:1 — 1 test(s) añadido(s)" \
    && contains "$(sec_tests)" "DELTA-KILL: no disponible (las 202 líneas de test son inline"; then pass tests_inline_rust; else fail tests_inline_rust "$(sec_tests)"; fi
+
+# delta-kill con la mutación apagada: lo dice, no «no disponible» ni un delta inventado
+mkbase tdeloff
+lineas 10 "fn prod" >> "$r/src/lib.rs"; lineas 200 "// t" > "$r/tests/nuevo.rs"; cierra
+corre "$r" "$(stubs_para tdeloff cargo-mutants)" EXO_MUTATION=0
+if contains "$(sec_tests)" "DELTA-KILL: desactivado (sin mutación; EXO_MUTATION=1 la activa)" && [ ! -s "$LOG" ]; then pass delta_kill_mutacion_apagada; else fail delta_kill_mutacion_apagada "$(sec_tests)"; fi
 
 # ===== Sección NORMATIVOS =====
 mkrepo norm ""; r=$REPO

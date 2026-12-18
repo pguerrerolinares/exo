@@ -149,7 +149,9 @@ nombra; tests que pasarían igual con el código roto; líneas normativas
 («nunca», «siempre», «must») que el diff añade o borra sin un test, tipo o
 assert que las imponga, cuando violarlas es silencioso y caro. Que falten
 tests no es un hallazgo; un riesgo del brief que nada ejercita, sí. No
-propongas borrar tests sin una mutación que lo respalde. Comprueba ejecutando
+propongas borrar un test sin nombrar la categoría de «test malo» de
+`exo:tdd` en la que cae (pasaría con el código roto, repite otro test, solo
+cae ante una constante o un texto, prueba el framework) con su evidencia. Comprueba ejecutando
 cuando puedas; lo que no hayas ejecutado márcalo «no verificado». Deja
 fuera estilo, nombres y preferencias.
 

@@ -13,12 +13,14 @@
 # arrancara en DIR, igual que en sdd-workspace.
 #
 # Tras el diff van tres secciones, todas informativas (nunca bloquean):
-#   "## MUTACIÓN"   mutation testing del diff (abajo).
+#   "## MUTACIÓN"   mutation testing del diff (abajo); apagada salvo EXO_MUTATION=1.
 #   "## TESTS"      proporción de líneas añadidas de test frente a producción y nº de
 #                   tests añadidos. Por encima de 3:1 y con más de 150 líneas de test
 #                   dispara el DELTA-KILL: la mutación otra vez, con los ficheros de test
 #                   del diff en su estado de BASE. Delta 0 = los tests del diff no matan
 #                   ningún mutante que los de BASE no maten ya (candidato `delete-test`).
+#                   Si los de BASE matan más (el diff borra o debilita tests), lo dice
+#                   como pérdida neta, nunca como delta negativo.
 #                   La proporción dispara; el veredicto es el delta. Es de conjunto
 #                   (score con y sin), no por test: mutmut 2.x corre con `-x`.
 #   "## NORMATIVOS" líneas añadidas y borradas del diff de producción con vocabulario
@@ -31,7 +33,9 @@
 # Se muta en un `git worktree add --detach` temporal de HEAD (nunca el árbol del
 # usuario: mutmut 2.x muta en sitio y con un timeout dejaría el código mutado).
 # Degrada siempre de forma visible y nunca bloquea (exit != 0 solo por uso).
-# Env: EXO_MUTATION=0 la desactiva; EXO_MUTATION_TIMEOUT=<s> (600 por defecto;
+# APAGADA POR DEFECTO: la sección dice `MUTACIÓN: desactivada (EXO_MUTATION=1 la activa)` y
+# el delta-kill `desactivado`. Es instrumento de eval, no del flujo diario (exo#313).
+# Env: EXO_MUTATION=1 la activa; EXO_MUTATION_TIMEOUT=<s> (600 por defecto;
 # un valor inválido avisa en la sección y usa 600). EXO_MUTATION_MUTANT_TIMEOUT=<s>
 # (60 por defecto, inválido = aviso + 60): timeout por mutante SOLO de mutmut (envuelve
 # su --runner; un mutante cortado cuenta como caught: timeout = detectado). Stryker
@@ -608,8 +612,10 @@ mut_decl_cmd() {
 
 mutacion() {
   local head=$1 segs root f pr keys="" files_of="" any_manifest cand=0
-  if [ "${EXO_MUTATION:-1}" = "0" ]; then
-    echo "MUTACIÓN: no disponible (desactivada)"; return 0
+  # Apagada por defecto: mide en evals, no en el flujo diario (exo#313: montarla en un
+  # proyecto con BD y suite lenta cuesta horas por PR). EXO_MUTATION=1 la enciende.
+  if [ "${EXO_MUTATION:-0}" != "1" ]; then
+    echo "MUTACIÓN: desactivada (EXO_MUTATION=1 la activa)"; return 0
   fi
   segs=${EXO_MUTATION_TIMEOUT:-600}
   MUT_AVISO=""
@@ -786,6 +792,7 @@ tests_seccion() {
     echo "DELTA-KILL: no disparado (umbral: más de ${TESTS_MAX_RATIO}:1 y más de ${TESTS_MIN_LINEAS} líneas de test)"; return 0
   fi
   if [ "$pl" -eq 0 ]; then echo "DELTA-KILL: no aplica (diff sin producción que mutar)"; return 0; fi
+  if [ "${EXO_MUTATION:-0}" != "1" ]; then echo "DELTA-KILL: desactivado (sin mutación; EXO_MUTATION=1 la activa)"; return 0; fi
   local re='^MUTACIÓN: ([0-9]+)/([0-9]+) ' c1 t1 c2 t2 l2 nota=""
   if ! [[ "$mut1" =~ $re ]]; then
     echo "DELTA-KILL: no disponible (mutación con los tests del diff: ${mut1#MUTACIÓN: })"; return 0
@@ -811,6 +818,12 @@ tests_seccion() {
   case "$mut1" in *"IC95 ["*) nota="${nota} Sobre una muestra de mutantes." ;; esac
   [ "$inl" -gt 0 ] && nota="${nota} Las ${inl} líneas inline quedan fuera: no se pueden separar."
   case "$mut1" in *"sin score"*) nota="${nota} Hay proyectos sin score: el delta no los cubre." ;; esac
+  # Es neto: si el diff borra o debilita tests que mataban, los de BASE matan más. Un
+  # número negativo se leía como «los tests nuevos restan»; se dice qué pasa.
+  if [ "$c1" -lt "$c2" ]; then
+    echo "DELTA-KILL: el diff pierde $((c2 - c1)) mutante(s) neto (con los tests del diff: ${c1}/${t1}; con los tests de BASE: ${c2}/${t2}): borra o debilita tests que mataban y lo que añade no lo compensa.${nota}"
+    return 0
+  fi
   echo "DELTA-KILL: $((c1 - c2)) mutante(s) (con los tests del diff: ${c1}/${t1}; con los tests de BASE: ${c2}/${t2}).${nota}"
   if [ "$c1" -eq "$c2" ]; then
     echo "DELTA-KILL candidato delete-test: los tests añadidos o cambiados en este diff no matan ningún mutante que los de BASE no maten ya. Ficheros:"
