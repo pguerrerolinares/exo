@@ -96,7 +96,9 @@ check_lint() { # fixture fragmento_del_hueco
 }
 check_lint sin_cierre "## Cierre de ola"
 check_lint cierre_sin_comando "comando entre backticks"
-check_lint sin_mutacion "## Mutación"
+# `## Mutación` es opcional: la mutación va apagada por defecto
+out=$("$DAG" --lint "$FX/lint_sin_mutacion.md" 2>&1); rc=$?
+if [ "$rc" = 0 ] && [ -z "$out" ]; then pass lint_sin_mutacion_vale; else fail lint_sin_mutacion_vale "rc=$rc salida: $out"; fi
 check_lint sin_recursos "## Recursos compartidos"
 check_lint sin_spec "Spec"
 check_lint sin_tests "\*\*Tests:\*\* en Task 1"

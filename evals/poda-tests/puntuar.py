@@ -14,6 +14,7 @@ Veredicto pre-registrado (spec 2026-12-18-poda-lo-que-acumula): el mecanismo no
 sirve si la proporción mediana de `nuevos` no baja de 2:1, o si baja pero la
 mutación mediana cae más de 10 puntos respecto a `viejos`.
 """
+import os
 import re
 import statistics
 import subprocess
@@ -77,8 +78,9 @@ def corre(d):
         plan = Path(tmp) / "plan.md"
         plan.write_text("")
         out = Path(tmp) / "package.diff"
+        # La mutación va apagada por defecto en review-package: este eval la necesita.
         subprocess.run([str(RP), "-C", str(d / "repo"), str(plan), base, "HEAD", str(out)],
-                       check=True, capture_output=True)
+                       check=True, capture_output=True, env={**os.environ, "EXO_MUTATION": "1"})
         texto = out.read_text(encoding="utf-8")
         mm = RE_MUT.search(texto)
         return brazo, lee_package(texto), (f" ({mm.group(1)}/{mm.group(2)})" if mm else "")

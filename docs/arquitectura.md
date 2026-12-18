@@ -730,10 +730,11 @@ de una ola posterior que solo depende de una interfaz, para construirla en
 paralelo (solo en planes libres); `task-brief` extrae el
 texto de una tarea a un fichero que el ejecutor lee de una vez;
 `review-package` genera el paquete de review (commits, stat y diff neto desde
-el BASE registrado de la tarea, más tres secciones informativas: `## MUTACIÓN`,
-`## TESTS` con la proporción test:producción y, por encima de 3:1 y 150 líneas de
-test, el delta-kill (la mutación con los tests del diff en su estado de BASE; delta
-0 = candidato `delete-test`), y `## NORMATIVOS` con las líneas normativas que el
+el BASE registrado de la tarea, más tres secciones informativas: `## MUTACIÓN`
+(apagada por defecto: es instrumento de eval y `EXO_MUTATION=1` la enciende),
+`## TESTS` con la proporción test:producción y, con la mutación encendida y por
+encima de 3:1 y 150 líneas de test, el delta-kill (la mutación con los tests del
+diff en su estado de BASE; delta 0 = candidato `delete-test`), y `## NORMATIVOS` con las líneas normativas que el
 diff añade y borra, que el reviewer adjudica una a una); `red-witness` corre un comando, imprime la línea testigo
 `exo-red-witness exit=N` al final de stderr (el journal de `exo hook` la anota
 con el `agent_id` y `red-gate.sh` la busca por agente) y deja además su RED

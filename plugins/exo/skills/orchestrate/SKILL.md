@@ -77,8 +77,8 @@ Si el header del plan lleva `**Modo:** libre` (carril grande sin Workflow de
   brief, con el report y el review como «lo que falló»; lo que quede se
   adjudica como en el breaker (`olas.md`).
 - **Plan-mandated:** Ruling y sigues, sin `PR-pendiente`. Sin `Métricas
-  manuales:`. Sin `## Mutación` en el plan vale lo que `review-package`
-  autodetecte; `no disponible` va al ledger y no se pide tabla manual.
+  manuales:`. La mutación va apagada por defecto
+  (`olas.md` § Mutación); sin `## Mutación` en el plan no se pide tabla manual.
 - **Paradas:** solo las de `exo:fabrica` § «Pide aprobación antes de». Lo que
   bloqueen queda en `Pendiente humano:` y el resto sigue. Los checkpoints
   humanos del final de este skill no aplican.
@@ -137,7 +137,7 @@ registrado antes del dispatch (nunca `HEAD~1`). Dos verdictos + pase de
 over-engineering por tarea; final con `MERGE_BASE`. El reviewer escribe el report en `task-N-review.md` y devuelve <15 líneas (veredictos, C/I/M, Critical/Important con file:line, ruta). Los ⚠️ "cannot verify" y las líneas «Declined to judge» las resuelve el orquestador (Ruling, `olas.md`); el final recibe los `Review Focus` del plan.
 Tres salidas del reviewer que no son C/I/M y resuelves tú (`olas.md` § Poda): `delete-test`, «Normativos» y «Desprotegido por decisión».
 Finding con premisa de librería/plataforma `[NO VERIFICADO]` ⇒ no entra en un fix sin un comando que la verifique (tú o un haiku); fix brief = escenario reproducible, no la receta (`olas.md`).
-MUTACIÓN sin score (`no disponible`/`parcial`) al ledger: `olas.md`. Fixes
+MUTACIÓN va apagada por defecto; encendida y sin score (`no disponible`/`parcial`), al ledger: `olas.md`. Fixes
 para Critical/Important; Minor al ledger, triaje en el final. Fix loop (máx 5 rondas por tarea,
 resume del executor, re-review acotada, breaker con adjudicación): `olas.md`.
 Plan-mandated o conflicto con el plan ⇒ lo decide el orquestador con un

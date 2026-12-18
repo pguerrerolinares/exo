@@ -34,8 +34,9 @@ Antes de llenar los placeholders de abajo:
 - **Package con el BASE registrado ANTES del dispatch del implementer —
   nunca `HEAD~1`** (trunca tareas multi-commit). Genera el package con
   `scripts/review-package PLAN_FILE BASE HEAD` y pasa el path que imprime como
-  `[DIFF_FILE]`. El package trae la sección `MUTACIÓN:` (valores
-  `<score> + supervivientes` | `manual (protocolo del report)` |
+  `[DIFF_FILE]`. El package trae la sección `MUTACIÓN:` (por defecto
+  `desactivada (EXO_MUTATION=1 la activa)`; encendida, `<score> +
+  supervivientes` | `manual (protocolo del report)` |
   `no disponible (<motivo>)` | `parcial (<motivo>)`), la sección `## TESTS`
   (proporción test:producción y, si se dispara, `DELTA-KILL:`) y la sección
   `## NORMATIVOS` (líneas normativas añadidas y borradas).
@@ -190,21 +191,31 @@ Subagent (general-purpose):
 
     **Tests de más:** lee la sección `## TESTS` del diff file. La proporción
     test:producción es solo un disparador: nunca propongas borrar un test
-    por ella ni por tu impresión. Si hay una línea `DELTA-KILL candidato
-    delete-test` (delta 0: los tests del diff no matan ningún mutante que
-    los de BASE no maten ya), propón `delete-test` para tests de los
-    ficheros que lista, citando la línea `DELTA-KILL:` como evidencia y
-    file:line de cada test. Va en la sección «delete-test» del report, fuera
-    de C/I/M: lo resuelve el orquestador. Sin esa línea, `delete-test` no
-    existe. Los tests de un bugfix no se proponen aunque el delta sea 0.
-    Con `DELTA-KILL: no disponible` o `no comparable`: ⚠️ "cannot verify:
-    delta-kill", sin finding. Con `DELTA-KILL: el diff pierde N mutante(s)
+    por ella ni por tu impresión. `delete-test` existe por dos vías, y en
+    las dos citas file:line de cada test:
+    - **Test malo** (la vía por defecto): el test cae en una categoría de
+      «test malo» de `exo:tdd` y la nombras con su evidencia. Pasaría igual
+      con el código roto (sin aserción, tautológico, asevera sobre el mock).
+      Repite un fallo que otro test ya caza (cita ese otro test). Solo cae
+      ante una decisión intencional (el valor de una constante, la redacción
+      de un texto, la estructura privada). Prueba el framework, la stdlib o
+      el glue. Sin categoría con evidencia no hay `delete-test`.
+    - **Delta-kill** (solo con la mutación encendida): una línea
+      `DELTA-KILL candidato delete-test` (delta 0: los tests del diff no
+      matan ningún mutante que los de BASE no maten ya) respalda los tests
+      de los ficheros que lista.
+    Va en la sección «delete-test» del report, fuera de C/I/M: lo resuelve
+    el orquestador. Los tests de un bugfix no se proponen nunca.
+    Con `DELTA-KILL: desactivado`, nada. Con `no disponible` o
+    `no comparable`: ⚠️ "cannot verify: delta-kill", sin finding. Con `DELTA-KILL: el diff pierde N mutante(s)
     neto`, el diff borra o debilita tests que mataban: no hay `delete-test`;
     si el brief no pide quitar esos tests, es un finding Important (cobertura
     perdida) que cita esa línea.
 
     **Mutación:** lee la sección `MUTACIÓN:` del diff file (y, en
-    monorepo, sus líneas `MUTACIÓN [<dir>]:`). Con `<score> + supervivientes`,
+    monorepo, sus líneas `MUTACIÓN [<dir>]:`). Con `desactivada` (el
+    defecto), nada: ni finding ni ⚠️, salvo el protocolo manual de abajo si
+    el brief dice «mutación manual». Con `<score> + supervivientes`,
     cada superviviente es un finding: Important si el mutante cambia lógica
     de la tarea, Minor si es un borde. Con `parcial (<motivo>)`, lo que no
     cubrió es ⚠️ "cannot verify: mutación". En una tarea con `Tests:
@@ -213,8 +224,9 @@ Subagent (general-purpose):
     «mutación manual»): protocolo manual, sin ⚠️ — comprueba la tabla
     `línea mutada → test que cae` del report contra el diff; una línea
     crítica (Review Focus, guarda o rama nueva) sin fila, o con fila que el
-    diff contradice, es Important. Con `no disponible (<motivo>)` o sin
-    sección y sin tabla en el report: ⚠️ "cannot verify: mutación", nunca ✅.
+    diff contradice, es Important. Encendida, con `no disponible (<motivo>)`
+    o sin sección y sin tabla en el report: ⚠️ "cannot verify: mutación",
+    nunca ✅.
 
     **Comentarios:** cada comentario contiene un porqué (no repite el
     código). Si no, finding Minor.
@@ -335,8 +347,8 @@ Subagent (general-purpose):
 
     ### delete-test
 
-    - file:line del test — la línea `DELTA-KILL:` que lo respalda, o
-      «ninguno».
+    - file:line del test — la categoría de test malo con su evidencia, o la
+      línea `DELTA-KILL:` que lo respalda; o «ninguno».
 
     ### Desprotegido por decisión
 
