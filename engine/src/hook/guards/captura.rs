@@ -131,9 +131,14 @@ pub fn marca_kb(ev: &Evento, en: &Entorno) {
         Clase::Shell => tool.command.as_deref().is_some_and(invoca_exo_write),
         _ => false,
     };
-    if escribio && !centinela_existe(en, ev.harness, &ev.session_id, MARCA_KB) {
+    // Una marca por escritura, no por sesión: el barrendero la busca en cada tramo, y con una
+    // sola el segundo tramo documentado a mano salía `auto` y duplicado. El centinela (lo lee
+    // document-remind.sh) sí es uno por sesión.
+    if escribio {
         let _ = registra_marca(en, ev, MARCA_KB);
-        escribe_centinela(en, ev.harness, &ev.session_id, MARCA_KB);
+        if !centinela_existe(en, ev.harness, &ev.session_id, MARCA_KB) {
+            escribe_centinela(en, ev.harness, &ev.session_id, MARCA_KB);
+        }
     }
 }
 

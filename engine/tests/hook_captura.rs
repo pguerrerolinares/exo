@@ -305,3 +305,26 @@ fn con_panic_en_captura_el_hook_sale_0_y_en_silencio() {
     assert!(o.stdout.is_empty(), "{o:?}");
     assert!(!e.pendiente("s1").exists());
 }
+
+#[test]
+fn cada_escritura_en_la_kb_deja_su_marca_para_que_cada_tramo_la_vea() {
+    let e = Entorno::nuevo();
+    for _ in 0..2 {
+        e.hook(
+            "PostToolUse",
+            &e.post(
+                "PostToolUse",
+                "dos",
+                "Edit",
+                json!({"file_path": e.kb.join("log/x.md")}),
+            ),
+        );
+    }
+    let marcas = e
+        .journal("dos")
+        .iter()
+        .filter(|r| r["kind"] == "mark" && r["code"] == "kb-escrita")
+        .count();
+    assert_eq!(marcas, 2);
+    assert!(e.centinela("dos", "kb-escrita"));
+}

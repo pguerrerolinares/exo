@@ -378,8 +378,14 @@ orden, está en [`instalar-con-agente.md`](instalar-con-agente.md) (paso 4).
 ### Captura automática
 
 Con el plugin instalado y una KB configurada, toda sesión con trabajo (al menos
-un `Edit`/`Write` con éxito) deja un apunte en la KB sin que nadie teclee
-`/document`.
+un `Edit`/`Write` con éxito, o un commit propio en el repo donde trabaja, aunque
+lo hiciera por shell) deja un apunte en la KB sin que nadie teclee `/document`.
+Cuentan los commits del `user.email` del repo alcanzables desde `HEAD` y hechos
+dentro del tramo: los de otras ramas o worktrees no, para no apuntar trabajo de
+sesiones concurrentes. Si el repo es la propia KB, un commit propio cuenta como
+memoria escrita a mano (los commits del propio barrendero no cuentan). Si el
+directorio de la sesión ya no existe al barrer (worktree borrado), la razón es
+`cwd-ausente` y no se miran sus commits.
 
 - **Qué escribe y dónde.** Una entrada por sesión en `log/sesiones-<autor>.md`
   de la KB: tier `log`, sin revisar, con commit local scoped. Nunca hace push.
@@ -417,10 +423,19 @@ un `Edit`/`Write` con éxito) deja un apunte en la KB sin que nadie teclee
 - **Leer `exo captura tasa`.** Cuenta, en una ventana de días (`--dias`, 14 por
   defecto), las sesiones con trabajo y cuántas dejaron memoria, manual o
   automática, y da un veredicto: `sin-datos` (menos de 20 sesiones),
-  `invalidada` o `vigente`. `exo captura barre` fuerza a mano la promoción.
+  `invalidada` (con sus `motivos`) o `vigente`. Las sesiones sin trabajo que
+  ejecutaron comandos van aparte, en `sin_trabajo_con_shell`, fuera del
+  denominador. `exo captura barre` fuerza a mano la promoción.
+- **Consolidación.** El objeto `consolidacion` cuenta los apuntes automáticos
+  promovidos después del último `/distill` (el commit del tag `distill/last`
+  de la KB), mire la ventana que mire, y solo los que tienen su bandeja en la
+  KB configurada (el libro es uno para todas las KB de la máquina). Los lleva al canon `/distill` (paso 3b).
 - **Cuándo se da por mala.** Con tasa menor de 0,80 y al menos 20 sesiones, o si
   más del 30 % de las entradas automáticas solo traen rutas, la captura no
-  cumple y hay que rediseñarla.
+  cumple y hay que rediseñarla. También, con cualquier número de sesiones, si un
+  apunte automático lleva más de 14 días sin consolidar (motivo
+  `consolidacion`): existe, pero no llega a ninguna nota que se lea; se arregla
+  corriendo `/distill`.
 
 ## 6. Correr los tests
 

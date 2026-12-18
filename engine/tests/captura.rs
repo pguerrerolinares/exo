@@ -99,7 +99,7 @@ fn sin_trabajo_manual_y_desactivada() {
     let por = |sid: &str| a.iter().find(|x| x.session_id == sid).unwrap();
     assert_eq!(
         (por("solo-bash").trabajo, por("solo-bash").razon.as_deref()),
-        (false, Some("sin-trabajo"))
+        (false, Some("solo-shell"))
     );
     assert!(
         !por("fallida").trabajo,
@@ -368,6 +368,8 @@ fn un_commit_anterior_al_primer_stop_aparece_en_la_entrada() {
         &fx.repo,
         &["commit", "-q", "-m", "arregla el parser de fechas"],
     );
+    // El hook journala el Bash del commit después de que corre: el corte nunca lo precede.
+    fx.bash("s1");
     fx.stop("s1", "");
     fx.cierra("s1");
 
@@ -1094,4 +1096,323 @@ fn concilia_no_llama_a_git_si_no_hay_nada_que_buscar_y_no_toca_la_prosa() {
         ["[omitido]: [omitido]; [omitido]"]
     );
     assert!(omitido);
+}
+
+// ── Huecos medidos el 2026-12-18 (fábrica captura) ─────────────────────────────────────────
+
+#[test]
+fn un_commit_propio_sin_ediciones_es_trabajo_y_deja_apunte() {
+    let fx = Fx::nuevo(1800);
+    fx.bash("s1");
+    fx::commit_en(&fx.repo, "c.txt", "release por shell sin Edit", None);
+    fx.bash("s1");
+    fx.stop("s1", "");
+    fx.cierra("s1");
+
+    let a = captura::barre(&fx.en, ahora());
+
+    assert_eq!(
+        (a[0].trabajo, a[0].memoria.as_str(), a[0].razon.as_deref()),
+        (true, "auto", None),
+        "{a:?}"
+    );
+    assert!(
+        fx.bandeja().contains("- release por shell sin Edit"),
+        "{}",
+        fx.bandeja()
+    );
+}
+
+#[test]
+fn un_commit_de_otro_autor_no_es_trabajo_de_la_sesion() {
+    let fx = Fx::nuevo(1800);
+    fx.bash("s1");
+    fx::commit_en(&fx.repo, "c.txt", "commit ajeno", Some("otra@example.com"));
+    fx.bash("s1");
+    fx.stop("s1", "");
+    fx.cierra("s1");
+
+    let a = captura::barre(&fx.en, ahora());
+
+    assert_eq!(
+        (a[0].trabajo, a[0].razon.as_deref()),
+        (false, Some("solo-shell"))
+    );
+    assert!(!fx.kb.join("log/sesiones-ana.md").exists());
+}
+
+#[test]
+fn con_el_cwd_en_la_kb_un_commit_propio_es_memoria_manual() {
+    let fx = Fx::nuevo(1800);
+    fx.bash_en("s1", &fx.kb);
+    fx::commit_en(&fx.kb, "nota.md", "docs(kb): destilado a mano", None);
+    fx.bash_en("s1", &fx.kb);
+    fx.stop_en("s1", "", &fx.kb);
+    fx.cierra("s1");
+
+    let a = captura::barre(&fx.en, ahora());
+
+    assert_eq!(
+        (a[0].trabajo, a[0].memoria.as_str()),
+        (true, "manual"),
+        "{a:?}"
+    );
+    assert!(!fx.kb.join("log/sesiones-ana.md").exists());
+}
+
+#[test]
+fn ficheros_del_apunte_solo_del_repo_y_los_de_fuera_contados() {
+    let fx = Fx::nuevo(1800);
+    let fuera = fx.dir.path().join("scratch/notas.md");
+    fx.edita("s1", "src/a.txt", Some(true));
+    fx.edita("s1", &fuera.display().to_string(), Some(true));
+    fx.stop("s1", "hecho");
+    fx.cierra("s1");
+
+    captura::barre(&fx.en, ahora());
+
+    let b = fx.bandeja();
+    assert!(b.contains("ficheros: src/a.txt (+1 fuera del repo)"), "{b}");
+    assert!(!b.contains("scratch/notas.md"), "{b}");
+}
+
+#[test]
+fn solo_shell_va_a_su_contador_y_no_al_denominador() {
+    let fx = Fx::nuevo(1800);
+    let mut s = asiento("lee", "ninguna", None, Some("solo-shell"));
+    s.trabajo = false;
+    let mut n = asiento("nada", "ninguna", None, Some("sin-trabajo"));
+    n.trabajo = false;
+    libro(&fx, &[s, n, asiento("a", "auto", Some("resumen"), None)]);
+
+    let t = captura::tasa(&fx.en, 14, ahora());
+
+    assert_eq!((t.sesiones_con_trabajo, t.sin_trabajo_con_shell), (1, 1));
+}
+
+/// Apunte `auto` cuya bandeja existe en la KB del fixture.
+fn auto_en_kb(fx: &Fx, sid: &str, hace_dias: i64) -> Asiento {
+    std::fs::create_dir_all(fx.kb.join("log")).unwrap();
+    std::fs::write(fx.kb.join("log/sesiones-ana.md"), "x").unwrap();
+    let mut a = asiento(sid, "auto", Some("resumen"), None);
+    a.ts = exo::obsolescencia::formatea_rfc3339_utc(ahora() - hace_dias * 86_400);
+    a.nota = Some("log/sesiones-ana.md".into());
+    a
+}
+
+#[test]
+fn la_bandeja_sin_consolidar_invalida_la_tasa() {
+    let fx = Fx::nuevo(1800);
+    let mut f: Vec<Asiento> = (0..20)
+        .map(|i| auto_en_kb(&fx, &format!("a{i}"), 0))
+        .collect();
+    f.push(auto_en_kb(&fx, "vieja", 20));
+    // De otra KB que comparte el libro: no cuenta para esta.
+    let mut otra = auto_en_kb(&fx, "otra", 30);
+    otra.nota = Some("log/sesiones-de-otra-kb.md".into());
+    f.push(otra);
+    libro(&fx, &f);
+
+    // Sin `distill/last`: nada se ha consolidado nunca.
+    let t = captura::tasa(&fx.en, 14, ahora());
+    assert_eq!(t.consolidacion.sin_consolidar, 21);
+    assert!(
+        t.consolidacion.mas_antiguo_dias >= Some(20),
+        "{:?}",
+        t.consolidacion
+    );
+    assert_eq!(t.consolidacion.veredicto, "atrasada");
+    assert_eq!(t.veredicto, "invalidada");
+    assert!(
+        t.motivos.iter().any(|m| m == "consolidacion"),
+        "{:?}",
+        t.motivos
+    );
+
+    // Un /distill posterior al apunte viejo lo da por consolidado.
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(&fx.kb)
+        .args(["commit", "-q", "--allow-empty", "-m", "distill"])
+        .env(
+            "GIT_COMMITTER_DATE",
+            exo::obsolescencia::formatea_rfc3339_utc(ahora() - 10 * 86_400),
+        )
+        .status()
+        .unwrap();
+    assert!(o.success());
+    git(&fx.kb, &["tag", "-f", "distill/last", "HEAD"]);
+    let t = captura::tasa(&fx.en, 14, ahora());
+    assert_eq!(
+        (t.consolidacion.sin_consolidar, t.consolidacion.veredicto),
+        (20, "al-dia"),
+        "{:?}",
+        t.consolidacion
+    );
+    assert_eq!(t.veredicto, "vigente");
+    assert!(t.motivos.is_empty());
+}
+
+#[test]
+fn consolidacion_sin_apuntes_auto_no_tiene_datos_y_no_invalida() {
+    let fx = Fx::nuevo(1800);
+    libro(&fx, &[asiento("m", "manual", None, None)]);
+    let t = captura::tasa(&fx.en, 14, ahora());
+    assert_eq!(
+        (
+            t.consolidacion.sin_consolidar,
+            t.consolidacion.veredicto,
+            t.veredicto
+        ),
+        (0, "sin-datos", "sin-datos")
+    );
+}
+
+#[test]
+fn sin_distill_previo_unos_apuntes_recientes_no_invalidan() {
+    let fx = Fx::nuevo(1800);
+    let f: Vec<Asiento> = (0..20)
+        .map(|i| auto_en_kb(&fx, &format!("a{i}"), 13))
+        .collect();
+    libro(&fx, &f);
+    let t = captura::tasa(&fx.en, 14, ahora());
+    assert_eq!(
+        (
+            t.consolidacion.sin_consolidar,
+            t.consolidacion.veredicto,
+            t.veredicto
+        ),
+        (20, "al-dia", "vigente"),
+        "{:?}",
+        t.consolidacion
+    );
+}
+
+#[test]
+fn con_el_cwd_en_la_kb_el_commit_del_barrendero_no_es_de_la_sesion() {
+    let fx = Fx::nuevo(1800);
+    fx.bash_en("s1", &fx.kb);
+    // Otra sesión se barre mientras esta lee la KB: el commit lo firma el dueño.
+    fx::commit_en(
+        &fx.kb,
+        "b.md",
+        "log(sesiones): captura automática otra1234",
+        None,
+    );
+    fx.bash_en("s1", &fx.kb);
+    fx.stop_en("s1", "", &fx.kb);
+    fx.cierra("s1");
+
+    let a = captura::barre(&fx.en, ahora());
+
+    assert_eq!(
+        (a[0].trabajo, a[0].memoria.as_str(), a[0].razon.as_deref()),
+        (false, "ninguna", Some("solo-shell")),
+        "{a:?}"
+    );
+}
+
+#[test]
+fn con_el_cwd_borrado_antes_del_barrido_la_razon_lo_dice() {
+    let fx = Fx::nuevo(1800);
+    let wt = fx.dir.path().join("worktree-borrado");
+    std::fs::create_dir_all(&wt).unwrap();
+    fx.bash_en("s1", &wt);
+    fx.stop_en("s1", "", &wt);
+    fx.cierra("s1");
+    std::fs::remove_dir_all(&wt).unwrap();
+
+    let a = captura::barre(&fx.en, ahora());
+
+    assert_eq!(
+        (a[0].trabajo, a[0].razon.as_deref()),
+        (false, Some("cwd-ausente"))
+    );
+    let mut s = asiento("x", "ninguna", None, Some("cwd-ausente"));
+    s.trabajo = false;
+    libro(&fx, &[s]);
+    assert_eq!(captura::tasa(&fx.en, 14, ahora()).sin_trabajo_con_shell, 1);
+}
+
+#[test]
+fn un_commit_posterior_al_tramo_no_es_de_ese_tramo() {
+    let fx = Fx::nuevo(1800);
+    fx.bash("s1");
+    fx.stop("s1", "");
+    fx.cierra("s1");
+    // El commit llega después del último registro del tramo y antes del barrido.
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    fx::commit_en(&fx.repo, "c.txt", "commit de después", None);
+
+    let a = captura::barre(&fx.en, ahora());
+
+    assert_eq!(
+        (a[0].trabajo, a[0].razon.as_deref()),
+        (false, Some("solo-shell"))
+    );
+}
+
+#[test]
+fn una_ruta_relativa_al_cwd_sigue_siendo_del_repo() {
+    let fx = Fx::nuevo(1800);
+    fx.edita("s1", "src/abs.txt", Some(true));
+    // Como lo registra Codex con apply_patch: relativa al cwd de la sesión.
+    let mut ev = fx.evento(
+        exo::hook::evento::EventoKind::PostToolUse,
+        "s1",
+        Some(("Edit", serde_json::json!({"file_path": "src/rel.txt"}))),
+        "",
+    );
+    ev.cwd = fx.repo.display().to_string();
+    exo::hook::journal::registra_tool(&fx.en, &ev, Some(true)).unwrap();
+    fx.stop("s1", "hecho");
+    fx.cierra("s1");
+
+    captura::barre(&fx.en, ahora());
+
+    let b = fx.bandeja();
+    assert!(b.contains("ficheros: src/abs.txt, src/rel.txt\n"), "{b}");
+}
+
+#[test]
+fn con_todas_las_rutas_fuera_del_repo_el_apunte_lo_dice() {
+    let fx = Fx::nuevo(1800);
+    let fuera = fx.dir.path().join("scratch/n.md");
+    fx.edita("s1", &fuera.display().to_string(), Some(true));
+    fx.stop("s1", "hecho");
+    fx.cierra("s1");
+
+    captura::barre(&fx.en, ahora());
+
+    assert!(
+        fx.bandeja().contains("ficheros: 1 fuera del repo"),
+        "{}",
+        fx.bandeja()
+    );
+}
+
+#[test]
+fn cinco_commits_del_barrendero_no_tapan_el_de_la_sesion() {
+    let fx = Fx::nuevo(1800);
+    fx.bash_en("s1", &fx.kb);
+    fx::commit_en(&fx.kb, "nota.md", "docs(kb): a mano", None);
+    for i in 0..6 {
+        fx::commit_en(
+            &fx.kb,
+            &format!("b{i}.md"),
+            &format!("log(sesiones): captura automática otra{i}"),
+            None,
+        );
+    }
+    fx.bash_en("s1", &fx.kb);
+    fx.stop_en("s1", "", &fx.kb);
+    fx.cierra("s1");
+
+    let a = captura::barre(&fx.en, ahora());
+
+    assert_eq!(
+        (a[0].trabajo, a[0].memoria.as_str()),
+        (true, "manual"),
+        "{a:?}"
+    );
 }

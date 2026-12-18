@@ -194,3 +194,37 @@ pub fn ahora() -> i64 {
         .unwrap()
         .as_secs() as i64
 }
+
+impl Fx {
+    /// Un `Bash` cuyo cwd es `cwd` (por defecto la sesión trabaja en `repo`).
+    pub fn bash_en(&self, sid: &str, cwd: &Path) {
+        let mut ev = self.evento(
+            EventoKind::PostToolUse,
+            sid,
+            Some(("Bash", json!({"command": "git commit -q -m x"}))),
+            "",
+        );
+        ev.cwd = cwd.display().to_string();
+        journal::registra_tool(&self.en, &ev, Some(true)).unwrap();
+    }
+
+    /// `Stop` con el cwd en `cwd`: el borrador hereda ese cwd.
+    pub fn stop_en(&self, sid: &str, mensaje: &str, cwd: &Path) {
+        let crudo = json!({"session_id": sid, "last_assistant_message": mensaje}).to_string();
+        let mut ev = self.evento(EventoKind::Stop, sid, None, &crudo);
+        ev.cwd = cwd.display().to_string();
+        exo::captura::anota_borrador(&self.en, &ev).unwrap();
+    }
+}
+
+/// Commit con fichero nuevo en `dir`; `email` distinto del configurado lo firma otro autor.
+pub fn commit_en(dir: &Path, fichero: &str, asunto: &str, email: Option<&str>) {
+    std::fs::write(dir.join(fichero), asunto).unwrap();
+    git(dir, &["add", fichero]);
+    let mut c = Command::new("git");
+    c.arg("-C").arg(dir).args(["commit", "-q", "-m", asunto]);
+    if let Some(e) = email {
+        c.env("GIT_AUTHOR_EMAIL", e).env("GIT_COMMITTER_EMAIL", e);
+    }
+    assert!(c.status().unwrap().success());
+}

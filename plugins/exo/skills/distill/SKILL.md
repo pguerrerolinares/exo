@@ -1,6 +1,6 @@
 ---
 name: distill
-description: Consolidación offline de la KB (sleep-time compute manual): colapsa bitácoras/sesiones en destilados, chequea presupuestos por tier, promueve doctrina repetida a core y refresca core-index. Usar semanalmente (y al cerrar un frente).
+description: Consolidación offline de la KB (sleep-time compute manual): colapsa bitácoras/sesiones en destilados, lleva al canon los apuntes de la captura automática, chequea presupuestos por tier, promueve doctrina repetida a core y refresca core-index. Usar semanalmente (y al cerrar un frente).
 ---
 
 # distill
@@ -23,7 +23,7 @@ recorta prosa viva para llegar.
 vivir en su sitio original, se mueve a `archive/` o `log/`, nunca se elimina. El commit
 final es el registro de qué se movió y por qué.
 
-## Procedimiento (6 pasos, más la revisión de sidecars)
+## Procedimiento (6 pasos y el 3b, más la revisión de sidecars)
 
 ### Resolución de rutas — antes de cualquier paso
 
@@ -147,6 +147,43 @@ Para cada nota en `sesiones/` que pertenezca a un frente ya cerrado: escribe un 
 de 1-3 líneas a la bitácora del proyecto correspondiente (`log/<proyecto>-bitacora.md`)
 y `git mv` la sesión completa a `archive/sesiones/`. Actualiza los `[[wikilinks]]`
 entrantes que apuntaban a esa sesión para que no queden rotos.
+
+### 3b. Consumir la bandeja de captura
+
+**Obligatorio en cada pasada.** La captura automática deja un apunte por sesión
+con trabajo en `log/sesiones-<autor>.md` (y, tras rotar, en
+`archive/log/sesiones-<autor>-*.md`). Son bitácora sin revisar: hasta que esta
+pasada no los lleva al canon, ninguna nota que se lea los contiene. `exo captura
+tasa` da la captura por `invalidada` (motivo `consolidacion`) si un apunte lleva
+más de 14 días sin pasar por aquí, contados desde el commit de `distill/last`.
+
+1. **Qué apuntes son nuevos.** Las cabeceras añadidas desde la última pasada,
+   también las que la rotación movió a `archive/log/`:
+
+       git -C $KB_ROOT diff distill/last..HEAD -- 'log/sesiones-*.md' 'archive/log/sesiones-*.md' | grep '^+## '
+
+   Una rotación copia al archivo apuntes viejos: descarta las cabeceras con
+   fecha anterior a la de `git -C $KB_ROOT log -1 --format=%cs distill/last`.
+   Sin el tag (bootstrap), son todas las cabeceras de esos ficheros.
+2. **Qué se decidió en cada sesión.** El apunte trae hechos (repo, rama,
+   commits, ficheros) pero no el porqué. Para sacarlo, abre el transcript por
+   el `sid8` de la cabecera (`## <fecha> — sesión <sid8> en <repo>`): en Claude
+   Code, `ls ~/.claude/projects/*/<sid8>*.jsonl`. Léelo con `jq`/`grep` sobre
+   los mensajes del usuario y del asistente buscando decisiones, rechazos y
+   aprendizajes, no lo vuelques entero. Si el transcript ya no existe (Claude
+   Code los borra a los `cleanupPeriodDays`, 30 por defecto), quédate con los
+   commits: `git -C <repo> show --stat <commit>`.
+3. **Llévalo al canon con el routing de `/document`**: delta en la nota canónica
+   del proyecto (edita el frente que ya existe) y, si hace falta, una línea en
+   `log/<proyecto>-bitacora.md`. Un apunte sin nada que el canon no tenga ya se
+   da por consumido sin escribir. Nada de esto borra ni edita la bandeja: es
+   append-only y la rota `exo rotate`.
+4. En el resumen de la pasada: cuántos apuntes había, cuántos llevaste al canon,
+   cuántos sin transcript. Si no había ninguno, dilo.
+
+El tag `distill/last` (paso 5) solo se mueve tras este paso: moverlo sin
+consumir la bandeja hace que `exo captura tasa` dé por consolidado lo que no lo
+está.
 
 ### 4. Promover doctrina repetida
 
