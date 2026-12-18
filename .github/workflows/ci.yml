@@ -107,6 +107,12 @@ jobs:
       - name: El guion de congelados de fábrica es falsable
         if: always()
         run: bash scripts/test-congelados.sh
+      # El desglose de tokens deduplica por message.id + requestId y saca el coste
+      # de un Workflow de sus agentes: si cualquiera de las dos cosas se rompe, las
+      # cifras se inflan o se quedan ~28× cortas sin que nada avise.
+      - name: El desglose de tokens cuenta lo que debe
+        if: always()
+        run: bash scripts/test-tokens-uso.sh
       # `if: always()`, como los vecinos: un check de referencias roto no debe
       # esconder un test de upstream-sync roto, ni al revés.
       - name: Las referencias exo:<nombre> de skills y agents resuelven
