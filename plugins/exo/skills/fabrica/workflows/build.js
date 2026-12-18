@@ -262,6 +262,12 @@ const comun = `No has construido esta versión y partes de que no funciona hasta
 Escenarios: ${escenarios} (JSON; ids: ${ids.join(', ')}). Cómo arrancar el producto: campo "receta" de ${plan}.
 Guiones: ${guiones}/ (fuera del repo; quien construye no los ve).
 
+Arnés de E2E: si la receta o el STACK, LEEME, AGENTS o CLAUDE del producto declaran uno (una sesión que arranca el producto una vez, lo deja como recién arrancado entre guiones y lo para al final; en bizkaia-now es android/scripts/sesion.sh, con su uso en la cabecera), úsalo tal cual: tus guiones lo llaman y no reinventan arranque, base de datos, emulador ni ayudantes propios. Su forma de uso, con los nombres que dé el arnés:
+- Arranque una vez por pasada (en bizkaia-now, sesion.sh up, o up --api si el escenario necesita la API), reset antes de cada guion y parada al final (down), también si la pasada se corta.
+- Lo que va seguido sin mirar entre pasos, en el formato rápido del arnés (en bizkaia-now, un flow de Maestro con sesion.sh flow: ~0,2 s por assert). Las miradas paso a paso (sesion.sh emu: ~2,3 s cada una) solo para leer bounds o estado entre toques. La base de datos de la sesión, por su vía (sesion.sh sql).
+- Un guion rojo en la sesión compartida se repite una vez en frío, con el modo aislado del arnés (en bizkaia-now, android/scripts/e2e-aislado.sh), antes de contarlo como rojo: vale el resultado en frío, y si difiere del de la sesión lo dices en su evidencia.
+Si el producto no declara arnés, cada guion se arranca y se limpia solo.
+
 Dos cosas separadas, que no se mezclan:
 - "resultados" es la puntuación. Un escenario pasa si y solo si observaste, con el producto en marcha, lo que piden sus pasos y su "se_cumple_si". Leer el código o ver tests en verde no cuenta. Si los pasos escritos se cumplen, pasa, aunque hayas visto otra cosa fea por el camino.
 - "hallazgos" es todo lo demás que un usuario notaría: va con su clave, su gravedad y cómo reproducirlo, y no cambia ningún "pasa".
@@ -282,7 +288,7 @@ ${comun}
 
 Arranca el producto y úsalo como lo usaría una persona: navegador con Playwright, emulador o dispositivo, o la CLI real, según lo que sea. Recorre cada escenario de principio a fin. Si no consigues arrancarlo, "arranca" es false, todos fallan y lo explicas.
 
-Según recorres cada escenario, deja su guion en ${guiones}/<id>.<ext>: un ejecutable que repite tu recorrido sin ti. Parte de un estado conocido que él mismo prepara (no depende de lo que dejó otro guion), usa teclado y ratón reales, comprueba lo que pide "se_cumple_si" y sale con 0 solo si se cumple. Espera a lo que el usuario vería, no a tiempos fijos ni a selectores de implementación. Deja en ${guiones}/LEEME el comando que arranca el producto y el que corre todos los guiones. Al final córrelos todos una vez: el código de salida de cada uno tiene que coincidir con tu veredicto; si no coincide, el guion está mal y lo corriges.
+Según recorres cada escenario, deja su guion en ${guiones}/<id>.<ext>: un ejecutable que repite tu recorrido sin ti. Parte de un estado conocido que él mismo prepara o que le deja el reset del arnés (no depende de lo que dejó otro guion), usa teclado y ratón reales, comprueba lo que pide "se_cumple_si" y sale con 0 solo si se cumple. Espera a lo que el usuario vería, no a tiempos fijos ni a selectores de implementación. Deja en ${guiones}/LEEME el comando que arranca el producto (con arnés, su arranque) y el que corre todos los guiones (con arnés, con su reset antes de cada uno y su parada al final). Al final córrelos todos una vez: el código de salida de cada uno tiene que coincidir con tu veredicto; si no coincide, el guion está mal y lo corriges.
 
 ${base ? `Mira git diff --stat ${base} HEAD -- ${congeladosPlan.concat(BITACORA).join(' ')}: los congelados que aparezcan modificados, y ${BITACORA} si perdió líneas, van en congelados_tocados.
 
@@ -300,7 +306,7 @@ function evaluarReplay(ronda, previo, pendientes) {
 ${comun}
 
 1. git diff --stat ${previo} HEAD te dice qué tocó el arreglo. Si toca alguno de los congelados de arriba, o git diff ${previo} HEAD -- ${BITACORA} tiene líneas que empiezan por "-", ponlo en congelados_tocados.
-2. Arranca el producto y corre todos los guiones (${guiones}/LEEME dice cómo). El código de salida de cada guion es el resultado de su escenario, con dos excepciones que miras a mano, recorriendo el escenario escrito:
+2. Arranca el producto y corre todos los guiones (${guiones}/LEEME dice cómo), también los que el diff no parece tocar: la suite entera es la red contra un arreglo que rompe otra cosa. El código de salida de cada guion es el resultado de su escenario, con dos excepciones que miras a mano, recorriendo el escenario escrito:
    - Los que estaban en rojo y ahora salen en verde: ${pendientes.join(', ') || 'ninguno'}. Un guion en verde no basta para darlos por arreglados.
    - Los que estaban en verde y ahora salen en rojo. Si el producto hace lo que pide el escenario y el que falla es el guion, corrige el guion, márcalo en guiones_fragiles y el escenario pasa. Si falla el producto, el arreglo rompió algo: es un fallo.
 3. Hallazgos abiertos: ${abiertos.map(k => `${k} (${hallazgos[k].reproduccion})`).join('; ') || 'ninguno'}. ${bloquean.length ? `Repite siempre la reproducción de los que bloquean (${bloquean.join(', ')}), los toque el diff o no: mientras no los cierres, la versión no se mergea. Del resto, repite` : 'Repite'} la reproducción de los que el diff pueda haber tocado y pon en "cerrados" los que ya no ocurren. En "hallazgos" van solo los nuevos, o los abiertos que siguen (con su misma clave).
