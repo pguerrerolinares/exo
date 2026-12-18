@@ -88,11 +88,17 @@ if [ "$n" -ge 5 ]; then ok "plan_emite_5_prompts_o_mas ($n)"; else fail "plan_em
 sandbox "$WF" plan.js "$TMP/plan-str.json" --args "$ARGS_PLAN" --args-string; rc=$?
 check plan_args_string_exit0 0 "$rc"
 check plan_args_string_devuelve_build true "$(jq '.ok and (.result.build | has("tareas") and has("ids"))' "$TMP/plan-str.json")"
+check plan_trae_simple true "$(jq '.result.plan.simple | type == "string" and length > 0' "$TMP/plan-obj.json")"
 
 GUION_PLAN_CV='{"planner":{"objetivo_version":"o","apuesta":"a","receta":"r","tareas":[{"id":"T1","titulo":"t","brief":"b","ficheros":["f"],"hecho":"h","ola":1}],"escenarios":[{"id":"e1","historia":"h","pasos":["p"],"se_cumple_si":"s"}],"congelados":[".fabrica/arreglos.md","fix.json"],"verificacion":["make test"]},"deductivo":{"mas_debil":"m","prueba":"p","resultado_prueba":"r","cambios":[]}}'
 printf '%s' "$GUION_PLAN_CV" >"$TMP/guion-plan-cv.json"
 sandbox "$WF" plan.js "$TMP/plan-cv.json" --args "$(jq -c '. + {skill: "sello"}' <<<"$ARGS_PLAN")" --guion "$TMP/guion-plan-cv.json"
 check plan_build_lleva_congelados_sin_bitacora_y_verificacion '[["fix.json"],["make test"],"sello"]' "$(jq -c '.result | [.build.congelados, .build.verificacion, .skill]' "$TMP/plan-cv.json")"
+
+GUION_PLAN_MS="$(jq -c '.deductivo += {mas_simple: {version: "v", pasa_aceptacion_porque: "p", evidencia: "e"}}' <<<"$GUION_PLAN_CV")"
+printf '%s' "$GUION_PLAN_MS" >"$TMP/guion-plan-ms.json"
+sandbox "$WF" plan.js "$TMP/plan-ms.json" --args "$ARGS_PLAN" --guion "$TMP/guion-plan-ms.json"
+check contraste_lleva_mas_simple '["v",0]' "$(jq -c '.result.contraste | [.mas_simple.version, (.aplicados | length)]' "$TMP/plan-ms.json")"
 
 # --- build.js
 sandbox "$WF" build.js "$TMP/verde.json" --args "$ARGS_BUILD" --guion "$DATA/build-verde.json"; rc=$?
@@ -267,6 +273,13 @@ sed -i 's/^let a = args || {}$/Date.now()\n&/' "$COPIA/plan.js"
 sandbox "$COPIA" plan.js "$TMP/mut2.json" --args "$ARGS_PLAN"; rc=$?
 check mutacion_date_now_exit1 1 "$rc"
 check mutacion_date_now_nombra_api true "$(jq '.error | contains("Date.now")' "$TMP/mut2.json")"
+
+cp "$WF/plan.js" "$COPIA/plan.js"
+# Quita la clave mas_simple de contraste en la copia.
+sed -i 's/ \.\.\.(ataque\.mas_simple ? { mas_simple: ataque\.mas_simple } : {}),//' "$COPIA/plan.js"
+cmp -s "$WF/plan.js" "$COPIA/plan.js" && fail "mutacion_sin_mas_simple: la copia no cambió"
+sandbox "$COPIA" plan.js "$TMP/mut4.json" --args "$ARGS_PLAN" --guion "$TMP/guion-plan-ms.json"
+check mutacion_sin_mas_simple_en_contraste_cae null "$(jq -c '.result.contraste.mas_simple' "$TMP/mut4.json")"
 
 cp "$WF/build.js" "$COPIA/build.js"
 sed -i "s/^const BLOQUEA = \['perdida_datos', 'seguridad', 'regresion', 'roto'\]/const BLOQUEA = ['perdida_datos', 'seguridad', 'regresion']/" "$COPIA/build.js"

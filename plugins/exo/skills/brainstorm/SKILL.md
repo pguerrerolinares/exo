@@ -86,7 +86,9 @@ repreguntar. Cada tramo es breve; importa que sea exacta y corregible.
   El mensaje, propio, lleva el veredicto del consultor, el trade-off de las
   demás vías y su condición de invalidación: el usuario firma o corrige, no
   elige de un menú. Si solo hay una vía sensata, dilo y explica por qué las
-  demás no encajan. Es para el cómo; el qué (la intención) lo describe él
+  demás no encajan. Antes de aprobar el diseño, escribe la línea `Simple:` (ver
+  Principios): obligatoria en el mensaje de enfoques y, en la spec, dentro de
+  la parte **Enfoques**. Es para el cómo; el qué (la intención) lo describe él
   primero y sigue siendo suyo: esas preguntas llevan `[reserva: hecho-del-usuario]`
   si casan el detector.
 - Presenta el diseño por secciones escaladas a su complejidad; valida cada
@@ -107,7 +109,8 @@ Una vez entendida la intención y elegido el enfoque, elige un tamaño y dilo en
 claro (el usuario puede cambiarlo): **cambio pequeño** ⇒ la descripción
 completa va en el chat; **proyecto** ⇒ spec escrita (abajo), con una parte
 **Enfoques**: las 2-3 formas consideradas, su trade-off, cuál eligió el
-usuario y por qué. Si crece a mitad de camino, para, dilo y sube de tamaño. El
+usuario y por qué, más la línea `Simple:` de la regla de Principios (con
+coste diario si el diseño es un instrumento o gate). Si crece a mitad de camino, para, dilo y sube de tamaño. El
 gate aplica a ambos: construir exige aprobación de la descripción completa.
 
 ## Gate: diseño antes de código
@@ -137,7 +140,10 @@ exploración de solo lectura del proyecto sigue permitida.
   la spec como un builder competente del dominio que no puede hablar con el
   usuario y devuelva solo las preguntas que aún necesitaría para planificar
   (dónde tendría que adivinar y adivinar mal importa, con por qué cambia el
-  plan; ordenadas por importancia; «nada importante» si no hay). Avisa al
+  plan; ordenadas por importancia; «nada importante» si no hay). Comprueba
+  también si la línea `Simple:` es concreta (nombra un caso dejado fuera) o
+  boilerplate («deja fuera: nada»); es una comprobación sobre la spec, no una
+  pregunta al usuario. Avisa al
   usuario de que un reviewer la lee antes y puedes volver una vez con
   preguntas. Clasifica cada una: **ya respondida** (por la conversación o el
   proyecto: ponla en la spec), **menor** (un builder sensato la cierra sin
@@ -146,14 +152,25 @@ exploración de solo lectura del proyecto sigue permitida.
   van en un solo mensaje, la más importante primero; actualiza la spec y
   entrégala con la lista corta de decisiones tuyas. Es la única ronda de
   preguntas del check. Sin herramienta de subagentes, léela tú como ese builder.
-- Si la spec descansa en hechos comprobables (defaults de librería, cifras,
-  límites de plataforma o de la forja), review adversarial con ejecutables
-  antes del plan: consultor fresco (`exo:consultor`) con `consultor-brief.md` que verifique esas
-  premisas (fuente, bytecode, recalcular) en vez de leerlas.
+- En tamaño **proyecto**, consultor fresco (`exo:consultor`) con
+  `consultor-brief.md` siempre, antes del gate de review del usuario: que
+  verifique las premisas comprobables de la spec (defaults de librería,
+  cifras, límites de plataforma o de la forja: fuente, bytecode, recalcular)
+  en vez de leerlas. Saltarla lo decide el usuario, no el agente; no digas
+  «verificado» sin nombrar quién verificó y sobre qué texto.
 - Gate de review del usuario: pídele que revise la spec escrita y espera su
   respuesta antes de seguir.
 - Estado terminal: invoca `exo:plan`. Ninguna otra skill.
 
 ## Principios
 
-YAGNI: quita features innecesarias de todo diseño.
+Simple primero: la solución simple que cubre el caso común gana, aunque deje
+casos fuera; se nombran, no se resuelven por adelantado. Todo diseño lleva una
+línea:
+
+`Simple: <versión más simple que cubre el caso común> — deja fuera: <casos> — no basta porque: <razón, o «basta»> — se complica cuando: <condición observable>`
+
+- Solo se justifica lo mayor: si eliges la simple, «no basta porque» es «basta».
+- Razones válidas para «no basta»: (a) la decisión es cara de revertir (puerta de un sentido); (b) el caso no cubierto ya apareció en uso real. «Podría pasar» no es razón.
+- Instrumento o gate: quién actúa sobre el hallazgo, minutos por ejecución, entorno; sin actor diario es un **eval** y se declara así.
+- «Mínimo» no quita tests: los tests y guiones que el plan o el brief piden sí se escriben.

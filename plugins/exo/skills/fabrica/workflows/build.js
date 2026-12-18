@@ -155,7 +155,7 @@ Tu tarea es ${t.id}: está en "tareas" de ese plan (jq '.tareas[] | select(.id==
 ${aislada ? `
 Trabajas en un worktree propio a la vez que otros ejecutores, y ese worktree nace de la rama principal, no de la versión. Lo primero: git merge --no-edit ${rama} (si la principal va por delante de la versión, es una mezcla y no un fast-forward; es lo esperado). Si hay conflictos, git merge --abort y devuelve "bloqueado" nombrando los ficheros.` : ''}
 
-Decide tú lo que el brief no fija y anótalo en "decisiones"; nadie va a contestarte preguntas. ${LIMITES_EJECUTOR}
+Decide tú lo que el brief no fija y anótalo en "decisiones"; nadie va a contestarte preguntas. Cambios mínimos: sin tests, docs, anotaciones de tipo, manejo de errores ni refactor que nadie pidió; el test de "hecho" sí se escribe. ${LIMITES_EJECUTOR}
 
 Está hecha cuando el comando de "hecho" da lo que dice; pega su resultado literal en "comprobado". Si la tarea toca interfaz, además:
 - Arranca el producto (campo "receta" del plan) y recorre lo que construiste. ${comoHumano} Cuéntalo en "usado".
