@@ -385,7 +385,13 @@ un `Edit`/`Write` con éxito) deja un apunte en la KB sin que nadie teclee
   de la KB: tier `log`, sin revisar, con commit local scoped. Nunca hace push.
   Lo que merezca el canon sigue yendo por `/document`.
 - **Filtro de secretos.** El texto de cierre pasa por un filtro de secretos que
-  omite el fragmento afectado; no lo redacta.
+  omite la línea afectada; no la redacta.
+- **Conciliación con git.** Del texto del agente (cierre e hitos), una palabra de 8 o más
+  caracteres con letras y dígitos solo sale si git del repo ya la contiene (en un fichero
+  seguido, en una ruta o en el historial); si no, queda `[omitido]` en su sitio. Vale igual
+  al escribir la bandeja y al entregar el cierre con el opt-in. Un identificador que solo
+  está en un fichero nuevo sin añadir a git también se omite. No cubre un valor de menos de
+  8 caracteres, solo de letras o solo de dígitos.
 - **Apagarla.** `[captura] activa = false` en `config.toml`, o `EXO_CAPTURA=0`
   en el entorno. `exo captura tasa` sigue midiendo con ella apagada. Los interruptores
   fallan en cerrado: `EXO_CAPTURA` y `EXO_CAPTURA_ENTREGA` aceptan `0|false|no|off` y
@@ -401,7 +407,8 @@ un `Edit`/`Write` con éxito) deja un apunte en la KB sin que nadie teclee
   texto no lleva URL. Viene apagado. Es lo que más contexto da a la sesión siguiente y también
   lo único del bloque que no se puede verificar: es texto de un modelo que entra en las sesiones
   de quien comparta repo y KB, y el filtro de secretos detecta formatos y credenciales
-  nombradas, no cualquier secreto dicho en prosa. Enciéndelo donde repo y KB los ve la misma
+  nombradas, no cualquier secreto dicho en prosa, y la conciliación con git no ve un valor
+  hecho solo de letras ni una instrucción. Enciéndelo donde repo y KB los ve la misma
   gente. Exige engine >= 0.21.0. Se apaga con `[captura] entrega = false`
   o `EXO_CAPTURA_ENTREGA=0` (exige engine >= 0.21.0: con uno anterior, una clave
   desconocida en `[captura]` hace caer toda la sección a sus defaults). `exo captura vista`

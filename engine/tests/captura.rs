@@ -990,6 +990,8 @@ fn la_credencial_en_prosa_del_cierre_y_de_un_hito_no_llega_a_la_bandeja() {
 #[test]
 fn la_credencial_en_prosa_sin_digitos_o_sin_nombre_tampoco_llega_a_la_bandeja() {
     let fx = Fx::nuevo(1800);
+    std::fs::write(fx.repo.join("oauth.rs"), "struct OAuth2Client;\n").unwrap();
+    git(&fx.repo, &["add", "oauth.rs"]);
     fx.sesion_cerrada(
         "s1",
         "Listo. La contraseña de staging es correct-horse-battery, úsala.\nArreglé OAuth2Client.\n",
@@ -998,6 +1000,95 @@ fn la_credencial_en_prosa_sin_digitos_o_sin_nombre_tampoco_llega_a_la_bandeja() 
     assert!(a[0].secreto_omitido);
     let b = fx.bandeja();
     assert!(!b.contains("correct-horse"), "{b}");
-    // Un identificador con mayúsculas y dígito no es un secreto: la línea se conserva.
+    // Un identificador con mayúsculas y dígito que el repo conoce no es un secreto.
     assert!(b.contains("OAuth2Client"), "{b}");
+}
+
+/// INVARIANTE: del texto del modelo (cierre e hitos) solo llegan a la bandeja las palabras
+/// con letras y dígitos que git del repo ya contiene. La forma no decide: `OAuth2Client` y
+/// `Zx9Qw7Lm2k` tienen la misma, y solo pasa la que el repo conoce.
+#[test]
+fn del_texto_del_modelo_solo_pasan_las_palabras_opacas_que_git_ya_tiene() {
+    let fx = Fx::nuevo(1800);
+    // Fichero seguido, ruta seguida y asunto de commit: las tres formas de «git lo tiene».
+    std::fs::write(fx.repo.join("oauth.rs"), "struct OAuth2Client;\n").unwrap();
+    std::fs::write(fx.repo.join("cliente_v2_beta.rs"), "\n").unwrap();
+    git(&fx.repo, &["add", "oauth.rs", "cliente_v2_beta.rs"]);
+    git(
+        &fx.repo,
+        &["commit", "-q", "-m", "feat: Sha256Hasher nuevo"],
+    );
+    let hash = git(&fx.repo, &["rev-parse", "--short=10", "HEAD"]);
+    let hash = hash.trim();
+
+    fx.edita("s1", "src/a.txt", Some(true));
+    fx.stop("s1", "Probé con Kp4Rt8Wn3v en local\ny más detalle");
+    fx.bash("s1");
+    fx.stop(
+        "s1",
+        &format!(
+            "Renové OAuth2Client y Sha256Hasher en cliente_v2_beta ({hash}). usa Zx9Qw7Lm2k en staging\nla de prod es `aB3dE5fG7h`."
+        ),
+    );
+    fx.cierra("s1");
+
+    let a = captura::barre(&fx.en, ahora());
+
+    let b = fx.bandeja();
+    for no in ["Zx9Qw7Lm2k", "Kp4Rt8Wn3v", "aB3dE5fG7h", "Zx9Q", "Kp4R"] {
+        assert!(!b.contains(no), "{no} en la bandeja: {b}");
+    }
+    assert!(
+        b.contains(&format!(
+            "cierre: Renové OAuth2Client y Sha256Hasher en cliente_v2_beta ({hash}). usa [omitido] en staging\n  la de prod es `[omitido]`."
+        )),
+        "{b}"
+    );
+    assert!(
+        b.contains("hitos:\n- Probé con [omitido] en local\n"),
+        "{b}"
+    );
+    assert!(a[0].secreto_omitido, "lo omitido se avisa en el asiento");
+    assert!(
+        !git(&fx.kb, &["log", "-p", "--all"]).contains("Zx9Qw7Lm2k"),
+        "ni en el historial de la KB"
+    );
+}
+
+/// Sin repo git no hay libro: nada opaco pasa (falla en cerrado), y la prosa sí.
+#[test]
+fn sin_git_que_consultar_ninguna_palabra_opaca_pasa() {
+    let fx = Fx::nuevo(1800);
+    std::fs::remove_dir_all(fx.repo.join(".git")).unwrap();
+    fx.sesion_cerrada("s1", "Renové OAuth2Client el 2026-12-18 en la rama v2.");
+    captura::barre(&fx.en, ahora());
+    let b = fx.bandeja();
+    assert!(
+        b.contains("cierre: Renové [omitido] el 2026-12-18 en la rama v2."),
+        "{b}"
+    );
+}
+
+#[test]
+fn concilia_no_llama_a_git_si_no_hay_nada_que_buscar_y_no_toca_la_prosa() {
+    let libro = captura::Libro {
+        raiz: std::path::Path::new("/no/existe"),
+        plazo: std::time::Duration::from_secs(5),
+    };
+    let mut omitido = false;
+    let prosa = vec![
+        "Arreglé el parser de fechas: el bug era el offset UTC (v0.21.0, PR #297).".to_string(),
+        "Mira https://github.com/org/repo/pull/297 y sha256, base64, c132b2a.".to_string(),
+    ];
+    assert_eq!(
+        captura::concilia(prosa.clone(), &libro, &mut omitido),
+        prosa
+    );
+    assert!(!omitido);
+    let con_valor = vec!["token_v2: Zx9Qw7Lm2k; x86_64_linux2".to_string()];
+    assert_eq!(
+        captura::concilia(con_valor, &libro, &mut omitido),
+        ["[omitido]: [omitido]; [omitido]"]
+    );
+    assert!(omitido);
 }

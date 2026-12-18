@@ -944,6 +944,114 @@ fn filtra(texto: &str, omitido: &mut bool) -> Vec<String> {
         .collect()
 }
 
+/// Lo que `concilia` deja donde quita una palabra.
+pub const OMITIDO: &str = "[omitido]";
+const OPACA_MIN_CHARS: usize = 8;
+
+/// Lo que git del repo ya contiene: el libro contra el que se concilia el texto del modelo.
+pub struct Libro<'a> {
+    pub raiz: &'a Path,
+    /// Tope para las tres lecturas de git juntas.
+    pub plazo: Duration,
+}
+
+/// Palabra que no es prosa y puede ser un valor: 8 o más caracteres con letras y dígitos.
+/// No decide nada sola: solo dice qué hay que buscar en git.
+fn opaca(p: &str) -> bool {
+    p.chars().count() >= OPACA_MIN_CHARS
+        && p.chars().any(|c| c.is_ascii_digit())
+        && p.chars().any(char::is_alphabetic)
+}
+
+/// Trozos de `l`, alternando separadores y palabras (letras, dígitos y `_`), en orden.
+fn trozos(l: &str) -> Vec<(bool, &str)> {
+    let es = |c: char| c.is_alphanumeric() || c == '_';
+    let mut v = Vec::new();
+    let mut ini = 0;
+    let mut dentro: Option<bool> = None;
+    for (i, c) in l.char_indices() {
+        if dentro.is_some_and(|d| d != es(c)) {
+            v.push((dentro == Some(true), &l[ini..i]));
+            ini = i;
+        }
+        dentro = Some(es(c));
+    }
+    if let Some(d) = dentro {
+        v.push((d, &l[ini..]));
+    }
+    v
+}
+
+impl Libro<'_> {
+    /// Las de `opacas` que git ya tiene: en un fichero seguido, en una ruta seguida o en el
+    /// historial (hash o asunto). Si git falla o vence, ninguna.
+    fn conocidas(&self, opacas: &BTreeSet<&str>) -> BTreeSet<String> {
+        let hasta = Instant::now() + self.plazo;
+        let lee = |args: &[&str]| {
+            corre_git(
+                self.raiz,
+                args,
+                hasta.saturating_duration_since(Instant::now()),
+            )
+            .map(|s| s.out)
+            .unwrap_or_default()
+        };
+        let mut grep = vec!["grep", "--no-color", "-I", "-h", "-o", "-F"];
+        for p in opacas {
+            grep.extend(["-e", p]);
+        }
+        let libro = [
+            lee(&grep),
+            lee(&["ls-files"]),
+            lee(&["log", "--all", "-n", "2000", "--format=%H %s"]),
+        ]
+        .join("\n");
+        opacas
+            .iter()
+            .filter(|p| libro.contains(**p))
+            .map(|p| p.to_string())
+            .collect()
+    }
+}
+
+/// Único sitio por el que el texto del MODELO (cierre, hitos) sale de exo, a la bandeja o al
+/// arranque de otra sesión: una palabra `opaca` solo pasa si git del repo ya la contiene; si
+/// no, se cambia por `OMITIDO`. La forma (`opaca`) solo elige qué se busca; quien decide es
+/// git: lo que el repo no sabe, exo no lo reparte. Va sobre la línea ENTERA, antes de
+/// recortarla (un recorte dejaría pasar medio valor). Los hechos (asuntos de commit, rutas)
+/// no pasan por aquí: tienen su propia conciliación.
+pub fn concilia(lineas: Vec<String>, libro: &Libro, omitido: &mut bool) -> Vec<String> {
+    let opacas: BTreeSet<&str> = lineas
+        .iter()
+        .flat_map(|l| trozos(l))
+        .filter(|(palabra, t)| *palabra && opaca(t))
+        .map(|(_, t)| t)
+        .collect();
+    if opacas.is_empty() {
+        return lineas;
+    }
+    let conocidas = libro.conocidas(&opacas);
+    if conocidas.len() == opacas.len() {
+        return lineas;
+    }
+    *omitido = true;
+    lineas
+        .iter()
+        .map(|l| {
+            trozos(l)
+                .into_iter()
+                .map(|(palabra, t)| {
+                    if palabra && opaca(t) && !conocidas.contains(t) {
+                        OMITIDO
+                    } else {
+                        t
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// Quita las vallas de código y, en cada línea, el último `**` o `` ` `` que quede sin pareja:
 /// el corte a 2000 B o a 600 caracteres puede dejar el markdown abierto y rompería lo que
 /// venga después en la bandeja. No inventa texto.
@@ -1024,7 +1132,12 @@ pub fn repo_de(cwd: &Path, plazo: Duration) -> Repo {
 /// Primera línea de cada turno ANTERIOR al último con ediciones, si el último no tiene
 /// (el cierre es de un turno que no hizo nada). Un turno cubre los registros de `ts` en
 /// `(Stop anterior, su Stop]`; el último, además, los posteriores a su Stop.
-fn hitos_de(turnos: &[Turno], ts_ediciones: &[&str], omitido: &mut bool) -> Vec<String> {
+fn hitos_de(
+    turnos: &[Turno],
+    ts_ediciones: &[&str],
+    libro: &Libro,
+    omitido: &mut bool,
+) -> Vec<String> {
     let Some((_, previos)) = turnos.split_last() else {
         return Vec::new();
     };
@@ -1047,14 +1160,17 @@ fn hitos_de(turnos: &[Turno], ts_ediciones: &[&str], omitido: &mut bool) -> Vec<
             .into_iter()
             .next();
         if let Some(l) = primera {
-            hitos.push(recorta_chars(&l, 100));
+            hitos.push(l);
             if hitos.len() == HITOS_MAX {
                 break;
             }
         }
     }
     hitos.reverse();
-    hitos
+    concilia(hitos, libro, omitido)
+        .iter()
+        .map(|h| recorta_chars(h, 100))
+        .collect()
 }
 
 fn compone_entrada(
@@ -1101,15 +1217,23 @@ fn compone_entrada(
         .filter(|p| !p.is_empty())
         .collect();
 
-    let cierre = markdown_cerrado(
+    let libro = Libro {
+        raiz: &base,
+        plazo: GIT_LECTURA,
+    };
+    let cierre: Vec<String> = markdown_cerrado(
         b.ultimo_mensaje
             .as_deref()
             .map(|m| filtra(m, &mut omitido))
             .unwrap_or_default(),
-    );
+    )
+    .into_iter()
+    .take(5)
+    .collect();
+    let cierre = concilia(cierre, &libro, &mut omitido);
     let mut cierre_lineas = Vec::new();
     let mut usados = 0;
-    for l in cierre.into_iter().take(5) {
+    for l in cierre {
         let resto = 600usize.saturating_sub(usados);
         if resto == 0 {
             break;
@@ -1119,7 +1243,7 @@ fn compone_entrada(
         cierre_lineas.push(l);
     }
     let cierre_lineas = markdown_cerrado(cierre_lineas);
-    let hitos = hitos_de(&b.turnos, ts_ediciones, &mut omitido);
+    let hitos = hitos_de(&b.turnos, ts_ediciones, &libro, &mut omitido);
 
     // Con el cuerpo lleno se recortan antes los commits y las líneas extra del cierre que los
     // hitos: la entrada existe para decir qué se hizo, no solo cómo acabó el último turno.

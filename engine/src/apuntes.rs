@@ -577,11 +577,11 @@ pub fn para_sesion(
             .filter(|p| ruta_en_repo(&raiz, p))
             .cloned()
             .collect();
+        // Entero: se concilia con git y se recorta más abajo, con los de todas las entradas.
         let cierre = e
             .cierre
-            .as_deref()
-            .filter(|c| con_cierres && !commits.is_empty() && !c.contains("://"))
-            .map(|c| recorta_chars(c, CIERRE_ENTRADA_MAX_CHARS));
+            .clone()
+            .filter(|c| con_cierres && !commits.is_empty() && !c.contains("://"));
         if cierre.is_some() {
             v.cierres_admitidos += 1;
         }
@@ -601,6 +601,14 @@ pub fn para_sesion(
     if adm.is_empty() {
         v.razon.get_or_insert_with(|| "nada-admitido".into());
         return v;
+    }
+    let libro = captura::Libro { raiz: &raiz, plazo };
+    let cierres = adm.iter().filter_map(|a| a.cierre.clone()).collect();
+    let mut cierres = captura::concilia(cierres, &libro, &mut false).into_iter();
+    for a in adm.iter_mut().filter(|a| a.cierre.is_some()) {
+        a.cierre = cierres
+            .next()
+            .map(|c| recorta_chars(&c, CIERRE_ENTRADA_MAX_CHARS));
     }
 
     let hot = calientes(&entradas, &raiz);

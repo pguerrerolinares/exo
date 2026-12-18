@@ -555,6 +555,59 @@ fn ni_un_cierre_inocuo_se_entrega() {
 /// Opt-in del cierre: apagado por defecto; encendido entrega la primera línea de un cierre cuya
 /// entrada tiene un commit real, y aun así no deja pasar una credencial nombrada, una URL ni el
 /// cierre de una entrada con commits inventados.
+/// INVARIANTE: con el opt-in del cierre, de una bandeja (aquí escrita a mano, sin pasar por la
+/// captura) solo se entregan las palabras con letras y dígitos que git de ESTE repo contiene.
+#[test]
+fn el_cierre_entregado_solo_lleva_las_palabras_opacas_que_git_ya_tiene() {
+    let m = Mundo::nuevo();
+    std::fs::write(m.repo.join("oauth.rs"), "struct OAuth2Client;\n").unwrap();
+    git(&m.repo, &["add", "oauth.rs"]);
+    git(&m.repo, &["commit", "-q", "-m", "feat: marta 7781"]);
+    m.commit("fix: luis 7782");
+    // El valor queda justo antes del recorte a 200 caracteres: se concilia entero, no a trozos.
+    let relleno = "x ".repeat(92);
+    m.bandeja(
+        "marta",
+        &format!(
+            "{CAB}{}",
+            entrada(
+                HOY,
+                "aaaaaaaa",
+                &["feat: marta 7781"],
+                "oauth.rs",
+                Some("Renové OAuth2Client. usa Zx9Qw7Lm2k en staging"),
+            )
+        ),
+    );
+    m.bandeja(
+        "luis",
+        &format!(
+            "{CAB}{}",
+            entrada(
+                HOY,
+                "bbbbbbbb",
+                &["fix: luis 7782"],
+                "oauth.rs",
+                Some(&format!("{relleno}hasta Kp4Rt8Wn3vQq7Zz1")),
+            )
+        ),
+    );
+    let v = para_sesion(Some(&m.kb), &m.repo, "zzzzzzzz", AHORA, PLAZO, true);
+    let todo = serde_json::to_string(&v).unwrap();
+    for no in ["Zx9Qw7Lm2k", "Zx9Q", "Kp4R"] {
+        assert!(!todo.contains(no), "{no}: {todo}");
+    }
+    assert!(
+        v.bloque
+            .contains("cierre: Renové OAuth2Client. usa [omitido] en staging"),
+        "{}",
+        v.bloque
+    );
+    assert_eq!(v.cierres_admitidos, 2);
+    // Sin el opt-in sigue sin salir ningún cierre.
+    assert!(!m.vista("zzzzzzzz").bloque.contains("cierre:"));
+}
+
 #[test]
 fn el_cierre_solo_se_entrega_con_el_opt_in_y_con_commit_real() {
     let m = Mundo::nuevo();
