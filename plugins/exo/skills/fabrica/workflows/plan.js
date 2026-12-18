@@ -68,10 +68,11 @@ const IDEAS = {
 
 const PLAN = {
   type: 'object',
-  required: ['objetivo_version', 'apuesta', 'tareas', 'escenarios', 'receta', 'visual'],
+  required: ['objetivo_version', 'apuesta', 'simple', 'tareas', 'escenarios', 'receta', 'visual'],
   properties: {
     objetivo_version: { type: 'string' },
     apuesta: { type: 'string', description: 'la idea no obvia que esta versión se juega, y qué resultado la invalida' },
+    simple: { type: 'string', description: 'la versión más simple que prueba la apuesta, dado lo que `estado` ya tiene; qué deja fuera; por qué no basta si eliges más' },
     reutiliza: { type: 'array', items: { type: 'string' }, description: 'qué se adopta o forkea del prior art y para qué' },
     descartado: { type: 'array', items: { type: 'string' } },
     preferencias: {
@@ -149,6 +150,15 @@ const ATAQUE = {
         },
       },
     },
+    mas_simple: {
+      type: 'object',
+      description: 'solo si hay una versión más simple que pasa los escenarios del plan; ausente si no la encontraste',
+      properties: {
+        version: { type: 'string' },
+        pasa_aceptacion_porque: { type: 'string' },
+        evidencia: { type: 'string' },
+      },
+    },
     tareas_nuevas: { type: 'array', items: TAREA, description: 'solo si la evidencia exige trabajo que ninguna tarea cubre' },
     escenarios: { type: 'array', items: ESCENARIO, description: 'escenarios completos: con un id nuevo se añaden, con un id existente lo sustituyen' },
   },
@@ -199,7 +209,7 @@ const ideasTxt = JSON.stringify({
 }, null, 1)
 
 phase('Plan')
-const plan = await agent(`Planificas la siguiente versión de un producto que se construye sin que el dueño intervenga durante la ejecución; al cerrar, la versión sale como PR (salvo repo personal o \`merge: auto\`), así que el plan tiene que sostenerse ante quien lo revise. Trabaja como una startup: apunta más alto de lo que la idea pide literalmente, elige una apuesta no obvia y acepta que la versión se tire y se rehaga si no funciona.
+const plan = await agent(`Planificas la siguiente versión de un producto que se construye sin que el dueño intervenga durante la ejecución; al cerrar, la versión sale como PR (salvo repo personal o \`merge: auto\`), así que el plan tiene que sostenerse ante quien lo revise. Trabaja como una startup: ambición en la apuesta, la construcción mínima que la prueba: elige una apuesta no obvia, construye lo mínimo que la prueba (los tests y guiones que el plan pide no cuentan como extra) y acepta que la versión se tire y se rehaga si no funciona.
 
 ${contexto}
 
@@ -244,6 +254,8 @@ Después, los cambios que esa evidencia justifica. Nadie los va a revisar: un sc
 - Un cambio tuyo es una premisa nueva del plan. Si propones una regla, un criterio o un umbral, pásalo por la misma prueba y los mismos contraejemplos con los que rompiste el plan antes de entregarlo; si no los supera, corrígelo o no lo propongas.
 - comprobado: true exige evidencia que tú has visto. Lo que solo es prudencia o sospecha va con comprobado: false.
 - Escenarios: añade los que faltan para que un producto roto no pase por bueno, y sustituye los que tu evidencia deja mal planteados. Van completos, con el mismo formato que los del plan.
+
+Además de la premisa más débil, pregúntate: ¿hay una versión más simple que pase los escenarios del plan? Esta pregunta no es estilo ni prudencia: respóndela aunque el resto del encargo te pida no mejorar el plan. La versión más simple va en \`mas_simple\`, nunca en \`cambios\`: no cambia el plan, va al informe.
 
 ${LIMITES}`,
   { label: 'deductivo', phase: 'Atacar', schema: ATAQUE, model: MODELOS.deductivo, effort: 'high' })
@@ -295,6 +307,6 @@ return {
   },
   skill: a.skill ? String(a.skill) : '',
   contraste: ataque
-    ? { mas_debil: ataque.mas_debil, prueba: ataque.prueba, resultado_prueba: ataque.resultado_prueba, aplicados, sin_aplicar }
+    ? { mas_debil: ataque.mas_debil, prueba: ataque.prueba, resultado_prueba: ataque.resultado_prueba, ...(ataque.mas_simple ? { mas_simple: ataque.mas_simple } : {}), aplicados, sin_aplicar }
     : { sin_contrastar: true, aplicados, sin_aplicar },
 }
