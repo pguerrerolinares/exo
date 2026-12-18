@@ -61,7 +61,7 @@ usuario diga.
    evidencia; anota las que importen y sigue.
 4. **Construye, evalúa y arregla.** Workflow con tu copia de `build.js` y
    `args: {plan, escenarios, guiones, rama, base, skill}` más todo `.build`
-   (`tareas`, `ids`, `congelados`, `verificacion`) tal como viene: las dos
+   (`tareas`, `ids`, `congelados`, `verificacion`, `visual`) tal como viene: las dos
    rutas absolutas de antes, `guiones` = `~/.fabrica/<repo>/guiones-vN`
    (absoluta), la rama del worktree, `base` = `git rev-parse HEAD` antes de
    lanzar (contra él se miran los congelados) y el sello. El script

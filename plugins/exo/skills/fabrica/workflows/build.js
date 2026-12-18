@@ -1,7 +1,7 @@
 export const meta = {
   name: 'fabrica-build',
   description: 'Fábrica: construye una versión por olas y la evalúa y arregla en bucle hasta un commit evaluado',
-  whenToUse: 'Fase de construcción del skill exo:fabrica. args: {plan, escenarios, ids, guiones, rama, tareas?, congelados?, verificacion?, base?, skill?, notas?, continuar?, rondas?, replay?, ejecutor?}. Sin tareas corre solo el bucle evaluar → arreglar.',
+  whenToUse: 'Fase de construcción del skill exo:fabrica. args: {plan, escenarios, ids, guiones, rama, tareas?, congelados?, verificacion?, base?, skill?, notas?, continuar?, rondas?, replay?, ejecutor?, visual?}. Sin tareas corre solo el bucle evaluar → arreglar.',
   phases: [
     { title: 'Construir', detail: 'una tarea por ejecutor; olas de varias tareas en worktrees aislados' },
     { title: 'Integrar', detail: 'une las ramas de la ola, corre la suite y borra las ramas unidas' },
@@ -36,6 +36,15 @@ const congeladosPlan = [...new Set(lista(a.congelados).map(String).filter(f => f
 const verificacion = lista(a.verificacion).map(String).filter(Boolean)
 const base = txt(a.base)
 const skill = txt(a.skill)
+// Cada rol fija su modelo: sin model, agent() hereda el de la sesión y una campaña lanzada desde Fable corre entera en Fable.
+// El executor trae el suyo (sonnet) en su definición; ejecutorSinTipo cubre ejecutor: ''.
+const MODELOS = {
+  evaluador: a.visual === true ? 'opus' : 'sonnet',
+  redisenio: 'opus',
+  ejecutorSinTipo: 'sonnet',
+  integrar: 'sonnet',
+  checks: 'sonnet',
+}
 
 const TRABAJO = {
   type: 'object',
@@ -128,7 +137,7 @@ const CHECKS = {
   },
 }
 
-const opts = extra => (ejecutor ? { agentType: ejecutor, ...extra } : extra)
+const opts = extra => (ejecutor ? { agentType: ejecutor, ...extra } : { model: MODELOS.ejecutorSinTipo, ...extra })
 const reglaCongelados = `${congeladosPlan.length ? `Ficheros congelados del plan, que nadie modifica para que algo pase: ${congeladosPlan.join(', ')}. Antes de cada commit, git diff --cached --stat -- ${congeladosPlan.join(' ')} tiene que salir vacío. Si para cumplir tu encargo tendrías que cambiar uno, no lo cambies: devuelve "bloqueado" nombrando el fichero y lo que choca con él.
 ` : ''}${BITACORA} solo crece: se añade al final y no se reescribe ni se borra lo que ya tiene (git diff -- ${BITACORA} no puede tener líneas que empiecen por "-").`
 const LIMPIO = 'Termina con git status --short vacío: lo que tu trabajo genera y el producto usa (goldens, snapshots, ficheros generados) va en el commit, y lo que sobra se borra.'
@@ -207,7 +216,7 @@ No borres trabajo de ninguna rama para que el merge pase. Si una rama no se pued
 Cada rama que quede integrada ya no hace falta: bórrala con git branch -d (nunca -D) y quita su worktree si sigue en git worktree list.
 
 ${LIMITES_EJECUTOR}`,
-        { label: `integrar:ola-${ola}`, phase: 'Integrar', schema: INTEGRACION, model: 'sonnet', effort: 'low' })
+        { label: `integrar:ola-${ola}`, phase: 'Integrar', schema: INTEGRACION, model: MODELOS.integrar, effort: 'low' })
       if (!integ) {
         corte = `ola ${ola}: el integrador no devolvió resultado`
         reanudable = true
@@ -280,7 +289,7 @@ ${base ? `Mira git diff --stat ${base} HEAD -- ${congeladosPlan.concat(BITACORA)
 ` : ''}Si el repo tiene e2e/fabrica/, son guiones de versiones anteriores: córrelos también. Cada uno que caiga sin que el plan de esta versión lo haya querido cambiar es un hallazgo de gravedad "regresion".${heredados.length ? `
 
 Una ejecución anterior dejó hallazgos abiertos: ${heredados.map(k => `${k} (${hallazgos[k].reproduccion})`).join('; ')}. Repite la reproducción de todos: pon en "cerrados" los que ya no ocurren y en "hallazgos", con su misma clave, los que siguen.` : ''}`,
-    { label: `evaluador:${ronda}`, phase: 'Evaluar', schema: EVALUACION, effort: 'high' })
+    { label: `evaluador:${ronda}`, phase: 'Evaluar', schema: EVALUACION, model: MODELOS.evaluador, effort: 'high' })
 }
 
 function evaluarReplay(ronda, previo, pendientes) {
@@ -298,7 +307,7 @@ ${comun}
 4. Mira a mano lo que el diff toca y ningún guion cubre. No explores más allá.
 
 Devuelve un resultado por cada escenario, todos.`,
-    { label: `evaluador:${ronda}`, phase: 'Evaluar', schema: EVALUACION, effort: 'medium' })
+    { label: `evaluador:${ronda}`, phase: 'Evaluar', schema: EVALUACION, model: MODELOS.evaluador, effort: 'medium' })
 }
 
 // Convierte una evaluación en el estado de la ronda. Un id sin resultado es un fallo.
@@ -375,7 +384,7 @@ Cuando lo mismo cae varias veces por caminos distintos, lo roto no es cada camin
 El resto de fallos de la lista arréglalos por su causa, no por su síntoma.
 
 ${cierre}`,
-      { label: `rediseño:${ronda}`, phase: 'Arreglar', schema: TRABAJO, effort: 'high' })
+      { label: `rediseño:${ronda}`, phase: 'Arreglar', schema: TRABAJO, model: MODELOS.redisenio, effort: 'high' })
     : await agent(`${marco}
 Un evaluador usó el producto y esto no funciona. Arregla la causa de cada fallo, no el síntoma. Si para arreglar uno tendrías que proteger caso a caso algo que debería estar garantizado en un solo sitio, garantízalo ahí.
 
@@ -439,7 +448,7 @@ ${verificacion.map(c => '- ' + c).join('\n')}
 4. Cada comando que salga distinto de 0, córrelo también en la base de la rama principal (git merge-base, en un worktree temporal que quitas al acabar) y pon rojo_en_base.
 5. Al acabar, git status --short está como lo encontraste: no commitees ni dejes cambios.
 
-${LIMITES_EJECUTOR}`, { label: 'checks:repo', phase: 'Verificar', schema: CHECKS, model: 'sonnet', effort: 'low' })
+${LIMITES_EJECUTOR}`, { label: 'checks:repo', phase: 'Verificar', schema: CHECKS, model: MODELOS.checks, effort: 'low' })
   checks = r
     ? { commit: txt(r.commit), resultados: verificacion.map((cmd, i) => ({ ...(lista(r.resultados)[i] || { ejecutado: false, exit: -1, salida: 'sin resultado para este comando' }), cmd })) }
     : null

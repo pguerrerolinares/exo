@@ -17,6 +17,8 @@ if (!a.idea) throw new Error('fabrica-plan necesita args.idea')
 const idea = String(a.idea)
 const estado = a.estado ? String(a.estado) : 'Primera versión: todavía no hay nada construido por fábrica.'
 const notas = a.notas ? String(a.notas) : 'Sin notas de versiones anteriores.'
+// Cada rol fija su modelo: sin model, agent() hereda el de la sesión y una campaña lanzada desde Fable corre entera en Fable.
+const MODELOS = { scout: 'sonnet', divergente: 'sonnet', divergenteCaro: 'opus', planner: 'opus', deductivo: 'fable' }
 
 const PRIOR_ART = {
   type: 'object',
@@ -66,7 +68,7 @@ const IDEAS = {
 
 const PLAN = {
   type: 'object',
-  required: ['objetivo_version', 'apuesta', 'tareas', 'escenarios', 'receta'],
+  required: ['objetivo_version', 'apuesta', 'tareas', 'escenarios', 'receta', 'visual'],
   properties: {
     objetivo_version: { type: 'string' },
     apuesta: { type: 'string', description: 'la idea no obvia que esta versión se juega, y qué resultado la invalida' },
@@ -116,6 +118,7 @@ const PLAN = {
     receta: { type: 'string', description: 'cómo arrancar y usar el producto: comandos exactos, puerto, dispositivo o binario' },
     congelados: { type: 'array', items: { type: 'string' }, description: 'rutas del repo que nadie debe modificar para pasar: fixtures de medición, contratos, datos esperados. Nunca .fabrica/arreglos.md, que crece en cada arreglo' },
     verificacion: { type: 'array', items: { type: 'string' }, description: 'comandos que el CI del repo corre (lint, tests, build), tal cual, desde la raíz del repo' },
+    visual: { type: 'boolean', description: 'true si algún escenario solo se juzga mirando la interfaz (aspecto, disposición, legibilidad de una pantalla) y no basta con la salida de un comando; el evaluador sube entonces de modelo' },
     pide_aprobacion: { type: 'array', items: { type: 'string' }, description: 'pasos que tocan datos de producción, secretos, publicación en tiendas, gasto o historial de main' },
   },
 }
@@ -170,7 +173,7 @@ const SCOUTS = [
 ]
 const scouts = await parallel(SCOUTS.map(s => () =>
   agent(`${s.prompt}\n\n${contexto}\n\nDevuelve como mucho ${s.max} hallazgos, los más útiles primero. Distingue lo que leíste de lo que supones.\n\n${LIMITES}`,
-    { label: `scout:${s.key}`, phase: 'Prior art', schema: PRIOR_ART, model: 'sonnet', effort: 'low' })))
+    { label: `scout:${s.key}`, phase: 'Prior art', schema: PRIOR_ART, model: MODELOS.scout, effort: 'low' })))
 const hallazgos = scouts.filter(Boolean).flatMap(r => r.hallazgos)
 if (scouts.some(r => !r)) log('Prior art: algún scout no devolvió resultado; el plan sale con lo que hay')
 const priorArt = JSON.stringify(hallazgos, null, 1)
@@ -187,8 +190,8 @@ Primero escribe las tres soluciones obvias, las que propondría cualquiera. Desp
 
 ${LIMITES}`
 const divergentes = await parallel(
-  (a.caro ? [undefined, 'opus'] : [undefined]).map((m, i) => () =>
-    agent(divergePrompt, { label: `divergente:${i + 1}`, phase: 'Divergir', schema: IDEAS, ...(m ? { model: m } : {}) })))
+  (a.caro ? [MODELOS.divergente, MODELOS.divergenteCaro] : [MODELOS.divergente]).map((m, i) => () =>
+    agent(divergePrompt, { label: `divergente:${i + 1}`, phase: 'Divergir', schema: IDEAS, model: m })))
 const ideas = divergentes.filter(Boolean)
 const ideasTxt = JSON.stringify({
   obvias: ideas.flatMap(r => r.obvias),
@@ -223,7 +226,7 @@ Qué entregas:
 Mira el repositorio antes de fijar ficheros y comandos: el plan tiene que encajar con lo que hay.
 
 ${LIMITES}`,
-  { label: 'planner', phase: 'Plan', schema: PLAN })
+  { label: 'planner', phase: 'Plan', schema: PLAN, model: MODELOS.planner })
 if (!plan) throw new Error('El planner no devolvió plan')
 
 phase('Atacar')
@@ -243,7 +246,7 @@ Después, los cambios que esa evidencia justifica. Nadie los va a revisar: un sc
 - Escenarios: añade los que faltan para que un producto roto no pase por bueno, y sustituye los que tu evidencia deja mal planteados. Van completos, con el mismo formato que los del plan.
 
 ${LIMITES}`,
-  { label: 'deductivo', phase: 'Atacar', schema: ATAQUE, effort: 'high' })
+  { label: 'deductivo', phase: 'Atacar', schema: ATAQUE, model: MODELOS.deductivo, effort: 'high' })
 if (!ataque) log('Atacar: el deductivo no devolvió resultado; el plan sale sin contrastar')
 
 // Cierre: se aplica aquí, sin agente, lo que antes cerraba el padre a mano.
@@ -288,6 +291,7 @@ return {
     ids: escenarios.map(e => e.id),
     congelados: (cerrado.congelados || []).filter(f => f !== '.fabrica/arreglos.md'),
     verificacion: cerrado.verificacion || [],
+    visual: cerrado.visual === true,
   },
   skill: a.skill ? String(a.skill) : '',
   contraste: ataque
