@@ -140,3 +140,11 @@ No hay evidencia medida de calidad de KB para ningún sistema de captura automá
 - Sigue sin tag `fabrica/memauto-v2`: ningún evaluador ha visto los commits posteriores a `bc6e4bf`.
 - Decisión: el opt-in es global por máquina/KB, no por repo — lo mínimo — si está mal, un equipo con repos de distinta sensibilidad tiene que elegir todo o nada.
 - Decisión: los escenarios V3 y V8 (fuera del repo) se enmendaron para pedir el opt-in del cierre antes de sus pasos — sin eso, el bucle intentaría «arreglarlos» encendiendo el cierre por defecto — si está mal, el evaluador está midiendo el opt-in y no el comportamiento por defecto en esos dos; el resto de escenarios cubre el defecto.
+
+## Conciliación del texto del modelo con git (2026-12-18, ronda de arreglo tras la mezcla de main)
+
+- Decisión: del cierre y los hitos, una palabra de 8 o más caracteres con letras y dígitos solo sale si git del repo ya la contiene; si no, `[omitido]` — es la misma compuerta de hechos que ya admite commits y ficheros, y deja de preguntar por la forma — si está mal, se pierden palabras legítimas que el repo no conoce (identificador de un fichero sin `git add`, nombre externo) y `secreto_omitido` sube en `exo captura tasa` sin que haya secreto.
+- Decisión: solo ficheros seguidos por git, no los sin seguir — un valor en un fichero suelto del árbol de trabajo no debe servir de coartada — si está mal, las sesiones que acaban sin commitear pierden los identificadores nuevos del cierre; se arregla con `--untracked` en el `git grep` de `Libro::conocidas`.
+- Decisión: umbral 8 y «letras y dígitos», sin camelCase ni solo-letras — con menos, se omitirían `sha256`, `python3`, `SessionStart`, `GitHub` — si está mal, un valor corto o solo de letras sigue llegando a la bandeja (límite declarado en `docs/instalacion.md`).
+- Decisión: los dos ficheros de `engine/kb-template/` que trajo la mezcla de main NO se devuelven al estado del plan — rompería `test-fabrica-contrato.sh` y revertiría main al mergear — si está mal, basta `git checkout 79077a0 -- engine/kb-template`. V12 (paso 5) sigue en rojo mientras la mezcla esté en la rama: lo decide el orquestador o Paul (issue #300).
+- Visto correr: lo de esta ronda está en `.fabrica/arreglos.md` (cuatro últimas entradas).
