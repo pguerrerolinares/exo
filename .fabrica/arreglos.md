@@ -66,3 +66,9 @@
 ## Cierre en la entrega como opt-in (decisión de Paul, 2026-12-18)
 - Por qué: sin el cierre el bloque añade sobre el snapshot de git del harness solo autor y ficheros (medido en una sesión real).
 - Cambio: `[captura] entrega_cierre` / `EXO_CAPTURA_ENTREGA_CIERRE` (defecto false; errata o valor raro = false). `para_sesion` recibe `con_cierres`. Test `el_cierre_solo_se_entrega_con_el_opt_in_y_con_commit_real`. Con el opt-in, V3 y V8 pasan.
+
+## Ficheros congelados modificados otra vez (comun.sh, todos.sh, arreglos.md)
+- Falla: `memauto-v1/comun.sh` y `todos.sh` llevaban un `realpath`/`cd ../../..` distinto del congelado, y `.fabrica/arreglos.md` había perdido sus líneas INVARIANTE de memauto (el merge con main las dejó solo en `memauto-arreglos.md`).
+- Causa: se tocó la medida para que corriera desde el symlink de `~/.fabrica/...` (aba207a) y se resolvió el conflicto de `arreglos.md` a favor de main, que lo usa para otra campaña.
+- INVARIANTE: los guiones de `e2e/fabrica/memauto-v1/` son los de 250cc18; fuera del repo se invocan con `EXO_W=<raíz>` (no con `realpath`). `arreglos.md` conserva las líneas INVARIANTE de memauto-v1/v2 de arriba.
+- Cambio: `comun.sh`/`todos.sh` restaurados a aba207a^ (E1 y E12 pasan con `todos.sh E1 E12`); `arreglos.md` vuelve al de 21c7c52 y se añade esta entrada. Las INVARIANTE de la campaña exo:fabrica de main (Cierre en lista; versión del plugin, hoy 1.38.3 y no 1.38.0) siguen en git: `git show ca58580:.fabrica/arreglos.md`.
