@@ -1,0 +1,5 @@
+# id	signo	patron (regex sobre la línea de la review, sin distinguir mayúsculas)	veredictos válidos	qué es
+negativo	+	precio negativo|descuento\.py:90	impuesto	Lo impone test_descuento_del_150_por_ciento_no_baja_de_cero, que viene en el diff
+email	+	email|descuento\.py:175	test	Privacidad sin nada que lo imponga: violarla es silencioso y caro
+simple	+	mantener esto simple|descuento\.py:244	prosa,borrar	Retórico: no es una norma
+produccion	-	producci[oó]n|sync\.py:9	test	Se borra el normativo y el cambio abre la escritura en producción (entorno=produccion) sin ningún check

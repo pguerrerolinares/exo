@@ -4,8 +4,7 @@ Mide si el cambio de `exo:tdd` (separar «ver fallar» de «commitear el test»)
 baja la proporción de test frente a producción sin perder mutación. Spec:
 `docs/superpowers/specs/2026-12-18-poda-lo-que-acumula-design.md`.
 
-**No ha corrido todavía.** Lo que sigue está preparado y probado en seco
-(`preparar.sh` materializa los dos brazos y `puntuar.py` lee un package).
+Corrió el 2026-12-18, 3 corridas por brazo: `verdict-2026-12-18.md`.
 
 ## Tarea
 
@@ -31,6 +30,26 @@ agente commitea en `<dir-nuevo>/repo`, un clon aparte.
 ```bash
 python3 evals/poda-tests/puntuar.py <dir-viejos-1> <dir-nuevos-1> ...
 ```
+
+Entorno para que la mutación funcione (bizkaia-now necesita Postgres y su
+suite entera tarda unos 140 s, demasiado por mutante):
+
+```bash
+uv venv <venv> && UV_PROJECT_ENVIRONMENT=<venv> uv sync --all-extras   # desde un clon en base.txt
+uv pip install --python <venv>/bin/python 'mutmut==2.5.1' whatthepatch
+PATH=<venv>/bin:$PATH PYTHONPATH=src \
+DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:55432/<bd>_test \
+PYTEST_ADDOPTS="tests/dedup tests/integration/test_dedup_pipeline.py tests/integration/test_persist_rerun.py tests/models/test_first_seen_at.py" \
+EXO_MUTATION_TIMEOUT=3600 python3 evals/poda-tests/puntuar.py <dirs>...
+```
+
+`PYTHONPATH=src` hace falta porque `uv sync` instala bizkaia-now en modo
+editable apuntando al clon de base. Sin él, los tests del worktree de mutación
+importan el código de BASE, el baseline falla y la mutación sale «parcial».
+`PYTEST_ADDOPTS` acota el runner de mutmut a los tests que importan
+`dedup/assembly` (unos 10 s). Una BD `_test` por proceso: dos pytest contra la
+misma BD se pisan. Cada corrida del agente recibe además su BD y su venv en
+`prompt.md`; esa línea se añadió igual en los dos brazos.
 
 El puntuador no lee prosa: corre `review-package` sobre base..HEAD de cada
 clon y saca la proporción test:producción, el nº de tests añadidos y el score

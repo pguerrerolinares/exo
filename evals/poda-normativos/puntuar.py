@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Puntúa reviews del caso de normativos contra `clave.tsv`.
 
-Uso: puntuar.py <review.md>...
+Uso: puntuar.py [--clave <clave.tsv>] <review.md>...
+
+La clave por defecto es la del caso pequeño (`clave.tsv`); el grande trae la suya
+(`caso-grande/clave.tsv`).
 
 Por cada fila de la clave busca en la review una línea que nombre ese normativo
 (patrón de la clave) y lleve un veredicto del vocabulario cerrado
@@ -66,7 +69,13 @@ def main(argv):
     if not argv:
         print(__doc__)
         return 2
-    clave = lee_clave()
+    ruta_clave = AQUI / "clave.tsv"
+    if argv[0] == "--clave":
+        if len(argv) < 3:
+            print(__doc__)
+            return 2
+        ruta_clave, argv = Path(argv[1]), argv[2:]
+    clave = lee_clave(ruta_clave)
     print("review\tadjudicadas\tcorrectas\t" + "\t".join(f["id"] for f in clave))
     for ruta in argv:
         res = puntua(Path(ruta).read_text(encoding="utf-8"), clave)

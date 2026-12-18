@@ -79,7 +79,9 @@ def corre(d):
         out = Path(tmp) / "package.diff"
         subprocess.run([str(RP), "-C", str(d / "repo"), str(plan), base, "HEAD", str(out)],
                        check=True, capture_output=True)
-        return brazo, lee_package(out.read_text(encoding="utf-8"))
+        texto = out.read_text(encoding="utf-8")
+        mm = RE_MUT.search(texto)
+        return brazo, lee_package(texto), (f" ({mm.group(1)}/{mm.group(2)})" if mm else "")
 
 
 def main(argv):
@@ -89,13 +91,13 @@ def main(argv):
     filas = []
     print("corrida\tbrazo\ttest\tprod\tproporción\ttests\tmutación")
     for d in argv:
-        brazo, r = corre(d)
+        brazo, r, kn = corre(d)
         if r is None:
             print(f"{d}\t{brazo}\t?\t?\t?\t?\t?")
             continue
         t, p, n, mut = r
         filas.append((brazo, ratio(t, p), mut))
-        print(f"{d}\t{brazo}\t{t}\t{p}\t{ratio(t, p):.1f}:1\t{n}\t" + ("no disponible" if mut is None else f"{mut:.0f}%"))
+        print(f"{d}\t{brazo}\t{t}\t{p}\t{ratio(t, p):.1f}:1\t{n}\t" + ("no disponible" if mut is None else f"{mut:.0f}%{kn}"))
     print(veredicto(filas)[0])
     return 0
 
