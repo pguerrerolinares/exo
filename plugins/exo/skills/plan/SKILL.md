@@ -124,7 +124,7 @@ cuando no se usa Workflow. Cambia esto (lo demás del contrato es igual):
 Flujo guiado (sin `**Modo:** libre`).
 
 
-Con ojos frescos contra la spec, checklist del autor:
+Checklist del autor, contra la spec (la review con ojos frescos es el consultor de abajo):
 1. Cobertura: ¿cada requisito tiene tarea?
 2. Placeholders: nada de lo anterior.
 3. Tipos: nombres y firmas coinciden entre tareas.

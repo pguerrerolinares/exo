@@ -187,7 +187,7 @@ Qué cambió, `pasan/total` del evaluador, qué reutilizaste del prior art, los
 Rulings ordenados por lo que cuesta equivocarse (si elegiste algo mayor que
 la versión simple, `Ruling: elegí X sobre Y — no basta porque… — coste si
 está mal`, el primero si es puerta de un sentido; si elegiste la simple, una
-línea; el `mas_simple` del deductivo va al mismo sitio), lo aparcado en espera de
+línea; la «Versión más simple» del deductivo (ítem 6 de su salida; `mas_simple` en campaña) va al mismo sitio), lo aparcado en espera de
 aprobación y qué has visto correr y qué no. Mientras trabajas no narres cada
 paso, pero si el usuario está mirando y pregunta, contéstale.
 

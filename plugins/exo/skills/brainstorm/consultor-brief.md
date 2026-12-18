@@ -3,9 +3,11 @@
 **Cuándo usar:** antes de presentar al humano los Enfoques de una decisión de diseño
 (siempre; el mensaje lleva el veredicto del consultor y su condición de
 invalidación), y
-antes de pasar de spec a plan cuando la spec descansa en hechos comprobables
-(defaults de librería, cifras, límites de plataforma): review adversarial con
-ejecutables. También al reconsultar con mediciones.
+antes de pasar de spec a plan: en tamaño proyecto, siempre; en el resto,
+si la spec se apoya en hechos comprobables (defaults de librería, cifras,
+límites de plataforma). Es review adversarial con ejecutables. También va el
+consultor de `exo:plan` guiado, tras `task-dag --lint` y antes de pedir
+confirmación, y al reconsultar con mediciones.
 
 Un consultor no es el advisor: trabaja con datos que no están en tu
 transcript, así que rinde lo que rinde su brief. Los fallos que esta plantilla
