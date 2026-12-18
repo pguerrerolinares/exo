@@ -1344,10 +1344,7 @@ fn mide_entrega(
                 .push(e);
         }
     }
-    let mut m = TasaEntrega {
-        veredicto: "sin-datos",
-        ..Default::default()
-    };
+    let mut m = TasaEntrega::default();
     for lineas in por_sesion.values() {
         m.arranques += 1;
         m.cierres_candidatos += lineas.iter().map(|e| e.cierres_candidatos).sum::<usize>();
@@ -1463,12 +1460,8 @@ pub fn tasa(en: &Entorno, dias: i64, ahora: i64) -> Tasa {
             .sum(),
         activa: ajustes(en).activa,
         veredicto: "sin-datos",
-        entrega: TasaEntrega {
-            veredicto: "sin-datos",
-            ..Default::default()
-        },
+        entrega: mide_entrega(en, desde, &sesiones),
     };
-    t.entrega = mide_entrega(en, desde, &sesiones);
     let mut asientos_auto = 0usize;
     for tramos in sesiones.values() {
         let con_trabajo: Vec<&Asiento> = tramos.iter().filter(|a| a.trabajo).collect();
@@ -1543,6 +1536,102 @@ mod tests {
         fs::create_dir_all(t.path().join("real2")).unwrap();
         assert_eq!(bajo_raiz(&t.path().join("real2/x"), &real), None);
         assert_eq!(bajo_raiz(t.path(), &real), None);
+    }
+
+    /// Entorno con el estado en `dir/state` y un repo git en `dir/repo`; devuelve su raíz.
+    fn mundo_de_retoma(dir: &Path) -> (Entorno, PathBuf) {
+        let repo = dir.join("repo");
+        fs::create_dir_all(repo.join("src")).unwrap();
+        let ok = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&repo)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git init");
+        let en = Entorno {
+            state_dir: dir.join("state"),
+            reflex_log: dir.join("r.jsonl"),
+            rutas: crate::state::Rutas::resuelve(Path::new("."), |_| None),
+            seams: crate::state::Seams::resuelve(|_| None),
+            cdpath_definido: false,
+            panic_guard: None,
+        };
+        (en, repo)
+    }
+
+    fn entrega(en: &Entorno, harness: &str, sid: &str, ficheros: &[&str]) {
+        crate::apuntes::anexa_entrega(
+            en,
+            &crate::apuntes::Entrega {
+                harness: harness.into(),
+                session_id: sid.into(),
+                ficheros: ficheros.iter().map(|f| f.to_string()).collect(),
+                ..Default::default()
+            },
+        );
+    }
+
+    fn edicion(rutas: &[PathBuf]) -> journal::Registro {
+        journal::Registro {
+            kind: "tool".into(),
+            paths: rutas
+                .iter()
+                .map(|r| r.to_string_lossy().into_owned())
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    fn borrador_en(repo: &Path) -> Borrador {
+        Borrador {
+            harness: "claude".into(),
+            session_id: "s1".into(),
+            cwd: repo.to_string_lossy().into_owned(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn retoma_sin_entrega_con_ficheros_para_la_sesion_no_opina() {
+        let d = tempfile::tempdir().unwrap();
+        let (en, repo) = mundo_de_retoma(d.path());
+        let b = borrador_en(&repo);
+        let e = edicion(&[repo.join("src/a.rs")]);
+        // Libro vacío.
+        assert_eq!(retoma_de(&en, &b, &[&e]), None);
+        // Entregas de otra sesión, de otro harness y una propia sin ficheros: ninguna cuenta.
+        entrega(&en, "claude", "otra", &["src/a.rs"]);
+        entrega(&en, "codex", "s1", &["src/a.rs"]);
+        entrega(&en, "claude", "s1", &[]);
+        assert_eq!(retoma_de(&en, &b, &[&e]), None);
+    }
+
+    #[test]
+    fn retoma_es_cierta_si_se_edita_un_fichero_entregado() {
+        let d = tempfile::tempdir().unwrap();
+        let (en, repo) = mundo_de_retoma(d.path());
+        let b = borrador_en(&repo);
+        entrega(&en, "claude", "s1", &[]);
+        entrega(&en, "claude", "s1", &["src/a.rs", "docs/b.md"]);
+        // Basta una ruta entre varias ediciones, y la entrega vacía previa no la tapa.
+        let otra = edicion(&[repo.join("src/z.rs")]);
+        let buena = edicion(&[repo.join("src/y.rs"), repo.join("src/a.rs")]);
+        assert_eq!(retoma_de(&en, &b, &[&otra, &buena]), Some(true));
+    }
+
+    #[test]
+    fn retoma_es_falsa_si_solo_se_edita_lo_no_entregado_o_lo_de_fuera() {
+        let d = tempfile::tempdir().unwrap();
+        let (en, repo) = mundo_de_retoma(d.path());
+        let b = borrador_en(&repo);
+        entrega(&en, "claude", "s1", &["src/a.rs"]);
+        // Otro fichero del repo, y uno de fuera cuya cola coincide con el entregado.
+        let fuera = d.path().join("otro/src/a.rs");
+        let e = edicion(&[repo.join("src/z.rs"), fuera]);
+        assert_eq!(retoma_de(&en, &b, &[&e]), Some(false));
+        // Sin ediciones tampoco hay retoma.
+        assert_eq!(retoma_de(&en, &b, &[]), Some(false));
     }
 
     fn caso(trabajo: bool, memoria: &str, razon: Option<&str>) -> Asiento {
