@@ -57,6 +57,15 @@ const TASA_MINIMA: f64 = 0.80;
 /// cual la entrega se da por invalidada. El acierto se publica como dato, sin umbral.
 const ALCANCE_MINIMO: f64 = 0.30;
 const SOLO_RUTAS_MAXIMO: f64 = 0.30;
+/// Días que un apunte automático puede esperar en la bandeja a que `/distill` lo lleve al canon
+/// (cadencia semanal más una semana de holgura). Pasado eso, la captura no cumple: los apuntes
+/// existen pero no llegan a ninguna nota que se lea.
+const CONSOLIDACION_MAX_DIAS: i64 = 14;
+/// Tag que `/distill` mueve al terminar cada pasada (skills/distill/SKILL.md, paso 3).
+const TAG_DISTILL: &str = "distill/last";
+/// Asunto de los commits del barrendero (`commitea`): firma el dueño, pero no son trabajo de
+/// la sesión que los ve en su tramo.
+const ASUNTO_BARRIDO: &str = "log(sesiones): captura automática";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ajustes {
@@ -593,15 +602,41 @@ fn promueve(en: &Entorno, b: &Borrador, ahora: i64) -> Asiento {
         .iter()
         .filter(|r| r.kind == "tool" && r.clase == Clase::FileEdit.nombre() && r.ok != Some(false))
         .collect();
-    a.trabajo = !ediciones.is_empty();
+    let inicio = registros
+        .first()
+        .map(|r| r.ts.clone())
+        .filter(|_| tramo == 1)
+        .or(corte_previo.as_ref().map(|c| desplaza_ts(c, 1)))
+        .unwrap_or_else(|| b.inicio_ts.clone());
+    // Un tramo sin registros no ejecutó nada: los commits de su ventana son de otro.
+    let commits = match (&a.corte, registros.is_empty()) {
+        (Some(hasta), false) => commits_propios(Path::new(&b.cwd), &inicio, hasta, GIT_LECTURA),
+        _ => Vec::new(),
+    };
+    a.trabajo = !ediciones.is_empty() || !commits.is_empty();
     if !a.trabajo {
-        a.razon = Some("sin-trabajo".into());
+        let shell = registros
+            .iter()
+            .any(|r| r.kind == "tool" && r.clase == Clase::Shell.nombre());
+        // Sin el cwd (worktree borrado antes del barrido) no se pueden mirar sus commits: se
+        // dice, en vez de darlo por una sesión sin trabajo.
+        a.razon = Some(
+            if shell && !Path::new(&b.cwd).is_dir() {
+                "cwd-ausente"
+            } else if shell {
+                "solo-shell"
+            } else {
+                "sin-trabajo"
+            }
+            .into(),
+        );
         return a;
     }
     a.retoma = retoma_de(en, b, &ediciones);
     if registros
         .iter()
         .any(|r| r.kind == "mark" && r.code == "kb-escrita")
+        || (!commits.is_empty() && cwd_en_kb(b))
     {
         a.memoria = "manual".into();
         return a;
@@ -622,12 +657,6 @@ fn promueve(en: &Entorno, b: &Borrador, ahora: i64) -> Asiento {
         return a;
     }
 
-    let inicio = registros
-        .first()
-        .map(|r| r.ts.clone())
-        .filter(|_| tramo == 1)
-        .or(corte_previo.map(|c| desplaza_ts(&c, 1)))
-        .unwrap_or_else(|| b.inicio_ts.clone());
     let mut rutas_editadas: Vec<String> = Vec::new();
     for r in &ediciones {
         for p in &r.paths {
@@ -637,7 +666,7 @@ fn promueve(en: &Entorno, b: &Borrador, ahora: i64) -> Asiento {
         }
     }
     let ts_ediciones: Vec<&str> = ediciones.iter().map(|r| r.ts.as_str()).collect();
-    let e = compone_entrada(b, tramo, &inicio, &rutas_editadas, &ts_ediciones);
+    let e = compone_entrada(b, tramo, &commits, &rutas_editadas, &ts_ediciones);
     a.secreto_omitido = e.secreto_omitido;
     a.contenido = Some(e.contenido.into());
 
@@ -722,6 +751,51 @@ fn bajo_raiz(p: &Path, raiz: &Path) -> Option<PathBuf> {
 /// `ts` RFC3339 desplazado `s` segundos (para no repetir el commit del corte anterior).
 fn desplaza_ts(ts: &str, s: i64) -> String {
     epoch_de_ts(ts).map_or_else(|| ts.to_string(), |e| formatea_rfc3339_utc(e + s))
+}
+
+/// Asuntos (hasta 5) de los commits del autor del repo de `cwd` en `[desde, hasta]` (fecha de
+/// committer, ambos extremos incluidos), sin merges y solo alcanzables desde `HEAD`: los de
+/// otras ramas o worktrees del mismo repo son, casi siempre, de sesiones concurrentes. Es a la
+/// vez la señal de trabajo de un tramo sin ediciones (commit, PR o release hechos por shell) y
+/// la lista `commits:` del apunte.
+fn commits_propios(cwd: &Path, desde: &str, hasta: &str, plazo: Duration) -> Vec<String> {
+    let Some(email) = git_lee(cwd, &["config", "user.email"], plazo) else {
+        return Vec::new();
+    };
+    git_lee(
+        cwd,
+        &[
+            "log",
+            "HEAD",
+            &format!("--since={desde}"),
+            &format!("--until={hasta}"),
+            "--no-merges",
+            "-F",
+            &format!("--author={email}"),
+            "--format=%s",
+            "-n",
+            "5",
+        ],
+        plazo,
+    )
+    .map(|s| {
+        s.lines()
+            .filter(|l| !l.trim().is_empty() && !l.starts_with(ASUNTO_BARRIDO))
+            .map(str::to_string)
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+/// ¿La sesión trabajaba dentro de su propia KB? Ahí un commit propio es escribir la memoria a
+/// mano (`/distill` o `/document` hechos por shell), no trabajo que apuntar.
+fn cwd_en_kb(b: &Borrador) -> bool {
+    let Some(kb) = b.kb.as_deref() else {
+        return false;
+    };
+    let raiz = repo_de(Path::new(&b.cwd), GIT_LECTURA).raiz;
+    let canon = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    canon(&raiz) == canon(Path::new(kb))
 }
 
 /// Crea la bandeja si falta y la rota si pasa del techo. Añade a `rutas_git` lo que la
@@ -854,7 +928,7 @@ fn corre_git(dir: &Path, args: &[&str], limite: Duration) -> Option<Salida> {
 /// ajeno se reintenta, acotado; cualquier otro fallo deja la entrada en disco y `false`.
 fn commitea(kb: &Path, rutas: &[String], sid: &str) -> bool {
     let sid8: String = limpio(sid).chars().take(8).collect();
-    let mensaje = format!("log(sesiones): captura automática {sid8}");
+    let mensaje = format!("{ASUNTO_BARRIDO} {sid8}");
     let mut add = vec!["add", "--"];
     add.extend(rutas.iter().map(String::as_str));
     let mut commit = vec!["commit", "-m", mensaje.as_str(), "--"];
@@ -1190,7 +1264,7 @@ fn hitos_de(
 fn compone_entrada(
     b: &Borrador,
     tramo: u32,
-    desde: &str,
+    commits: &[String],
     editadas: &[String],
     ts_ediciones: &[&str],
 ) -> EntradaComp {
@@ -1202,32 +1276,22 @@ fn compone_entrada(
     let repo = limpia_linea(&nombre);
     let rama = git(&["rev-parse", "--abbrev-ref", "HEAD"]).map(|r| limpia_linea(&r));
 
-    let commits: Vec<String> = git(&["config", "user.email"])
-        .and_then(|email| {
-            git(&[
-                "log",
-                &format!("--since={desde}"),
-                "--no-merges",
-                "-F",
-                &format!("--author={email}"),
-                "--format=%s",
-                "-n",
-                "5",
-            ])
-        })
-        .map(|s| filtra(&s, &mut omitido))
-        .unwrap_or_default()
+    let commits: Vec<String> = filtra(&commits.join("\n"), &mut omitido)
         .into_iter()
         .map(|c| recorta_chars(&c, 100))
         .collect();
 
+    // Solo rutas del repo: las absolutas de fuera (la KB, el scratchpad de /tmp) no dicen qué
+    // se hizo aquí y se cuentan aparte.
+    let mut fuera = 0usize;
     let rel: Vec<String> = editadas
         .iter()
-        .map(|p| {
-            let p = Path::new(p);
-            let r = bajo_raiz(p, &base).unwrap_or_else(|| p.to_path_buf());
-            limpia_linea(&r.display().to_string().replace('\\', "/"))
+        .filter_map(|p| {
+            let r = bajo_raiz(Path::new(p), &base);
+            fuera += usize::from(r.is_none());
+            r
         })
+        .map(|r| limpia_linea(&r.display().to_string().replace('\\', "/")))
         .filter(|p| !p.is_empty())
         .collect();
 
@@ -1273,6 +1337,9 @@ fn compone_entrada(
         let mut f = rel.iter().take(8).cloned().collect::<Vec<_>>().join(", ");
         if rel.len() > 8 {
             f.push_str(&format!(" (+{})", rel.len() - 8));
+        }
+        if fuera > 0 {
+            f.push_str(&format!(" (+{fuera} fuera del repo)"));
         }
         format!("ficheros: {f}")
     });
@@ -1401,9 +1468,64 @@ pub struct Tasa {
     /// Borradores sin asentar (pendientes y reclamados).
     pub pendientes: usize,
     pub activa: bool,
+    /// Sesiones sin trabajo que sí ejecutaron comandos (`razon = solo-shell` o `cwd-ausente`): lectura,
+    /// consultoría o cambios por shell sin commit. Fuera del denominador; se publica para que
+    /// el trabajo por shell que no llega a commit no desaparezca sin rastro.
+    pub sin_trabajo_con_shell: usize,
     /// `sin-datos` | `vigente` | `invalidada`.
     pub veredicto: &'static str,
+    /// Por qué es `invalidada`: `tasa`, `solo-rutas`, `consolidacion`. Vacío si no lo es.
+    pub motivos: Vec<String>,
     pub entrega: TasaEntrega,
+    pub consolidacion: TasaConsolidacion,
+}
+
+/// Si los apuntes automáticos llegan al canon: los `auto` del libro (todo él, no solo la
+/// ventana) con su bandeja en la KB configurada, promovidos después del último `/distill` (commit del tag `distill/last` de la KB).
+/// Mide que la bandeja se consume, no que lo consolidado sea bueno.
+#[derive(Debug, Serialize, Default, Clone)]
+pub struct TasaConsolidacion {
+    /// Fecha (RFC3339) del commit de `distill/last`; `None` si la KB no tiene el tag.
+    pub ultimo_distill: Option<String>,
+    pub sin_consolidar: usize,
+    /// Días desde que se promovió el apunte sin consolidar más viejo.
+    pub mas_antiguo_dias: Option<i64>,
+    /// `sin-datos` (sin KB o sin apuntes pendientes) | `al-dia` | `atrasada` (más de 14 días).
+    pub veredicto: &'static str,
+}
+
+fn mide_consolidacion(en: &Entorno, libro: &[Asiento], ahora: i64) -> TasaConsolidacion {
+    let mut c = TasaConsolidacion {
+        veredicto: "sin-datos",
+        ..Default::default()
+    };
+    let Some(kb) = kb_de(en).filter(|k| k.is_dir()) else {
+        return c;
+    };
+    let tag = git_lee(
+        &kb,
+        &["log", "-1", "--format=%ct", TAG_DISTILL, "--"],
+        GIT_LECTURA,
+    )
+    .and_then(|s| s.trim().parse::<i64>().ok());
+    c.ultimo_distill = tag.map(formatea_rfc3339_utc);
+    // El libro es uno para todas las KB de la máquina: cuentan los apuntes cuya bandeja está
+    // en esta.
+    let pendientes: Vec<i64> = libro
+        .iter()
+        .filter(|a| a.memoria == "auto")
+        .filter(|a| a.nota.as_ref().is_some_and(|n| kb.join(n).is_file()))
+        .filter_map(|a| epoch_de_ts(&a.ts))
+        .filter(|ts| tag.is_none_or(|t| *ts > t))
+        .collect();
+    c.sin_consolidar = pendientes.len();
+    c.mas_antiguo_dias = pendientes.iter().min().map(|t| (ahora - t) / 86_400);
+    c.veredicto = match c.mas_antiguo_dias {
+        None => "sin-datos",
+        Some(d) if d > CONSOLIDACION_MAX_DIAS => "atrasada",
+        Some(_) => "al-dia",
+    };
+    c
 }
 
 /// Medida de la entrega de apuntes al arrancar (libro `entrega-log.jsonl`) y de si luego se
@@ -1433,7 +1555,9 @@ pub struct TasaEntrega {
 pub fn tasa(en: &Entorno, dias: i64, ahora: i64) -> Tasa {
     let desde = ahora - dias * 86_400;
     let mut sesiones: BTreeMap<(String, String), Vec<Asiento>> = BTreeMap::new();
-    for a in lee_libro(en) {
+    let libro = lee_libro(en);
+    let consolidacion = mide_consolidacion(en, &libro, ahora);
+    for a in libro {
         if epoch_de_ts(&a.ts).is_some_and(|t| t >= desde) {
             sesiones
                 .entry((a.harness.clone(), a.session_id.clone()))
@@ -1459,13 +1583,22 @@ pub fn tasa(en: &Entorno, dias: i64, ahora: i64) -> Tasa {
             .map(|d| lista_json(&dir_captura(en).join(d)).len())
             .sum(),
         activa: ajustes(en).activa,
+        sin_trabajo_con_shell: 0,
         veredicto: "sin-datos",
+        motivos: Vec::new(),
         entrega: mide_entrega(en, desde, &sesiones),
+        consolidacion,
     };
     let mut asientos_auto = 0usize;
     for tramos in sesiones.values() {
         let con_trabajo: Vec<&Asiento> = tramos.iter().filter(|a| a.trabajo).collect();
         if con_trabajo.is_empty() {
+            if tramos
+                .iter()
+                .any(|a| matches!(a.razon.as_deref(), Some("solo-shell" | "cwd-ausente")))
+            {
+                t.sin_trabajo_con_shell += 1;
+            }
             continue;
         }
         t.sesiones_con_trabajo += 1;
@@ -1491,12 +1624,23 @@ pub fn tasa(en: &Entorno, dias: i64, ahora: i64) -> Tasa {
         t.tasa = t.con_memoria as f64 / t.sesiones_con_trabajo as f64;
     }
     let solo_rutas = t.contenido.get("solo-rutas").copied().unwrap_or(0);
-    t.veredicto = if t.sesiones_con_trabajo < MIN_SESIONES_VEREDICTO {
-        "sin-datos"
-    } else if t.tasa < TASA_MINIMA
-        || (asientos_auto > 0 && solo_rutas as f64 / asientos_auto as f64 > SOLO_RUTAS_MAXIMO)
-    {
+    // La tasa y el contenido son estadísticos y piden muestra; la consolidación atrasada es un
+    // hecho (hay un apunte de hace más de 14 días que no llegó al canon) y basta uno.
+    if t.sesiones_con_trabajo >= MIN_SESIONES_VEREDICTO {
+        if t.tasa < TASA_MINIMA {
+            t.motivos.push("tasa".into());
+        }
+        if asientos_auto > 0 && solo_rutas as f64 / asientos_auto as f64 > SOLO_RUTAS_MAXIMO {
+            t.motivos.push("solo-rutas".into());
+        }
+    }
+    if t.consolidacion.veredicto == "atrasada" {
+        t.motivos.push("consolidacion".into());
+    }
+    t.veredicto = if !t.motivos.is_empty() {
         "invalidada"
+    } else if t.sesiones_con_trabajo < MIN_SESIONES_VEREDICTO {
+        "sin-datos"
     } else {
         "vigente"
     };

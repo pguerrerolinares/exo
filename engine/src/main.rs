@@ -142,10 +142,14 @@ enum ComandoCaptura {
     /// scoped por entrada. Lo lanzan los hooks, desacoplado; a mano sirve para
     /// forzarlo. Un solo barrendero escribe a la vez.
     Barre(ArgsCapturaBarre),
-    /// Tasa de sesiones con trabajo que dejaron memoria (manual o automática)
-    /// en los últimos días, con el veredicto: `sin-datos` (menos de 20
-    /// sesiones con trabajo), `invalidada` (tasa < 0,80 o más del 30 % de las
-    /// entradas automáticas solo con rutas) o `vigente`. Mide también la entrega de
+    /// Tasa de sesiones con trabajo (ediciones o commits propios en el repo)
+    /// que dejaron memoria (manual o automática) en los últimos días, con el
+    /// veredicto: `sin-datos` (menos de 20 sesiones con trabajo), `invalidada`
+    /// (con `motivos`: tasa < 0,80 o más del 30 % de las entradas automáticas
+    /// solo con rutas, con al menos 20 sesiones; o, con cualquier número, un
+    /// apunte automático con más de 14 días sin consolidar por `/distill`) o
+    /// `vigente`. Las sesiones sin trabajo con comandos de shell se cuentan
+    /// aparte (`sin_trabajo_con_shell`). Mide también la entrega de
     /// apuntes al arrancar (objeto `entrega`): alcance, con veredicto propio
     /// (`invalidada` si menos del 30 % de las sesiones con entrega activa
     /// recibió apuntes, con al menos 20), y acierto (sesiones que luego editan un
@@ -2087,6 +2091,23 @@ fn captura_tasa_cmd(args: ArgsCapturaTasa) {
     for (r, n) in &t.razones {
         println!("  sin memoria por {r}: {n}");
     }
+    if !t.motivos.is_empty() {
+        println!("  invalidada por: {}", t.motivos.join(", "));
+    }
+    let c = &t.consolidacion;
+    println!(
+        "consolidación: {} apuntes automáticos sin consolidar{} · último /distill {} · {}",
+        c.sin_consolidar,
+        c.mas_antiguo_dias.map_or(String::new(), |d| format!(
+            " (el más viejo, de hace {d} días)"
+        )),
+        c.ultimo_distill.as_deref().unwrap_or("nunca"),
+        c.veredicto
+    );
+    println!(
+        "sin trabajo pero con comandos de shell: {}",
+        t.sin_trabajo_con_shell
+    );
     let e = &t.entrega;
     println!(
         "entrega: {} arranques ({} con entrega apagada) · alcance {:.2} · acierto {:.2} (dato, sin veredicto) · veredicto {}",

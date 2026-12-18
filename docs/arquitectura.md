@@ -570,12 +570,21 @@ produce `plugins/exo/scripts/reflex-fp-review.sh`.
 fuera de la KB; `SessionEnd` lo cierra y lanza, desacoplado, el barrendero
 (`exo captura barre`), que promueve los borradores cerrados u ociosos a la
 bandeja `log/sesiones-<autor>.md` (tier log) con `escribe_append` y un commit
-scoped. El guard marca-kb deja `kb-escrita.ok` junto al journal cuando la sesión
-escribe en la KB a mano. `exo captura tasa` lee `memoria-log.jsonl` (una línea
+scoped. Un tramo tiene trabajo si editó algún fichero o si hay commits del autor
+del repo del cwd, alcanzables desde `HEAD`, dentro del tramo (cubre el trabajo
+hecho solo por shell, que el journal no permite reconocer: corta los comandos a
+200 B); con el cwd en la propia KB esos commits son memoria manual. Un tramo sin
+trabajo con comandos de shell queda con razón `solo-shell`, contado aparte. El
+guard marca-kb anota una marca `kb-escrita` en el journal por cada escritura en
+la KB (el barrendero la busca por tramo) y deja `kb-escrita.ok` junto al journal
+la primera vez. `exo captura tasa` lee `memoria-log.jsonl` (una línea
 por sesión, con denominador «sesiones con trabajo» y numerador «con memoria»)
 y también mide con la captura apagada, de modo que da la línea base. La
-consolidación al canon sigue siendo `/document` y `/distill`: la captura solo
-alimenta la bandeja. En la matriz, captura-cierre está `Documentado` en Claude:
+consolidación al canon es de `/distill` (paso 3b): lee los apuntes añadidos
+desde `distill/last`, también los rotados a `archive/log/`, saca las decisiones
+del transcript de cada sesión y las lleva al canon con el routing de
+`/document`. `exo captura tasa` da la captura por invalidada si un apunte
+automático pasa más de 14 días sin consolidar. En la matriz, captura-cierre está `Documentado` en Claude:
 el evento sale de la doc de hooks y el golden 2.1.317 no lo trae, así que el
 guard actúa pero no se declara observado; si `SessionEnd` no llegara, promueve
 la ociosidad. Un borrador con trabajo solo sale de la cola cuando su entrada
