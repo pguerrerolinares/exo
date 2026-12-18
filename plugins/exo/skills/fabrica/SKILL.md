@@ -186,7 +186,10 @@ paso, pero si el usuario está mirando y pregunta, contéstale.
 El más capaz solo donde decide: el deductivo y, en el carril grande, la
 review final. Scouts en `haiku` si es una búsqueda simple y `sonnet` si hay
 que leer y juzgar; divergente, reviewer y evaluador en `sonnet`. El
-evaluador sube si tiene que juzgar una interfaz visual; el reviewer del
+evaluador sube si tiene que juzgar una interfaz visual; en campaña lo decide
+el campo `visual` del plan. Nunca dejes que un subagente herede tu modelo:
+nómbralo siempre. En campaña, `MODELOS` de `plan.js` y `build.js` fija cada
+rol (deductivo `fable`, planner y rediseño `opus`, el resto `sonnet`); el reviewer del
 carril pequeño sube si el diff toca seguridad, concurrencia o datos. Un subagente con el
 mismo modelo que tú no da una respuesta más lista, solo paralelismo o una
 segunda mirada: no delegues para «pensarlo mejor».
