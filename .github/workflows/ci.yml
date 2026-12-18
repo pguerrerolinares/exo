@@ -151,8 +151,8 @@ jobs:
         if: always()
         run: python3 -m unittest discover -s evals/rubrica-reglas -p "test_*.py"
 
-      # Puntuador del eval del reviewer de exo:libre. Stdlib pura y offline.
-      - name: Eval libre-reviewer (suite Python, offline)
+      # Puntuador del eval del reviewer de exo:fabrica. Stdlib pura y offline.
+      - name: Eval del reviewer de fabrica (suite Python, offline)
         if: always()
         run: python3 -m unittest discover -s evals/libre-reviewer -p "test_*.py"
 
@@ -438,6 +438,7 @@ jobs:
         shell: bash
         env:
           EXO_REQUIRE_CLAUDE: '1'
+          EXO_REQUIRE_NODE: '1'
         run: ./scripts/test-plugin.sh
       # Sin ONNX ni toolchain de Rust: paridad-recall solo hace grep sobre los
       # tests del engine (no los ejecuta). test-state-acuerdo necesita el

@@ -50,10 +50,21 @@
 # script (olas y anchos, KB del plan y fracción en código, mutación de los review packages, wallclock).
 # Un cálculo que falla da `?` en su campo y no cambia el exit ni el archivado del close.
 #
-# Usage: sdd-workspace PLAN_FILE
+# El repo es el del directorio actual (ver sdd-repo). -C DIR actúa como si se arrancara en
+# DIR, como git -C: quien trabaja en otro checkout o worktree no necesita el prefijo
+# `cd DIR ;`, un compuesto que los harnesses no pueden allowlistear porque DIR cambia (#1799).
+#
+# Usage: sdd-workspace [-C DIR] PLAN_FILE
 #        sdd-workspace wave-close PLAN_FILE K
 #        sdd-workspace close PLAN_FILE [--archive DIR] [--prefix PREFIJO] [--no-ci MOTIVO]
 set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+if [ "${1:-}" = "-C" ]; then
+  [ -d "${2:-}" ] || { echo "bad -C directory: ${2:-}" >&2; exit 2; }
+  cd "$2"
+  shift 2
+fi
 
 close=0; wc=0
 if [ "${1:-}" = wave-close ]; then
@@ -82,7 +93,7 @@ elif [ "${1:-}" = close ]; then
   esac
 else
   if [ $# -ne 1 ]; then
-    echo "usage: sdd-workspace PLAN_FILE" >&2
+    echo "usage: sdd-workspace [-C DIR] PLAN_FILE" >&2
     exit 2
   fi
   plan=$1
@@ -95,8 +106,10 @@ slug=$(basename "$plan" .md)
 
 # Physical path, spelled the way pwd -P spells the plan path below: on Git
 # Bash, rev-parse prints C:/repo/... while pwd prints /c/repo/..., and the
-# repo-relative marker check needs both in the same form.
-root=$(CDPATH='' cd -- "$(git rev-parse --show-toplevel)" && pwd -P)
+# repo-relative marker check needs both in the same form. Two steps, so a
+# failing sdd-repo stops the script instead of handing cd an empty path.
+toplevel=$("$here/sdd-repo")
+root=$(CDPATH='' cd -- "$toplevel" && pwd -P)
 base="$root/.superpowers/sdd"
 
 # Normalize the plan path (physical directory, so relative/absolute/../

@@ -464,7 +464,7 @@ después las de proyecto, y queda un evento `inject-rules-truncated`.
 
 | Perfil | `agent_type` | Con reglas | Sin reglas |
 |---|---|---|---|
-| `reducido` | `exo:executor`, `exo:consultor` | `## Cores` del core-index | `## Cores` + rutas reales de la KB |
+| `reducido` | `exo:executor`, `exo:consultor`, `workflow-subagent` | `## Cores` del core-index | `## Cores` + rutas reales de la KB |
 | `ejecucion` | `general-purpose`, `claude` | doctrina de `executor.md` (800 B) | doctrina + `## Doctrina compacta` (550 B) + rutas |
 | `divergente` | `Explore`, `Plan` | no recibe reglas | doctrina + rutas |
 | `doctrina` | el resto (`_default`) | no recibe reglas | doctrina |
@@ -687,13 +687,15 @@ ejecutarse y dejar el golden sin `PreCompact` ni `SessionStart` con
 ### 4.4 Skills, agentes y scripts de `orchestrate`
 
 **Skills.** Cada una es un `SKILL.md` router con reference files:
-`brainstorm`, `libre`, `plan`, `orchestrate`, `tdd`, `debug`, `verify`,
+`brainstorm`, `fabrica`, `plan`, `orchestrate`, `tdd`, `debug`, `verify`,
 `document`, `distill`. Cubren el ciclo completo de trabajo. Hay dos formas de
 llegar a un plan: el flujo guiado (`brainstorm`: diálogo, spec y aprobación
-del usuario) y el modo libre (`libre`, opt-in: prior art, divergente, plan con
+del usuario) y la fábrica autónoma (`fabrica`, opt-in: prior art, divergente, plan con
 `**Modo:** libre`, deductivo y evaluador, sin aprobaciones salvo borrar o
 migrar datos, secretos, publicar fuera, gastar o reescribir historial
-compartido); `plan` y `orchestrate` leen esa marca. `document` y `distill` son las que
+compartido). Tiene tres recorridos: carril pequeño, carril grande en prosa y
+campaña con Workflow (`workflows/plan.js` y `workflows/build.js`, que exigen
+la herramienta Workflow); `plan` y `orchestrate` leen esa marca. `document` y `distill` son las que
 escriben en la KB (vía `exo write`). El catálogo destila
 [`obra/superpowers`](https://github.com/obra/superpowers) (MIT) más doctrina
 propia; el reparto exacto está en `plugins/exo/README.md`. La lista de skills

@@ -43,7 +43,7 @@ Rutas relativas a `skills/` de superpowers y a `plugins/exo/skills/` de exo. Las
 | subagent-driven-development/references/handling-reports.md | orchestrate/SKILL.md | propuesto por el bot (duda #2565, pendiente de confirmar): destilado |
 | subagent-driven-development/references/preflight.md | orchestrate/olas.md | propuesto por el bot (duda #2565, pendiente de confirmar): destilado; también orchestrate/SKILL.md |
 | subagent-driven-development/references/resuming.md | orchestrate/SKILL.md | propuesto por el bot (duda #2565, pendiente de confirmar): destilado |
-| subagent-driven-development/scripts/sdd-repo | orchestrate/scripts/sdd-repo | confirmado por el mantenedor (duda #2606): fichero nuevo, no portado todavía |
+| subagent-driven-development/scripts/sdd-repo | orchestrate/scripts/sdd-repo | confirmado por el mantenedor (duda #2606): portado en 1824aae |
 
 ## Excluidos
 
@@ -86,7 +86,7 @@ Un cambio upstream que choque con una de estas filas se triagea como `no aplica`
 | D10 | debug | Referenciar systematic-debugging OK, depender NO | Decisión de diseño previa | — |
 | D11 | brainstorm | Sin salida «salta las preguntas» en el primer mensaje | brainstorm se invoca a propósito; lo trivial ya lo cubre «Tamaño del trabajo» (cambio pequeño en chat). Decisión del mantenedor 2026-10-14 | plugins/exo/skills/brainstorm/SKILL.md § Tamaño del trabajo |
 | D12 | brainstorm | Se mantiene «prefiere multiple choice»; sin regla de pregunta abierta primero ni menú solo si el usuario se atasca | Decisión del mantenedor 2026-10-14 | plugins/exo/skills/brainstorm/SKILL.md § Proceso |
-| D13 | libre | Skill propio sin homólogo upstream (modo libre: prior art, divergente, deductivo, evaluador); `plan` y `orchestrate` llevan una sección «Modo libre» que un porte no pisa | Decisión del mantenedor 2026-12-16 | plugins/exo/skills/libre/SKILL.md |
+| D13 | fabrica | Skill propio sin homólogo upstream (modo libre: prior art, divergente, deductivo, evaluador); `plan` y `orchestrate` llevan una sección «Modo libre» que un porte no pisa | Decisión del mantenedor 2026-12-16 | plugins/exo/skills/fabrica/SKILL.md |
 
 ## Decisiones de doctrina (portar)
 
@@ -170,13 +170,13 @@ Decisiones del mantenedor (2026-09-30), distintas de las Divergencias: no son "n
 | #2571 | brainstorm | ya cubierto | — | respondida por el mantenedor: ya cubierto | — |
 | #2565 | orchestrate | ya cubierto | — | respondida por el mantenedor: ya cubierto | — |
 | #2563 | orchestrate | no aplica | — | sin equivalente: executing-plans/SKILL.md (D8): solo elimina el Example Workflow del modo inline | — |
-| #2602 | orchestrate | aplica | propuesto | — | 83f9749 |
-| #2604 | orchestrate | aplica | propuesto | — | 4418506 |
-| #2605 | orchestrate | aplica | propuesto | — | 6bcf812 |
-| #2607 | orchestrate | parcial | propuesto | — | 6c6fa70 |
-| #2644 | brainstorm | parcial | propuesto | — | ddbe0be |
-| #2644 | brainstorm | no aplica | pendiente | respondida | — |
-| #2606 | orchestrate | aplica | pendiente | respondida | — |
+| #2602 | orchestrate | aplica | portado | — | 83f9749 |
+| #2604 | orchestrate | aplica | portado | — | 4418506 |
+| #2605 | orchestrate | aplica | portado | — | 6bcf812 |
+| #2607 | orchestrate | parcial | portado | — | 6c6fa70 |
+| #2644 | brainstorm | parcial | portado | — | ddbe0be |
+| #2644 | brainstorm | no aplica | — | respondida por el mantenedor: no aplica | — |
+| #2606 | orchestrate | aplica | propuesto | — | 1824aae |
 | #2606 | orchestrate | no aplica | — | sin equivalente: executing-plans/scripts/task-start y task-done (D8) | — |
 | #2608 | brainstorm | no aplica | — | sin equivalente: brainstorming/scripts/start-server.sh | — |
 | #2654 | debug | no aplica | — | sin equivalente: systematic-debugging/test-academic.md (solo se mueve a tests/) / el resto de ficheros movidos están en Excluidos | — |

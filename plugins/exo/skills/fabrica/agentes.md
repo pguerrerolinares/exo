@@ -1,8 +1,8 @@
-# Agentes del modo libre
+# Agentes de exo:fabrica
 
 **Cuándo usar:** al despachar los scouts, el divergente, el deductivo, el
-reviewer del carril pequeño y el evaluador de `exo:libre`. Cada uno recibe información distinta y devuelve un
-formato fijo: eso es lo que los hace independientes. Ninguno contesta a otro.
+reviewer del carril pequeño y el evaluador de `exo:fabrica`. Cada uno recibe
+información distinta y devuelve un formato fijo: eso es lo que los hace independientes. Ninguno contesta a otro.
 
 `[CONTEXTO]` en scouts y divergente: la idea en palabras del usuario, un
 párrafo tuyo sobre lo que ya existe y lo aprendido en intentos anteriores.
@@ -21,6 +21,8 @@ configuración o los datos del usuario. No abras, listes ni compruebes ficheros 
 si existen), no toques datos reales, no publiques ni envíes nada fuera y no
 gastes dinero. Si tu encargo lo necesita, dilo en tu salida y sigue con el
 resto.
+Antes de devolver tu resultado, para por su PID los procesos que hayas arrancado
+(servidores, navegadores) y ninguno más.
 ```
 
 ## Scouts de prior art (uno en el carril pequeño; tres en un mensaje en el grande)
@@ -160,6 +162,9 @@ Important y la ruta del fichero.
 ```
 
 ## Evaluador
+
+El evaluador de la campaña con Workflow es un superset de este y vive en
+`workflows/build.js`.
 
 Subagente genérico, `model: sonnet` (el más capaz si tiene que juzgar una
 interfaz visual). Recibe la sección `## Aceptación` del plan o del brief, que

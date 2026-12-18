@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Puntúa reviews del eval libre-reviewer contra la clave de un caso.
+"""Puntúa reviews del eval libre-reviewer (el reviewer del carril pequeño de exo:fabrica) contra la clave de un caso.
 
 Uso: puntuar.py <caso> <review.md> [<review.md> ...]
 

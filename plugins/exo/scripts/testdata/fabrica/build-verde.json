@@ -1,0 +1,49 @@
+{
+ "tarea:T1": {
+  "estado": "hecho",
+  "resumen": "r",
+  "rama": "wt-T1",
+  "commits": [
+   "a1"
+  ]
+ },
+ "tarea:T2": {
+  "estado": "hecho",
+  "resumen": "r",
+  "rama": "wt-T2",
+  "commits": [
+   "b1"
+  ]
+ },
+ "evaluador:1": {
+  "commit": "c1",
+  "limpio": true,
+  "arranca": true,
+  "resultados": [
+   {
+    "id": "e1",
+    "pasa": true,
+    "evidencia": "visto"
+   },
+   {
+    "id": "e2",
+    "pasa": true,
+    "evidencia": "visto"
+   },
+   {
+    "id": "e3",
+    "pasa": true,
+    "evidencia": "visto"
+   }
+  ],
+  "hallazgos": []
+ },
+ "integrar:ola-1": {
+  "integradas": [
+   "T1 (wt-T1)",
+   "T2 (wt-T2)"
+  ],
+  "sin_integrar": [],
+  "verde": true
+ }
+}

@@ -31,7 +31,10 @@ if [ -z "$RAIZ" ]; then
 fi
 cd "$RAIZ" || exit 1
 
-PATRON='(/home/[A-Za-z0-9_.-]+|/Users/[A-Za-z0-9_.-]+|C:[\\/]Users[\\/][A-Za-z0-9_.-]+)'
+# `/home/<x>` solo cuenta si es ruta absoluta: detrás de una variable o de otro
+# tramo (`$T/home/.exo`, `$T/$1/home/x`, `${T}/home/x`) es el HOME temporal de
+# un test, no la máquina de nadie (issue #301).
+PATRON='((^|[^A-Za-z0-9_})])/home/[A-Za-z0-9_.-]+|/Users/[A-Za-z0-9_.-]+|C:[\\/]Users[\\/][A-Za-z0-9_.-]+)'
 
 . "$(dirname "$0")/_bash-versionado.sh" || { echo "test-rutas-personales: no puedo cargar scripts/_bash-versionado.sh" >&2; exit 1; }
 bash_versionado

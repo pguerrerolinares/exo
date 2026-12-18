@@ -266,6 +266,23 @@ FAKE
   fi
 }
 
+# =========================================================================
+# Caso 10: agent_type workflow-subagent de extremo a extremo ⇒ el
+# additionalContext no lleva la doctrina de ejecutor (perfil reducido).
+# =========================================================================
+{
+  PAYLOAD10='{"session_id":"sid-10","agent_id":"aid-10","agent_type":"workflow-subagent","hook_event_name":"SubagentStart","cwd":"/tmp"}'
+  OUT10="$(printf '%s' "$PAYLOAD10" | REFLEX_LOG_FILE="$TMP/log10.jsonl" REFLEX_INJECT_KB="$KB" REFLEX_PROJECTS_DIR="$NO_PROJECTS" REFLEX_CANARY_FILE="$TMP/no-canary" "$ADAPTER")"
+  EC10=$?
+  CTX10="$(printf '%s' "$OUT10" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)"
+  if [ $EC10 -eq 0 ] && contains "$CTX10" "=== Contexto inyectado" \
+     && ! contains "$CTX10" "Eres un ejecutor"; then
+    pass "caso10: workflow-subagent ⇒ additionalContext sin doctrina de ejecutor"
+  else
+    fail "caso10: workflow-subagent ⇒ additionalContext sin doctrina de ejecutor" "ec=$EC10 ctx='$CTX10'"
+  fi
+}
+
 echo ""
 TOTAL=$((PASS+FAIL))
 echo "=== Resultado: ${PASS}/${TOTAL} pasaron ==="
