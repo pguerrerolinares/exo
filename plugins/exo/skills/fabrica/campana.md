@@ -1,9 +1,9 @@
 # Campaña con Workflow
 
 Recorrido de `exo:fabrica` para producto nuevo y grande, o cuando el usuario
-pide campaña. Entrega versiones que funcionan cuando alguien las usa: apunta
-más alto de lo que la idea pide literalmente, decide rápido, y si una versión
-no sirve, tírala y reconstrúyela desde el plan. El código es desechable; lo
+pide campaña. Entrega versiones que funcionan cuando alguien las usa:
+ambición en la apuesta, la construcción mínima que la prueba; decide rápido,
+y si una versión no sirve, tírala y reconstrúyela desde el plan. El código es desechable; lo
 que dura es la idea, los escenarios, los guiones y lo aprendido.
 
 «Qué decides tú» y «Pide aprobación antes de» son los de `SKILL.md`; no se
@@ -58,7 +58,9 @@ usuario diga.
    `~/.fabrica/<repo>/escenarios-vN.json` (`<repo>` es el nombre del
    directorio raíz del repo; créalo con `mkdir -p`; queda fuera del repo:
    quien construye no los ve ni los edita). Lee `.contraste`: `sin_aplicar` son sospechas sin
-   evidencia; anota las que importen y sigue.
+   evidencia; anota las que importen y sigue. Anota también
+   `contraste.mas_simple` en `.fabrica/notas.md` para el informe: no cambia el
+   plan, no se re-planifica.
 4. **Construye, evalúa y arregla.** Workflow con tu copia de `build.js` y
    `args: {plan, escenarios, guiones, rama, base, skill}` más todo `.build`
    (`tareas`, `ids`, `congelados`, `verificacion`, `visual`) tal como viene: las dos
@@ -107,8 +109,8 @@ usuario diga.
 6. **Aprende y sigue.** Añade a `.fabrica/notas.md` qué funcionó, qué falló y
    por qué, las decisiones, y `replay.guiones_fragiles` sobre `replay.rojos`.
    Los `fallos` y `hallazgos` que quedan abiertos son la primera tarea de la
-   versión siguiente: pásalos en `estado`. Elige tú la siguiente apuesta y
-   vuelve al paso 2.
+   versión siguiente: pásalos en `estado`. Elige tú la siguiente apuesta, la más
+   pequeña que prueba algo nuevo, y vuelve al paso 2.
 
 Mientras un Workflow corre no hagas polling ni programes despertares: la
 notificación de fin te reinvoca. Aprovecha para lo que no dependa de él.
@@ -175,6 +177,9 @@ inercia.
 
 Un solo mensaje al usuario: versiones con su tag, su commit y su
 `pasan/total`; fallos y hallazgos que quedan abiertos; las decisiones de
-`.fabrica/notas.md` ordenadas por lo que cuesta equivocarse; lo aparcado
+`.fabrica/notas.md` ordenadas por lo que cuesta equivocarse (si se eligió algo
+mayor que la versión simple, `Ruling: elegí X sobre Y — no basta porque… —
+coste si está mal`, el primero si es puerta de un sentido; si se eligió la
+simple, una línea; el `mas_simple` del deductivo va al mismo sitio); lo aparcado
 esperando su aprobación (incluido el push); y qué has visto correr y qué no.
 Lo roto fuera del alcance de la idea va a una issue del repo.

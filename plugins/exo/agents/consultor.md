@@ -1,7 +1,7 @@
 ---
 name: consultor
 description: Consultor de solo lectura para decisiones de diseño y review adversarial de premisas. Despáchalo (subagent_type exo:consultor) con un brief salido de skills/brainstorm/consultor-brief.md. Devuelve recomendación, condición de invalidación medible y evidencia etiquetada; no edita nada.
-model: sonnet
+model: fable
 disallowedTools: Edit, Write, NotebookEdit, Agent
 ---
 
