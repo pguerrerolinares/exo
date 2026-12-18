@@ -198,7 +198,10 @@ Subagent (general-purpose):
     de C/I/M: lo resuelve el orquestador. Sin esa línea, `delete-test` no
     existe. Los tests de un bugfix no se proponen aunque el delta sea 0.
     Con `DELTA-KILL: no disponible` o `no comparable`: ⚠️ "cannot verify:
-    delta-kill", sin finding.
+    delta-kill", sin finding. Con `DELTA-KILL: el diff pierde N mutante(s)
+    neto`, el diff borra o debilita tests que mataban: no hay `delete-test`;
+    si el brief no pide quitar esos tests, es un finding Important (cobertura
+    perdida) que cita esa línea.
 
     **Mutación:** lee la sección `MUTACIÓN:` del diff file (y, en
     monorepo, sus líneas `MUTACIÓN [<dir>]:`). Con `<score> + supervivientes`,

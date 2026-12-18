@@ -19,6 +19,8 @@
 #                   dispara el DELTA-KILL: la mutación otra vez, con los ficheros de test
 #                   del diff en su estado de BASE. Delta 0 = los tests del diff no matan
 #                   ningún mutante que los de BASE no maten ya (candidato `delete-test`).
+#                   Si los de BASE matan más (el diff borra o debilita tests), lo dice
+#                   como pérdida neta, nunca como delta negativo.
 #                   La proporción dispara; el veredicto es el delta. Es de conjunto
 #                   (score con y sin), no por test: mutmut 2.x corre con `-x`.
 #   "## NORMATIVOS" líneas añadidas y borradas del diff de producción con vocabulario
@@ -811,6 +813,12 @@ tests_seccion() {
   case "$mut1" in *"IC95 ["*) nota="${nota} Sobre una muestra de mutantes." ;; esac
   [ "$inl" -gt 0 ] && nota="${nota} Las ${inl} líneas inline quedan fuera: no se pueden separar."
   case "$mut1" in *"sin score"*) nota="${nota} Hay proyectos sin score: el delta no los cubre." ;; esac
+  # Es neto: si el diff borra o debilita tests que mataban, los de BASE matan más. Un
+  # número negativo se leía como «los tests nuevos restan»; se dice qué pasa.
+  if [ "$c1" -lt "$c2" ]; then
+    echo "DELTA-KILL: el diff pierde $((c2 - c1)) mutante(s) neto (con los tests del diff: ${c1}/${t1}; con los tests de BASE: ${c2}/${t2}): borra o debilita tests que mataban y lo que añade no lo compensa.${nota}"
+    return 0
+  fi
   echo "DELTA-KILL: $((c1 - c2)) mutante(s) (con los tests del diff: ${c1}/${t1}; con los tests de BASE: ${c2}/${t2}).${nota}"
   if [ "$c1" -eq "$c2" ]; then
     echo "DELTA-KILL candidato delete-test: los tests añadidos o cambiados en este diff no matan ningún mutante que los de BASE no maten ya. Ficheros:"

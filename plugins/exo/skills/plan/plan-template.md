@@ -119,7 +119,7 @@ que fija la spec. Si no hay, omite el campo.]
   backticks), `## Mutación` (`manual` si no hay instrumento), `## Recursos
   compartidos` y `**Spec:**`; por tarea `**Tests:**` con ítem o `ninguno`
   (`n/a` se acepta como sinónimo) y `**Verificación:**` con un comando entre
-  backticks.
+  backticks en la línea del campo o en un bullet suyo (la prosa debajo no cuenta).
   Con `**Modo:** libre` en el header no exige `**Spec:**`, `## Mutación` ni
   `## Recursos compartidos`, y sí `## Prior art`
   (cada bullet con veredicto, o `ninguno — <motivo>`) y `## Aceptación` (algún

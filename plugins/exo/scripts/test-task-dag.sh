@@ -106,6 +106,8 @@ out=$("$DAG" --lint "$FX/lint_na_sin_motivo.md" 2>&1); rc=$?
 if [ "$rc" = 0 ] && [ -z "$out" ]; then pass lint_na_sin_motivo_vale; else fail lint_na_sin_motivo_vale "rc=$rc salida: $out"; fi
 check_lint sin_verificacion "\\*\\*Verificación:\\*\\* en Task 1"
 check_lint verificacion_sin_comando "comando entre backticks en \\*\\*Verificación"
+# prosa con backticks bajo el campo no es el comando: va en la línea del campo o en un bullet suyo
+check_lint verificacion_prosa "comando entre backticks en \\*\\*Verificación"
 check_lint relleno_tbd "marcador de relleno"
 check_lint relleno_frase "marcador de relleno"
 # Modo libre: sin **Spec:**, con ## Prior art y ## Aceptación

@@ -23,7 +23,8 @@
 #
 # Usage: task-dag --lint PLAN_FILE
 # Comprueba el contrato del plan (header y campos por tarea: `**Tests:**` con ítem o
-# `ninguno`, y `**Verificación:**` con un comando entre backticks). Stdout: una línea
+# `ninguno`, y `**Verificación:**` con un comando entre backticks en la línea del campo o
+# en un bullet suyo; la prosa con backticks debajo no cuenta). Stdout: una línea
 # `fichero:línea — falta X` por hueco. Exit 4 con huecos, 0 sin ellos. El 4 es
 # distinto del 2 (uso) para que un lint rojo no se esquive "calculando a mano".
 # Con `**Modo:** libre` en el header (planes de exo:fabrica) no exige `**Spec:**` y sí
@@ -103,7 +104,8 @@ if [ "$lint" = 1 ]; then
     }
     /^\*\*[^*]+(:)?\*\*/ { intests = 0; inver = 0; next }
     intests && /^[ \t]*([-*]|[0-9]+\.)[ \t]+[^ \t]/ { tok = 1 }
-    inver && /`[^`]+`/ { vok = 1 }
+    # Bajo el campo, solo un bullet suyo: una línea de prosa con backticks no es el comando.
+    inver && /^[ \t]*([-*]|[0-9]+\.)[ \t]+.*`[^`]+`/ { vok = 1 }
     END {
       cierra_tarea()
       if (!hascierre) hueco(1, "## Cierre de ola")

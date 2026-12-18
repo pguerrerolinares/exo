@@ -743,6 +743,13 @@ chmod +x "$p/cargo-mutants"
 corre "$r" "$p"
 if contains "$(sec_tests)" "DELTA-KILL: no disponible (mutación con los tests de BASE: parcial (baseline falló))" && not_contains "$(sec_tests)" "delete-test"; then pass delta_kill_baseline_rojo; else fail delta_kill_baseline_rojo "$(sec_tests)"; fi
 
+# el diff borra un fichero de test que mataba: los de BASE matan más. Nunca un delta negativo
+mkbase tdelneg
+lineas 10 "fn prod" >> "$r/src/lib.rs"; lineas 200 "// t" > "$r/tests/nuevo.rs"; git -C "$r" rm -q tests/viejo.rs; cierra
+corre "$r" "$(stubs_para tdelneg cargo-mutants)" STUB_TEST_FILE=tests/nuevo.rs STUB_CAUGHT_SIN=9
+if contains "$(sec_tests)" "DELTA-KILL: el diff pierde 1 mutante(s) neto (con los tests del diff: 8/10; con los tests de BASE: 9/10)" \
+   && not_contains "$(sec_tests)" "DELTA-KILL: -" && not_contains "$(sec_tests)" "delete-test"; then pass delta_kill_negativo_pierde; else fail delta_kill_negativo_pierde "$(sec_tests)"; fi
+
 # tests inline de Rust: cuentan en la proporción (desde #[cfg(test)]) y no se pueden separar
 mkbase tinline
 { lineas 10 "fn prod"; echo '#[cfg(test)]'; echo 'mod tests {'; lineas 198 "// t"; echo '#[test]'; echo '}'; } >> "$r/src/lib.rs"; cierra
