@@ -144,6 +144,7 @@ fn la_kb_la_fija_la_sesion_no_el_barrendero() {
     std::fs::create_dir_all(&kb_a).unwrap();
     git(&kb_a, &["init", "-q"]);
     git(&kb_a, &["config", "user.email", "otra@example.com"]);
+    git(&kb_a, &["config", "user.name", "Otra"]);
     git(&kb_a, &["commit", "-q", "--allow-empty", "-m", "inicio"]);
     fx.sesion_cerrada("s1", "hecho");
     let barrendero = entorno(&fx.en.state_dir, Some(&kb_a), 1800, None);
