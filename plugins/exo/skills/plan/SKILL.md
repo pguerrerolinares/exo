@@ -51,18 +51,25 @@ razonable a partir de ella. Inequívoca, no completa.
   literales, mensajes de error, nombres de campo/columna y códigos que fija.
   La aserción declara el fallo que caza ("falla si el descuento se aplica
   dos veces"); sin él es un ritual. Cada test se escribe y se ve fallar
-  antes del código (`exo:tdd`). Sin tests: `Tests: n/a — <motivo>`.
+  antes del código (`exo:tdd`). Un test entra en el plan solo si caza algo
+  que la suite actual no caza; si no hay ninguno así, `Tests: ninguno`, sin
+  motivo: no es una excepción que justificar. El executor ve fallar la
+  `Verificación` antes del cambio y pasar después.
 - **Código:** firma, fichero y valores. El executor escribe el cuerpo. El
   plan no lleva cuerpos de función ni snippets de implementación: solo
   firmas, valores y comandos. Un bloque de código en `Notas` solo vale si es
   texto literal que fija la spec. `Notas` lleva un algoritmo solo si firma y
   tests no lo determinan.
-- **Verificación:** comando → output esperado. Verde es la suite entera del
-  proyecto, no el fichero del test.
+- **Verificación:** comando → output esperado. Obligatoria en toda tarea,
+  con o sin tests: es lo que demuestra que la tarea funciona y, con `Tests:
+  ninguno`, el único testigo. Verde es la suite entera del proyecto, no el
+  fichero del test.
 - **Otra tarea:** se referencia por su `Interfaces` (`@Task M`); no se repite
   su código.
 - **Review Focus (por tarea):** ≤5 inputs o condiciones que la spec implica
   y nadie nombra, más probable primero, cada uno con su test en esa tarea.
+  En una tarea con `Tests: ninguno` los ítems quedan «desprotegidos por
+  decisión»: el reviewer los lista y el orquestador emite el Ruling.
 
 Nunca: "TBD/TODO", "add error handling" o "handle edge cases" sin decir cuál,
 "write tests for the above" sin nombre ni aserción, tipos o funciones que
@@ -122,6 +129,8 @@ Con ojos frescos contra la spec, checklist propio (no dispatch):
 4. Review Focus: por cada input o fallo que la spec implica, ¿hay tarea
    cuyos tests lo ejerciten? Los ≤5 más probables van en su `Review Focus`
    con su test; vacío = lo comprobaste y no hay, no que lo saltaste.
+   Y al revés: por cada test del plan, ¿qué caza que la suite no cace ya? Si
+   no sabes decirlo, quítalo.
 5. Proporción: "un plan más largo que el código que describe ya es el
    código". Si dominan los bloques de código, sustituye cuerpos por firma +
    nombre de test + aserción y comprueba que cada tarea sigue siendo
@@ -136,7 +145,8 @@ Fix inline. Antes de pedir confirmación corre
 falta X` (header sin `## Cierre de ola` con comando, `## Mutación`,
 `## Recursos compartidos` o `**Spec:**` (en modo libre solo `## Cierre de
 ola`, `## Prior art` y `## Aceptación`); tarea sin `**Tests:**` con ítem o
-`n/a — <motivo>`; `TBD`/`TODO`/«handle edge cases»/«add error handling»).
+`ninguno`; tarea sin `**Verificación:**` con un comando entre backticks;
+`TBD`/`TODO`/«handle edge cases»/«add error handling»).
 Corrige hasta exit 0. Tras el self-review, enlaza el plan guardado y pide al usuario que
 lo revise y confirme que recoge lo que quiere; no hay implementación hasta esa
 confirmación. Handoff único: `exo:orchestrate` (sin elección de modo de

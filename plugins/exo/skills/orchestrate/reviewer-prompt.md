@@ -36,7 +36,9 @@ Antes de llenar los placeholders de abajo:
   `scripts/review-package PLAN_FILE BASE HEAD` y pasa el path que imprime como
   `[DIFF_FILE]`. El package trae la sección `MUTACIÓN:` (valores
   `<score> + supervivientes` | `manual (protocolo del report)` |
-  `no disponible (<motivo>)` | `parcial (<motivo>)`).
+  `no disponible (<motivo>)` | `parcial (<motivo>)`), la sección `## TESTS`
+  (proporción test:producción y, si se dispara, `DELTA-KILL:`) y la sección
+  `## NORMATIVOS` (líneas normativas añadidas y borradas).
 - **Review final whole-branch:** mismo template, pero `[BASE_SHA]` =
   `MERGE_BASE` (`git merge-base main HEAD`) para que el reviewer final lea
   un fichero en vez de re-derivar el diff de la rama con git, y `model` =
@@ -148,7 +150,12 @@ Subagent (general-purpose):
       equivocada, o el problema equivocado resuelto
 
     Cada ítem de `Review Focus` del brief tiene un test que lo ejercita; si
-    falta, Missing (Important).
+    falta, Missing (Important). Excepción: si el brief dice `Tests: ninguno`
+    (o `n/a`), el plan decidió no testear esa tarea. Ahí un ítem de Review
+    Focus sin test no es Missing: va a la sección «Desprotegido por
+    decisión» del report, informativo, y no cuenta en C/I/M. Comprueba en su
+    lugar que el report trae la `Verificación` fallando antes del cambio y
+    pasando después; si falta ese contraste, eso sí es Important.
 
     Si un requirement no se puede verificar solo con este diff (vive en
     código sin cambios o cruza tareas), repórtalo como ⚠️ en vez de
@@ -173,23 +180,59 @@ Subagent (general-purpose):
     correcto? ¿DRY sin abstracción prematura? ¿edge cases cubiertos?
 
     **Tests:** ¿los tests nuevos y cambiados verifican comportamiento
-    real, no mocks? ¿cubren los edge cases de la tarea?
+    real, no mocks? ¿cada uno caza algo que la suite no cazaba ya? Que
+    falten tests no es un finding por sí mismo: lo es un riesgo concreto de
+    la tarea que nada ejercita.
+
+    **Tests de más:** lee la sección `## TESTS` del diff file. La proporción
+    test:producción es solo un disparador: nunca propongas borrar un test
+    por ella ni por tu impresión. Si hay una línea `DELTA-KILL candidato
+    delete-test` (delta 0: los tests del diff no matan ningún mutante que
+    los de BASE no maten ya), propón `delete-test` para tests de los
+    ficheros que lista, citando la línea `DELTA-KILL:` como evidencia y
+    file:line de cada test. Va en la sección «delete-test» del report, fuera
+    de C/I/M: lo resuelve el orquestador. Sin esa línea, `delete-test` no
+    existe. Los tests de un bugfix no se proponen aunque el delta sea 0.
+    Con `DELTA-KILL: no disponible` o `no comparable`: ⚠️ "cannot verify:
+    delta-kill", sin finding.
 
     **Mutación:** lee la sección `MUTACIÓN:` del diff file (y, en
     monorepo, sus líneas `MUTACIÓN [<dir>]:`). Con `<score> + supervivientes`,
     cada superviviente es un finding: Important si el mutante cambia lógica
     de la tarea, Minor si es un borde. Con `parcial (<motivo>)`, lo que no
-    cubrió es ⚠️ "cannot verify: mutación". Con `manual` (o el brief dice
+    cubrió es ⚠️ "cannot verify: mutación". En una tarea con `Tests:
+    ninguno` los supervivientes no son findings: van a «Desprotegido por
+    decisión». Con `manual` (o el brief dice
     «mutación manual»): protocolo manual, sin ⚠️ — comprueba la tabla
     `línea mutada → test que cae` del report contra el diff; una línea
     crítica (Review Focus, guarda o rama nueva) sin fila, o con fila que el
     diff contradice, es Important. Con `no disponible (<motivo>)` o sin
     sección y sin tabla en el report: ⚠️ "cannot verify: mutación", nunca ✅.
 
-    **Comentarios:** la proporción de líneas de comentario del diff no
-    supera la del fichero que toca, y cada comentario contiene un porqué
-    (no repite el código); en fichero nuevo, solo la regla del porqué. Si
-    no, finding Minor.
+    **Comentarios:** cada comentario contiene un porqué (no repite el
+    código). Si no, finding Minor.
+
+    **Normativos:** la sección `## NORMATIVOS` del diff file lista las
+    líneas con vocabulario normativo (nunca, siempre, never, must…) que el
+    diff añade (`+`) y borra (`-`). Adjudica CADA línea listada, en la
+    sección «Normativos» de tu report, con uno de estos veredictos y nada
+    más:
+    - `impuesto: <file:line>` — un test, tipo, assert o lint la hace
+      cumplir; cita dónde (en el diff o fuera).
+    - `convertir: tipo|assert|lint` — hoy nada la impone y se puede
+      imponer barato con eso; finding Minor.
+    - `test` — solo si violarla es silencioso y caro (privacidad, pérdida
+      de datos, escritura en producción); finding Important: falta el test.
+    - `prosa: <motivo>` — no es una norma (habla del dominio, es un mensaje
+      al usuario, un literal) o es retórica; no pide nada.
+    - `borrar` — norma que nada impone ni merece imponerse; finding Minor.
+    En una línea BORRADA (`-`) la pregunta es qué sigue imponiendo la
+    norma ahora que el comentario no está: `impuesto: <file:line>`, `prosa:
+    <motivo>` si nunca fue una norma, o `test` si se ha quedado sin nada
+    detrás. Borrar un normativo de los de `test` sin check es Important.
+    Una línea listada que dejes sin adjudicar es un finding del
+    orquestador contra tu review: no hay «y el resto están bien». Con «…
+    (+N más)» adjudica las listadas y dilo.
 
     **Estructura:** ¿cada fichero tiene una responsabilidad clara con
     interfaz bien definida? ¿las unidades están descompuestas para
@@ -210,9 +253,6 @@ Subagent (general-purpose):
     lines possible`. Un hallazgo de este pase es Minor salvo que dañe la
     mantenibilidad como define la Calibración.
 
-    **Review final:** clasifica una muestra de ~10 tests nuevos como
-    valor/basura y reporta el %.
-
     Tu report debe apuntar a evidencia: referencia file:line para cada
     finding y para cualquier check que de otro modo responderías con un
     "sí" desnudo.
@@ -226,6 +266,8 @@ Subagent (general-purpose):
     trunca): menos de 15 líneas, sin nada más que esto:
     - Spec: ✅ | ❌ · Task quality: Approved | Needs fixes
     - Conteo: C=<n> I=<n> M=<n>
+    - Normativos: <adjudicadas>/<listadas> · delete-test: <n> ·
+      desprotegido por decisión: <n>
     - Una línea por Critical e Important: severidad, título, file:line
     - En re-review acotada: una línea por finding previo, ADDRESSED |
       NOT ADDRESSED, y la respuesta a las preguntas fijas de la re-review
@@ -278,6 +320,21 @@ Subagent (general-purpose):
     - ⚠️ Cannot verify from diff: [requirements que no pudiste verificar
       solo con el diff, y qué debería chequear el controller — repórtalo
       junto al veredicto ✅/❌ de todo lo que sí pudiste verificar]
+
+    ### Normativos
+
+    - `+|-` file:line — veredicto (una línea por cada línea de
+      `## NORMATIVOS`), o «ninguno listado».
+
+    ### delete-test
+
+    - file:line del test — la línea `DELTA-KILL:` que lo respalda, o
+      «ninguno».
+
+    ### Desprotegido por decisión
+
+    - [solo con `Tests: ninguno`: ítem de Review Focus o mutante
+      superviviente sin test — file:line], o «no aplica».
 
     ### Declined to judge
 

@@ -156,6 +156,13 @@ jobs:
         if: always()
         run: python3 -m unittest discover -s evals/libre-reviewer -p "test_*.py"
 
+      # Puntuadores de los evals de poda (tests de relleno y normativos). Stdlib pura y offline.
+      - name: Evals de poda (suite Python, offline)
+        if: always()
+        run: |
+          python3 -m unittest discover -s evals/poda-tests -p "test_*.py"
+          python3 -m unittest discover -s evals/poda-normativos -p "test_*.py"
+
   plugin-bump:
     name: el plugin no cambia sin subir de versión
     runs-on: ubuntu-latest

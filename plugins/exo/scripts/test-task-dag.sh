@@ -100,8 +100,12 @@ check_lint sin_mutacion "## Mutación"
 check_lint sin_recursos "## Recursos compartidos"
 check_lint sin_spec "Spec"
 check_lint sin_tests "\*\*Tests:\*\* en Task 1"
-check_lint tests_vacio "ítem o .n/a"
-check_lint na_sin_motivo "ítem o .n/a"
+check_lint tests_vacio "ítem o .ninguno"
+# `Tests: n/a` sin motivo vale: `ninguno` no es una excepción que justificar
+out=$("$DAG" --lint "$FX/lint_na_sin_motivo.md" 2>&1); rc=$?
+if [ "$rc" = 0 ] && [ -z "$out" ]; then pass lint_na_sin_motivo_vale; else fail lint_na_sin_motivo_vale "rc=$rc salida: $out"; fi
+check_lint sin_verificacion "\\*\\*Verificación:\\*\\* en Task 1"
+check_lint verificacion_sin_comando "comando entre backticks en \\*\\*Verificación"
 check_lint relleno_tbd "marcador de relleno"
 check_lint relleno_frase "marcador de relleno"
 # Modo libre: sin **Spec:**, con ## Prior art y ## Aceptación

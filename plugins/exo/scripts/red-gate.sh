@@ -19,8 +19,14 @@
 # texto de cierre y dispara cuando el orquestador ya tiene el report
 # (hooks.md, SubagentStop).
 #
+# «RED: n/a» (tarea con `Tests: ninguno`) no es abstención: antes lo era y el gate
+# quedaba ciego en el camino mayoritario (64 % de las entregas sin `red exit≠0`).
+# Vale con contraste: un testigo exit≠0 y, después, uno exit=0 del propio agente
+# (la `Verificación` del brief fallando antes del cambio y pasando al acabar).
+# Un exit=0 suelto no demuestra nada. Sin contraste se loguea `na-sin-contraste`.
+#
 # Abstención: sin jq, `agent_type` ≠ exo:executor, sin `agent_id`, o mensaje con
-# BLOCKED|NEEDS_CONTEXT|«RED: n/a».
+# BLOCKED|NEEDS_CONTEXT.
 set -uo pipefail
 RED_TESTIGO_DESDE="0.17.0"   # primer engine que anota `red exit=N` en el journal
 INPUT="$(cat)"
@@ -30,7 +36,8 @@ ROW="${ROW%$'\r'}"
 IFS=$'\x1f' read -r ATYPE AID SID MSG <<< "$ROW"
 [ "$ATYPE" = "exo:executor" ] || exit 0
 [ -n "$AID" ] || exit 0
-[[ "$MSG" =~ BLOCKED|NEEDS_CONTEXT|RED:[[:space:]]*n/a ]] && exit 0
+[[ "$MSG" =~ BLOCKED|NEEDS_CONTEXT ]] && exit 0
+NA=0; [[ "$MSG" =~ RED:[[:space:]]*n/a ]] && NA=1
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=_state-dir.sh
@@ -46,7 +53,14 @@ EXITS="$(jq -r --arg a "$AID" "$FILTRO" "$JOURNAL" 2>/dev/null | tr -d '\r')"
 
 # shellcheck source=_reflex-log.sh
 . "$SCRIPT_DIR/_reflex-log.sh" 2>/dev/null || exit 0
-if printf '%s\n' "$EXITS" | grep -qE '^[1-9][0-9]*$'; then
+NT="$(printf '%s' "$EXITS" | grep -c . || true)"
+# ¿Algún exit≠0 seguido, más abajo en el journal, de un exit=0?
+CONTRASTE="$(printf '%s\n' "$EXITS" | awk '/^[1-9][0-9]*$/ { rojo = 1 } rojo && /^0$/ { ok = 1 } END { print ok + 0 }')"
+if [ "$NA" = 1 ] && [ "$CONTRASTE" = 1 ]; then
+  reflex_log "red-gate-ok" "$INPUT" "na-contrastado testigos=${NT}" || true
+elif [ "$NA" = 1 ] && [ -n "$EXITS" ]; then
+  reflex_log "red-gate" "$INPUT" "na-sin-contraste testigos=${NT} journal=${JOURNAL}" || true
+elif printf '%s\n' "$EXITS" | grep -qE '^[1-9][0-9]*$'; then
   reflex_log "red-gate-ok" "$INPUT" "testigos=$(printf '%s' "$EXITS" | grep -c .)" || true
 elif [ -n "$EXITS" ]; then
   reflex_log "red-gate" "$INPUT" "solo-exit-0 journal=${JOURNAL}" || true
@@ -54,7 +68,7 @@ else
   # Un engine < 0.17 no anota testigos: sin esto cada entrega sería un falso
   # `sin-testigo`. Solo se mira aquí (un spawn por entrega sin testigo), y no
   # sube ENGINE_MIN: el gate es log-only y no merece degradar SessionStart.
-  REASON="sin-testigo"
+  REASON="sin-testigo"; [ "$NA" = 1 ] && REASON="na-sin-contraste testigos=0"
   # shellcheck source=_engine-version.sh
   if . "$SCRIPT_DIR/_engine-version.sh" 2>/dev/null; then
     V="$(exo_version_de exo)"

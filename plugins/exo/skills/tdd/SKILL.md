@@ -1,21 +1,42 @@
 ---
 name: tdd
-description: Usa al implementar cualquier feature o bugfix, antes de escribir código de producción. Test primero, verlo fallar por la razón esperada, código mínimo, verde, refactor.
+description: Usa antes de escribir código de producción que añade conducta con ramas o riesgo, o que arregla un bug. Verlo fallar primero por la razón esperada (el testigo puede ser efímero), código mínimo, verde, refactor; el test solo se queda si caza algo que la suite no caza.
 ---
 
 # tdd
 
 Destilado de `test-driven-development/SKILL.md` (superpowers 7.0.0, MIT © 2025 Jesse Vincent).
 
-Escribe el test primero. Velo fallar. Código mínimo para pasar. Si no viste
-el test fallar, no sabes si testea lo correcto — ese es el principio.
+Velo fallar primero. Código mínimo para pasar. Si no lo viste fallar, no
+sabes si lo que compruebas es lo correcto — ese es el principio.
 
 ## Regla central
 
-No hay **conducta** de producción sin un test que falló primero (lo trivial de «Qué no testear» no es conducta y queda fuera sin pedir permiso). Código escrito
-antes del test se BORRA y se reimplementa desde los tests — no se guarda
+No hay **conducta** de producción sin un testigo que falló primero (lo
+trivial de «Qué no testear» no es conducta y queda fuera sin pedir permiso).
+Código escrito antes del testigo se BORRA y se reimplementa — no se guarda
 "como referencia", no se "adapta" mientras escribes el test. Borrar
 significa borrar.
+
+Son dos decisiones y se toman por separado:
+
+1. **Verlo fallar: siempre.** El testigo es un test o una reproducción
+   efímera (un script, el comando de `Verificación` del brief) corrida con
+   `red-witness`: falla antes del cambio y pasa después. Efímera quiere
+   decir que no se commitea.
+2. **Commitear el test: solo si caza algo que la suite actual no caza.**
+   Prefer no new test over a bad test. Antes de dejarlo en el repo, nombra la
+   mutación del código que solo ese test detecta; si otro test ya la detecta,
+   el tuyo sobra y se queda en testigo efímero.
+
+Un **test malo** es cualquiera de estos:
+
+- pasaría igual con el código roto: sin aserción, tautológico, con la
+  expectativa calculada por el código bajo test, o que asevera sobre el mock;
+- repite un fallo que otro test ya caza (la misma rama con otro literal);
+- solo cae ante decisiones intencionales: el valor de una constante, la
+  redacción de un mensaje, la estructura privada;
+- prueba el framework, la stdlib o el glue, no tu conducta.
 
 Excepciones legítimas SOLO con permiso explícito del humano: prototipos
 desechables, código generado.
@@ -53,13 +74,15 @@ de la conducta viajan en el mismo commit que la implementación.
 ## Bug fix
 
 Primero un failing test que reproduce el bug, luego el ciclo completo. Nunca
-arregles un bug sin test.
+arregles un bug sin test, y ese test se commitea siempre: el fallo ya se
+observó en uso real y la suite demostró que no lo cazaba.
 
 ## Antes de declarar completo
 
-Checklist: un test por cada conducta nueva, cada test visto fallar por la razón
-esperada, todo verde, output pristine, edge cases cubiertos. Si no puedes
-marcar todo, no fue TDD — empieza de nuevo.
+Checklist: cada conducta nueva vista fallar por la razón esperada (testigo
+con `red-witness`), cada test que commiteas caza algo que la suite no cazaba,
+todo verde, output pristine. Cero tests nuevos es una entrega válida si hubo
+testigo. Si no puedes marcar todo, no fue TDD — empieza de nuevo.
 
 ## Cuando te atascas
 

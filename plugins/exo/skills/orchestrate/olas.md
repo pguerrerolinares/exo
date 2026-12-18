@@ -108,6 +108,24 @@ como gap real. Antes de entrar salen dos rutas: los Minor no entran nunca
 un finding plan-mandated o que choca con el texto del plan sale a Ruling del
 orquestador (regla única en `SKILL.md`, con `PR-pendiente` si es caro).
 
+### Poda: lo que el reviewer devuelve fuera de C/I/M
+
+- **`delete-test`** (solo existe con una línea `DELTA-KILL candidato
+  delete-test` en el package): entra en la ronda de fix como «borra estos
+  tests y re-corre la suite», o lo conservas con un `Ruling: T<n> — se
+  conserva <test> — <qué caza que la mutación no ve>`. No se difiere como un
+  Minor: diferirlo es conservarlo sin decirlo.
+- **Normativos:** compara `Normativos: <adjudicadas>/<listadas>` del mensaje
+  del reviewer con la primera línea de `## NORMATIVOS` del package. Si
+  faltan, la review vuelve al mismo reviewer con las líneas sin veredicto;
+  no las adjudiques tú. Anota `Task N: normativos a/l` en el ledger: es el
+  dato que dice si el mecanismo se usa (por debajo del 80 % es prosa). Los
+  veredictos `test` son Important y entran al fix; `convertir` y `borrar`,
+  Minor.
+- **Desprotegido por decisión** (tareas con `Tests: ninguno`): un `Ruling:
+  T<n> — sin test: <ítem> — <por qué se acepta>` por línea, o conviertes el
+  ítem en un test con un fix. Informativo: no bloquea la tarea.
+
 Una ronda = un fix + una re-review acotada; **máximo 5 por tarea** (2 en
 modo libre, y luego un executor fresco rehace la tarea: `SKILL.md` § Modo
 libre):
@@ -286,5 +304,6 @@ ahora es finding> — <coste si está mal>`.
 - `wallclock`: el ledger no lleva timestamps ni el header del plan lo declara, así que sale `manual`.
 - Un campo que no se pudo calcular sale `?` (p. ej. un package ilegible) y el close sigue igual: la métrica nunca rompe el cierre.
 
-Sigue siendo a mano del orquestador: wall-clock y turnos de la fase plan, y el % de tests basura (muestra clasificada
-por el reviewer final); los anexa al ledger como línea aparte (`Métricas manuales: wallclock=… turnos=… basura=…`) antes del close.
+Sigue siendo a mano del orquestador: wall-clock y turnos de la fase plan, y `basura` = nº de packages con una línea
+`DELTA-KILL candidato delete-test` sobre los que dispararon el delta-kill (`n/d` si ninguno disparó; ya no es una
+muestra clasificada a ojo por el reviewer final); los anexa al ledger como línea aparte (`Métricas manuales: wallclock=… turnos=… basura=…`) antes del close.

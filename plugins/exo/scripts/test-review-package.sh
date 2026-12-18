@@ -678,5 +678,106 @@ if contains "$OUT" "[excluido: 55 ficheros]" && contains "$OUT" "- … (5 más)"
 : > "$TMP/plan.md"
 }
 
+# ===== Sección TESTS (proporción + delta-kill) =====
+sec_tests() { sed -n '/^## TESTS$/,/^## NORMATIVOS$/p' <<<"$OUT"; }
+sec_norm()  { sed -n '/^## NORMATIVOS$/,$p' <<<"$OUT"; }
+lineas() { local i; for i in $(seq 1 "$1"); do echo "$2 $i"; done; }
+# repo Rust: base con src/lib.rs (5 líneas) y tests/viejo.rs; el caller añade y commitea.
+mkbase() {
+  mkrepo "$1" Cargo.toml; r=$REPO
+  mkdir -p "$r/src" "$r/tests"
+  lineas 5 "fn base" > "$r/src/lib.rs"; lineas 5 "// viejo" > "$r/tests/viejo.rs"
+  git -C "$r" add -A >/dev/null; git -C "$r" commit -qm base2; BASE=$(git -C "$r" rev-parse HEAD)
+}
+cierra() { git -C "$r" add -A >/dev/null; git -C "$r" commit -qm head2; HEAD=$(git -C "$r" rev-parse HEAD); }
+
+# proporción baja: cuenta líneas y tests, no dispara ni lanza una segunda mutación
+mkbase tbajo
+lineas 10 "fn prod" >> "$r/src/lib.rs"; { echo '#[test]'; echo 'fn t() {}'; lineas 3 "// t"; } > "$r/tests/nuevo.rs"; cierra
+corre "$r" "$(stubs_para tbajo cargo-mutants)"
+if contains "$(sec_tests)" "TESTS: 5 líneas de test / 10 de producción = 0,5:1 — 1 test(s) añadido(s)" \
+   && contains "$(sec_tests)" "DELTA-KILL: no disparado" && [ "$(grep -c '^argv=' "$LOG")" = 1 ]; then pass tests_proporcion_baja; else fail tests_proporcion_baja "$(sec_tests) argv=$(grep -c '^argv=' "$LOG")"; fi
+
+# 3:1 pero 150 líneas o menos: no dispara (los dos umbrales a la vez)
+mkbase tpoco
+lineas 10 "fn prod" >> "$r/src/lib.rs"; lineas 150 "// t" > "$r/tests/nuevo.rs"; cierra
+corre "$r" "$(stubs_para tpoco cargo-mutants)"
+if contains "$(sec_tests)" "= 15,0:1" && contains "$(sec_tests)" "DELTA-KILL: no disparado"; then pass tests_150_no_dispara; else fail tests_150_no_dispara "$(sec_tests)"; fi
+
+# dispara, delta 0: candidato delete-test con los ficheros; el árbol del usuario intacto
+mkbase tdelta0
+lineas 10 "fn prod" >> "$r/src/lib.rs"; lineas 200 "// t" > "$r/tests/nuevo.rs"; echo "// cambio" >> "$r/tests/viejo.rs"; cierra
+corre "$r" "$(stubs_para tdelta0 cargo-mutants)" STUB_TEST_FILE=tests/nuevo.rs STUB_CAUGHT_SIN=8
+if contains "$(sec_tests)" "DELTA-KILL: 0 mutante(s) (con los tests del diff: 8/10; con los tests de BASE: 8/10)" \
+   && contains "$(sec_tests)" "candidato delete-test" && contains "$(sec_tests)" "- tests/nuevo.rs" \
+   && [ -f "$r/tests/nuevo.rs" ] && [ -z "$(git -C "$r" status --porcelain)" ]; then pass delta_kill_cero_candidato; else fail delta_kill_cero_candidato "$(sec_tests)"; fi
+
+# dispara, delta > 0: los tests cazan algo; sin candidato
+corre "$r" "$(stubs_para tdelta3 cargo-mutants)" STUB_TEST_FILE=tests/nuevo.rs STUB_CAUGHT_SIN=5
+if contains "$(sec_tests)" "DELTA-KILL: 3 mutante(s) (con los tests del diff: 8/10; con los tests de BASE: 5/10)" \
+   && not_contains "$(sec_tests)" "delete-test"; then pass delta_kill_positivo_sin_candidato; else fail delta_kill_positivo_sin_candidato "$(sec_tests)"; fi
+
+# la segunda corrida ve los tests en BASE: el añadido no está y el modificado vuelve a su contenido
+cat > "$TMP/espia" <<'E'
+#!/usr/bin/env bash
+{ [ -e tests/nuevo.rs ] && echo "nuevo=si" || echo "nuevo=no"; echo "viejo=$(wc -l < tests/viejo.rs | tr -d ' ')"; } >> "$STUB_LOG"
+exec "$(dirname "$0")/cargo-mutants-real" "$@"
+E
+p=$(stubs_para tespia cargo-mutants); mv "$p/cargo-mutants" "$p/cargo-mutants-real"; cp "$TMP/espia" "$p/cargo-mutants"; chmod +x "$p/cargo-mutants"
+corre "$r" "$p"
+if [ "$(grep -E '^(nuevo|viejo)=' "$LOG" | tr '\n' ' ')" = "nuevo=si viejo=6 nuevo=no viejo=5 " ]; then pass delta_kill_tests_a_base; else fail delta_kill_tests_a_base "$(grep -E '^(nuevo|viejo)=' "$LOG" | tr '\n' ' ')"; fi
+
+# sin herramienta: el delta-kill lo dice, no inventa un 0
+corre "$r" "$(stubs_para tsinh)"
+if contains "$(sec_tests)" "DELTA-KILL: no disponible (mutación con los tests del diff: no disponible (cargo-mutants no instalado))"; then pass delta_kill_sin_herramienta; else fail delta_kill_sin_herramienta "$(sec_tests)"; fi
+
+# baseline rojo con los tests de BASE: no disponible, nunca candidato
+corre "$r" "$(stubs_para tblf cargo-mutants)"  # control: con stub normal hay delta
+p=$(stubs_para tbl cargo-mutants); mv "$p/cargo-mutants" "$p/cargo-mutants-real"
+cat > "$p/cargo-mutants" <<'E'
+#!/usr/bin/env bash
+[ -e tests/nuevo.rs ] || export STUB_MODE=baselinefail
+exec "$(dirname "$0")/cargo-mutants-real" "$@"
+E
+chmod +x "$p/cargo-mutants"
+corre "$r" "$p"
+if contains "$(sec_tests)" "DELTA-KILL: no disponible (mutación con los tests de BASE: parcial (baseline falló))" && not_contains "$(sec_tests)" "delete-test"; then pass delta_kill_baseline_rojo; else fail delta_kill_baseline_rojo "$(sec_tests)"; fi
+
+# tests inline de Rust: cuentan en la proporción (desde #[cfg(test)]) y no se pueden separar
+mkbase tinline
+{ lineas 10 "fn prod"; echo '#[cfg(test)]'; echo 'mod tests {'; lineas 198 "// t"; echo '#[test]'; echo '}'; } >> "$r/src/lib.rs"; cierra
+corre "$r" "$(stubs_para tinline cargo-mutants)"
+if contains "$(sec_tests)" "TESTS: 202 líneas de test / 10 de producción = 20,2:1 — 1 test(s) añadido(s)" \
+   && contains "$(sec_tests)" "DELTA-KILL: no disponible (las 202 líneas de test son inline"; then pass tests_inline_rust; else fail tests_inline_rust "$(sec_tests)"; fi
+
+# ===== Sección NORMATIVOS =====
+mkrepo norm ""; r=$REPO
+mkdir -p "$r/app/src/main" "$r/tests" "$r/docs"
+printf '%s\n' 'val a = 1' '// NUNCA loguees el token' 'val always_on = true' '    """Siempre devuelve UTC."""' 'val viejo = 2 // must not be null' > "$r/app/src/main/A.kt"
+echo '# never en un test' > "$r/tests/test_a.py"; echo 'nunca en prosa' > "$r/docs/x.md"
+git -C "$r" add -A >/dev/null; git -C "$r" commit -qm b; BASE=$(git -C "$r" rev-parse HEAD)
+printf '%s\n' 'val a = 1' 'val always_on = true' 'val b = 3' '        """Siempre devuelve UTC."""' '// Never write to prod from here' 'val mustache = 1' > "$r/app/src/main/A.kt"
+echo '# always en un test' >> "$r/tests/test_a.py"; echo 'siempre en prosa' >> "$r/docs/x.md"
+git -C "$r" add -A >/dev/null; git -C "$r" commit -qm h; HEAD=$(git -C "$r" rev-parse HEAD)
+corre "$r" "$(stubs_para norm)"
+n=$(sec_norm)
+if contains "$n" "NORMATIVOS: 1 añadida(s), 2 borrada(s) (1 movida(s) sin cambio, no listadas)" \
+   && contains "$n" "+ app/src/main/A.kt:5: // Never write to prod from here" \
+   && contains "$n" "- app/src/main/A.kt:2: // NUNCA loguees el token" \
+   && contains "$n" "- app/src/main/A.kt:5: val viejo = 2 // must not be null" \
+   && not_contains "$n" "test_a.py" && not_contains "$n" "x.md" && not_contains "$n" "always_on" && not_contains "$n" "mustache"; then pass normativos_anadidos_y_borrados; else fail normativos_anadidos_y_borrados "$n"; fi
+
+# fichero de producción borrado entero: sus normativos salen como borrados
+git -C "$r" rm -q app/src/main/A.kt; git -C "$r" commit -qm del; BASE=$HEAD; HEAD=$(git -C "$r" rev-parse HEAD)
+corre "$r" "$(stubs_para norm2)"
+if contains "$(sec_norm)" "NORMATIVOS: 0 añadida(s), 2 borrada(s)" && contains "$(sec_norm)" "- app/src/main/A.kt:5: // Never write to prod from here"; then pass normativos_fichero_borrado; else fail normativos_fichero_borrado "$(sec_norm)"; fi
+
+# más de 30: lista truncada con el resto contado
+mkrepo normt ""; r=$REPO
+for i in $(seq 1 35); do echo "x$i = 1  # never $i"; done > "$r/m.py"
+git -C "$r" add -A >/dev/null; git -C "$r" commit -qm h; HEAD=$(git -C "$r" rev-parse HEAD)
+corre "$r" "$(stubs_para normt)"
+if contains "$(sec_norm)" "NORMATIVOS: 35 añadida(s), 0 borrada(s)" && contains "$(sec_norm)" "… (+5 más)" && [ "$(sec_norm | grep -c '^+ ')" = 30 ]; then pass normativos_trunca_a_30; else fail normativos_trunca_a_30 "$(sec_norm | tail -3)"; fi
+
 printf '\n%d pass, %d fail\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

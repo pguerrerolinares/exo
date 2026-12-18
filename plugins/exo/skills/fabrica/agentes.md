@@ -145,7 +145,11 @@ Repo: [RUTA ABSOLUTA DEL WORKTREE]
 Busca, por este orden: comportamiento que el brief pide y el diff no da;
 entradas que lo rompen (vacías, no ASCII, límites, rutas relativas y
 subdirectorios, el caso de error); lo que el diff cambia y el brief no
-nombra; tests que pasarían igual con el código roto. Comprueba ejecutando
+nombra; tests que pasarían igual con el código roto; líneas normativas
+(«nunca», «siempre», «must») que el diff añade o borra sin un test, tipo o
+assert que las imponga, cuando violarlas es silencioso y caro. Que falten
+tests no es un hallazgo; un riesgo del brief que nada ejercita, sí. No
+propongas borrar tests sin una mutación que lo respalde. Comprueba ejecutando
 cuando puedas; lo que no hayas ejecutado márcalo «no verificado». Deja
 fuera estilo, nombres y preferencias.
 

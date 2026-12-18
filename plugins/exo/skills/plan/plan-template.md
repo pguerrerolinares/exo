@@ -83,13 +83,15 @@ compartido entre worktrees y qué tarea lo toca. «ninguno» si no hay.]
 - Consumes: `firma exacta` @Task M
 - Produces: `nombre(param: Tipo) -> Retorno`
 
-**Tests:** (cada test se escribe y se ve fallar antes del código, `exo:tdd`;
-sin tests: `Tests: n/a — <motivo>`)
+**Tests:** (solo los que cazan algo que la suite actual no caza; cada uno se
+escribe y se ve fallar antes del código, `exo:tdd`. Si no hay ninguno así:
+`**Tests:** ninguno`, sin motivo)
 - `nombre_del_test`: `entrada` da `salida exacta de la spec`. Falla si
   [el fallo concreto que caza].
 
-**Verificación:** `comando` → output esperado (verde = suite entera del
-proyecto)
+**Verificación:** `comando` → output esperado (obligatoria siempre; verde =
+suite entera del proyecto. Con `Tests: ninguno` es el testigo: falla antes
+del cambio y pasa después)
 
 **Review Focus:**
 - [≤5 inputs o fallos que la spec implica y nadie nombra, más probable
@@ -115,7 +117,9 @@ que fija la spec. Si no hay, omite el campo.]
   última tarea hasta el final del fichero.
 - `task-dag --lint` exige en el header `## Cierre de ola` (≥1 comando entre
   backticks), `## Mutación` (`manual` si no hay instrumento), `## Recursos
-  compartidos` y `**Spec:**`; por tarea `**Tests:**` con ítem o `n/a — <motivo>`.
+  compartidos` y `**Spec:**`; por tarea `**Tests:**` con ítem o `ninguno`
+  (`n/a` se acepta como sinónimo) y `**Verificación:**` con un comando entre
+  backticks.
   Con `**Modo:** libre` en el header no exige `**Spec:**`, `## Mutación` ni
   `## Recursos compartidos`, y sí `## Prior art`
   (cada bullet con veredicto, o `ninguno — <motivo>`) y `## Aceptación` (algún
