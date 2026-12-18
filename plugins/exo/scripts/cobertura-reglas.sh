@@ -5,6 +5,9 @@
 #      CAP (lo siguiente que entre desplaza a otra regla), las que lo exceden y
 #      las de sección vacía. Las `sin_seccion` solo se cuentan: casi todas son
 #      notas hermanas (decisiones, runbooks) que no casan con ningún repo.
+#      Con un engine que cuenta `check:` (sublínea de cada regla), las notas al
+#      CAP o excedidas enseñan cuántas reglas no declaran ninguno y sale el total
+#      del stock. Informativo: ninguna regla sale por no tener check.
 #   2. Lo no declarado: repos donde hubo sesiones y `exo rules` no entregó
 #      (`project-rules-skip` del reflex-log con sin_nota, sin_seccion, ambigua
 #      o seccion_vacia), en los últimos EXO_COBERTURA_DIAS días (30). Hoy esos
@@ -36,8 +39,10 @@ else
       .data as $d
       | ($d.notas | map(select(.estado == "al_cap" or .estado == "excede" or .estado == "seccion_vacia"))
          | if length == 0 then "  (ninguna al CAP, excedida ni vacía)"
-           else .[] | "  \(.estado)\t\(.reglas)/\($d.cap)\t\(.nota)" end),
-        "  resumen: \($d.notas | map(select(.estado == "ok" or .estado == "al_cap" or .estado == "excede")) | length) con reglas, \($d.notas | map(select(.estado == "sin_seccion")) | length) sin sección"
+           else .[] | "  \(.estado)\t\(.reglas)/\($d.cap)\t\(.nota)"
+             + (if .sin_check != null and .reglas > 0 then "\tsin_check=\(.sin_check) (puntero=\(.puntero) juicio=\(.juicio))" else "" end) end),
+        "  resumen: \($d.notas | map(select(.estado == "ok" or .estado == "al_cap" or .estado == "excede")) | length) con reglas, \($d.notas | map(select(.estado == "sin_seccion")) | length) sin sección",
+        ($d.totales // empty | "  checks: \(.sin_check) de \(.reglas) reglas sin check (puntero=\(.puntero) juicio=\(.juicio))")
     ' 2>/dev/null | tr -d '\r' || echo "  ⚠ salida de exo rules --coverage ilegible"
   fi
 fi

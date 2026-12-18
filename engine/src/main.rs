@@ -78,6 +78,10 @@ enum Comando {
     /// de `repos:` (`owner/nombre`) > nombre de fichero hasta ` — `. Dos notas
     /// al mismo rango son `ambigua`. Devuelve además las reglas globales de
     /// `core/reglas-duras.md` (`global`), aparte de las del proyecto.
+    /// Cada regla puede declarar qué la impone en una sublínea indentada
+    /// (`  check: <ruta>` o `  check: juicio`); no cuenta para el máximo. Si
+    /// la ruta de una regla entregada no existe en el repo, avisa por stderr
+    /// (texto) o en `missing_checks` (JSON) y sigue saliendo 0.
     /// `--check` es el gate del máximo de reglas; `--coverage`, el informe de
     /// cobertura de todas las notas.
     Rules(ArgsRules),
@@ -450,8 +454,9 @@ struct ArgsRules {
     check: bool,
     /// Informe de cobertura: por nota de proyecto (y la global), cuántas
     /// reglas duras declara y su estado (`ok`, `al_cap`, `excede`,
-    /// `sin_seccion`, `seccion_vacia`; `anexo` si la nota lleva `anexo: true`).
-    /// Solo informa: sale 0 aunque haya excesos (el gate es `--check`). Ignora `--cwd` y no invoca git.
+    /// `sin_seccion`, `seccion_vacia`; `anexo` si la nota lleva `anexo: true`),
+    /// y cuántas declaran `check:` a una ruta (`puntero`), `check: juicio`
+    /// (`juicio`) o nada (`sin_check`), más el total del stock. Solo informa: sale 0 aunque haya excesos (el gate es `--check`). Ignora `--cwd` y no invoca git.
     #[arg(long)]
     coverage: bool,
 }
@@ -1409,18 +1414,30 @@ fn rules_cmd(args: ArgsRules) -> Result<()> {
         if args.json {
             envelope::emite(
                 "rules-coverage",
-                serde_json::json!({ "cap": exo::reglas::CAP, "notas": notas }),
+                serde_json::json!({
+                    "cap": exo::reglas::CAP,
+                    "totales": exo::reglas::totales(&notas),
+                    "notas": notas,
+                }),
             );
         } else {
             for c in &notas {
                 println!(
-                    "{}\t{}/{}\t{}",
+                    "{}\t{}/{}\tpuntero={}\tjuicio={}\tsin_check={}\t{}",
                     c.estado.como_str(),
                     c.reglas,
                     exo::reglas::CAP,
+                    c.puntero,
+                    c.juicio,
+                    c.sin_check,
                     c.nota
                 );
             }
+            let t = exo::reglas::totales(&notas);
+            println!(
+                "total\t{}\tpuntero={}\tjuicio={}\tsin_check={}",
+                t.reglas, t.puntero, t.juicio, t.sin_check
+            );
         }
         return Ok(());
     }
@@ -1454,6 +1471,18 @@ fn rules_cmd(args: ArgsRules) -> Result<()> {
         match &resultado.resultado {
             exo::reglas::Resultado::Ok { repo, rules, .. } => {
                 println!("ok {repo}: {} reglas", rules.len());
+                for f in &resultado.missing_checks {
+                    let inicio: String = f.rule.chars().take(60).collect();
+                    let puntos = if inicio.len() < f.rule.len() {
+                        "…"
+                    } else {
+                        ""
+                    };
+                    eprintln!(
+                        "exo rules: el check «{}» de la regla «{inicio}{puntos}» no existe en {repo}",
+                        f.check
+                    );
+                }
             }
             exo::reglas::Resultado::Skip { repo, reason, .. } => {
                 println!(

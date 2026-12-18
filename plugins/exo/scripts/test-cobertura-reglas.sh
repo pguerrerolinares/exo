@@ -75,5 +75,20 @@ OUT="$(REFLEX_LOG_FILE="$TMP/no-existe" "$SCRIPT")"; RC=$?
 if [ "$RC" -eq 0 ] && contains "$OUT" "(sin reflex-log"; then pass "sin reflex-log: sale 0"
 else fail "sin reflex-log: sale 0" "rc=$RC $OUT"; fi
 
+# Engine con `check:` (recuento por nota y `totales`): las notas al CAP o excedidas enseñan
+# cuántas reglas no declaran check, y sale el total del stock. Un engine anterior (el stub
+# de arriba, sin esos campos) no enseña nada de esto.
+if ! contains "$OUT" "sin_check" && ! contains "$OUT" "checks:"; then pass "engine sin recuento de checks: no inventa columnas"
+else fail "engine sin recuento de checks" "$OUT"; fi
+export STUB_OUT='{"command":"rules-coverage","data":{"cap":10,"notas":[
+ {"nota":"projects/llena.md","reglas":10,"estado":"al_cap","puntero":2,"juicio":1,"sin_check":7},
+ {"nota":"projects/ok.md","reglas":3,"estado":"ok","puntero":0,"juicio":0,"sin_check":3}],
+ "totales":{"reglas":13,"puntero":2,"juicio":1,"sin_check":10}},"schema_version":2}'
+OUT="$("$SCRIPT")"
+if contains "$OUT" "al_cap	10/10	projects/llena.md	sin_check=7 (puntero=2 juicio=1)" \
+   && contains "$OUT" "checks: 10 de 13 reglas sin check (puntero=2 juicio=1)" && ! contains "$OUT" "projects/ok.md"; then
+  pass "recuento de checks en notas al CAP y total del stock"
+else fail "recuento de checks" "$OUT"; fi
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
