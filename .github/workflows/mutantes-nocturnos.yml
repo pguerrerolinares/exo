@@ -5,7 +5,9 @@ name: mutantes nocturnos
 # propósito: cada mutante recompila y corre la suite entera (~2 min), y un PR
 # no puede esperar eso. Rojo = entró código cuyos tests no cazan un mutante;
 # como la base es la última VERDE, el tramo rojo se vuelve a mutar cada noche
-# hasta que se arregle.
+# hasta que se arregle. Rojo abre una issue `mutantes-nocturnos` (o comenta en la
+# abierta) y la primera noche verde la cierra: del 2026-11-04 al 2026-12-18
+# estuvo 44 noches en rojo sin que nadie lo viera (#303).
 
 on:
   schedule:
@@ -15,6 +17,7 @@ on:
 permissions:
   contents: read
   actions: read
+  issues: write
 
 concurrency:
   group: mutantes-nocturnos
@@ -53,7 +56,10 @@ jobs:
         run: cargo install --locked cargo-mutants@27.1.0
       # Base = headSha de la última corrida verde de este workflow en main; sin
       # ninguna (la primera noche), el último commit de hace más de 25 h.
+      # El techo va en el paso, por debajo del del job: si se agota, el paso
+      # falla y aún queda tiempo para avisar. Un timeout del job cancela todo.
       - name: Mutar lo nuevo desde la última noche verde
+        timeout-minutes: 280
         shell: bash
         run: |
           set -euo pipefail
@@ -66,3 +72,14 @@ jobs:
           name: mutants-out
           path: engine/mutants.out/
           if-no-files-found: ignore
+      # `job.status` y no el outcome del paso de mutar: un fallo anterior
+      # (instalar cargo-mutants, la caché) también es una noche sin mutar.
+      - name: Avisar por issue (rojo abre o comenta; verde cierra)
+        if: always() && job.status != 'cancelled'
+        shell: bash
+        run: |
+          set -euo pipefail
+          estado=rojo; [ "${{ job.status }}" = success ] && estado=verde
+          bash scripts/mutantes-nocturnos.sh aviso "$estado" \
+            "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            engine/mutants.out

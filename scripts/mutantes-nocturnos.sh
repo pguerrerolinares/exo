@@ -18,6 +18,11 @@
 #        los tests que leen `CARGO_MANIFEST_DIR/../plugins/...` o `../scripts/`
 #        caían en el baseline (#303). Con TMPDIR=<dir>, `..` de la copia vuelve
 #        a tener a sus hermanos. Depende del layout de la copia de 27.1.0.
+#      mutantes-nocturnos.sh aviso <rojo|verde> <url_corrida> [<mutants.out>]
+#        rojo: abre una issue con la etiqueta `mutantes-nocturnos`, o comenta en
+#        la que ya esté abierta (una sola issue por racha roja). verde: si hay
+#        una abierta, la comenta y la cierra. Sin esto el job estuvo 44 noches
+#        en rojo sin que nadie lo viera (#303). `GH` sustituye a `gh` en tests.
 set -uo pipefail
 
 base() {
@@ -56,6 +61,36 @@ hermanos() {
   done
 }
 
+ETIQUETA="mutantes-nocturnos"
+
+aviso() {
+  local estado="$1" url="$2" out="${3:-}" gh="${GH:-gh}" abierta cuerpo sin
+  case "$estado" in rojo|verde) ;; *) echo "estado '$estado': se espera rojo o verde" >&2; return 2 ;; esac
+  abierta="$("$gh" issue list --label "$ETIQUETA" --state open --limit 1 --json number --jq '.[0].number // empty')" \
+    || { echo "no se pudo listar issues" >&2; return 1; }
+  if [ "$estado" = verde ]; then
+    [ -n "$abierta" ] || { echo "verde y sin issue abierta: nada que hacer"; return 0; }
+    "$gh" issue close "$abierta" --comment "Verde otra vez: $url" || { echo "no se pudo cerrar #$abierta" >&2; return 1; }
+    echo "cerrada #$abierta"; return 0
+  fi
+  if [ -n "$out" ] && [ -s "$out/missed.txt" ]; then
+    sin="$(head -n 30 "$out/missed.txt")"
+    [ "$(wc -l < "$out/missed.txt")" -le 30 ] || sin="$sin"$'\n'"… (hay más: artefacto mutants-out)"
+  else
+    sin="(sin missed.txt: baseline rojo, timeout o fallo anterior a mutar; mira el log de la corrida)"
+  fi
+  # shellcheck disable=SC2016  # las comillas invertidas son markdown, no una expansión
+  cuerpo="$(printf 'Corrida: %s\n\nMutantes sin cazar:\n\n```\n%s\n```\n' "$url" "$sin")"
+  if [ -n "$abierta" ]; then
+    "$gh" issue comment "$abierta" --body "$cuerpo" || { echo "no se pudo comentar #$abierta" >&2; return 1; }
+    echo "comentada #$abierta"
+  else
+    "$gh" label create "$ETIQUETA" --color B60205 --description "El workflow de mutantes nocturnos salió rojo" > /dev/null 2>&1 || true
+    "$gh" issue create --label "$ETIQUETA" --title "mutantes nocturnos en rojo" --body "$cuerpo" || { echo "no se pudo abrir la issue" >&2; return 1; }
+    echo "issue abierta"
+  fi
+}
+
 run() {
   local b raiz diff rc tmp
   b="$(base "$1" "$2")" || return 1
@@ -77,6 +112,7 @@ case "${1:-}" in
   base) [ $# -eq 3 ] || { echo "uso: $0 base <ultimo_verde|-> <corte_iso>" >&2; exit 2; }; base "$2" "$3" ;;
   veredicto) [ $# -eq 2 ] || { echo "uso: $0 veredicto <exit>" >&2; exit 2; }; veredicto "$2" ;;
   hermanos) [ $# -eq 3 ] || { echo "uso: $0 hermanos <raiz_repo> <dir>" >&2; exit 2; }; hermanos "$2" "$3" ;;
+  aviso) [ $# -ge 3 ] && [ $# -le 4 ] || { echo "uso: $0 aviso <rojo|verde> <url_corrida> [<mutants.out>]" >&2; exit 2; }; aviso "$2" "$3" "${4:-}" ;;
   run) [ $# -ge 3 ] || { echo "uso: $0 run <ultimo_verde|-> <corte_iso> [<jobs>]" >&2; exit 2; }; run "$2" "$3" "${4:-2}" ;;
-  *) echo "uso: $0 base|veredicto|hermanos|run ..." >&2; exit 2 ;;
+  *) echo "uso: $0 base|veredicto|hermanos|aviso|run ..." >&2; exit 2 ;;
 esac
