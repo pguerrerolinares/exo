@@ -24,6 +24,8 @@ pub struct Fragmentos {
     pub avisos: Vec<String>,
     pub reafirmacion: String,
     pub reglas: String,
+    /// `## Apuntes de sesiones previas`; techo propio (el de la vista), fuera de los demás caps.
+    pub apuntes: String,
 }
 
 /// Texto del contrato y las `reason` de `recall-fallback` que el llamador registra.
@@ -169,6 +171,10 @@ pub fn compone_claude(fr: &Fragmentos, cap: usize) -> (String, Option<usize>) {
 ",
         );
         texto.push_str(&fr.mapa);
+    }
+    if !fr.apuntes.is_empty() {
+        texto.push_str("\n\n");
+        texto.push_str(&fr.apuntes);
     }
     texto.push_str(&fr.reafirmacion);
     (texto, recortado.then_some(antes))

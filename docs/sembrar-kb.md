@@ -155,4 +155,5 @@ Cuéntale tres cosas:
 - **La KB es suya y local, sin remote.** Puede llevar rutas, URLs internas y
   nombres de cliente: no la subas a GitHub. Si quiere copia de seguridad,
   que sea a un proyecto privado del GitLab interno.
+- **La bandeja de sesiones** (`log/sesiones-<autor>.md`) no hace falta sembrarla: el engine la crea solo la primera vez que captura una sesión.
 - **Qué abrir para empezar:** `<ruta-kb>/core/core-index.md`.

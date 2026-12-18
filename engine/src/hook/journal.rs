@@ -66,7 +66,12 @@ pub fn centinela_existe(en: &Entorno, h: Harness, session_id: &str, code: &str) 
 
 /// Mejor esfuerzo: sin centinela el journal sigue siendo la fuente de verdad.
 pub fn escribe_centinela(en: &Entorno, h: Harness, session_id: &str, code: &str) {
-    let _ = File::create(ruta_centinela(en, h, session_id, code));
+    let ruta = ruta_centinela(en, h, session_id, code);
+    // El primer evento de un state dir nuevo puede ser un centinela, antes que cualquier journal.
+    if let Some(dir) = ruta.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    let _ = File::create(ruta);
 }
 
 pub fn registra_tool(en: &Entorno, ev: &Evento, ok: Option<bool>) -> std::io::Result<()> {
@@ -188,6 +193,20 @@ pub fn lee(
     session_id: &str,
     agent_id: &str,
 ) -> std::io::Result<Option<Lectura>> {
+    lee_filtrando(en, h, session_id, Some(agent_id))
+}
+
+/// Como `lee`, pero con los registros de TODOS los `agent_id` (sesión principal y subagentes).
+pub fn lee_todos(en: &Entorno, h: Harness, session_id: &str) -> std::io::Result<Option<Lectura>> {
+    lee_filtrando(en, h, session_id, None)
+}
+
+fn lee_filtrando(
+    en: &Entorno,
+    h: Harness,
+    session_id: &str,
+    agent_id: Option<&str>,
+) -> std::io::Result<Option<Lectura>> {
     let mut f = match File::open(ruta(en, h, session_id)) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -204,7 +223,7 @@ pub fn lee(
     let registros = buf
         .split(|&b| b == b'\n')
         .filter_map(|l| serde_json::from_slice::<Registro>(l).ok())
-        .filter(|r| r.agent_id == agent_id)
+        .filter(|r| agent_id.is_none_or(|a| r.agent_id == a))
         .collect();
     Ok(Some(Lectura {
         registros,

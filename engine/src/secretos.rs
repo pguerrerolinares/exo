@@ -57,13 +57,79 @@ static PEM_CABECERA: LazyLock<Regex> = LazyLock::new(|| {
 });
 static BASE64_LINEA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9+/=]{20,}$").expect("regex base64 válida"));
+static URL_CREDENCIALES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@]+:([^\s/@]{3,})@").expect("regex de URL válida")
+});
+static BEARER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{20,}").expect("regex bearer válida")
+});
+static JWT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:\b)eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
+        .expect("regex JWT válida")
+});
 static DIGITOS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[0-9]+").expect("regex válida"));
 static ASIGNACION: LazyLock<Regex> = LazyLock::new(|| {
+    // La clave puede ir entre comillas (JSON) o ser un flag de CLI (`--password valor`).
     Regex::new(
-        r#"(?i)(?:password|passwd|secret|token|api[_-]?key)\w*\s*[:=]\s*["']?([A-Za-z0-9_+/=.-]{16,})"#,
+        r#"(?i)(?:(?:password|passwd|secret|token|api[_-]?key)\w*["']?\s*[:=]|--(?:password|passwd|secret|token|api[_-]?key)\w*(?:\s*=|\s+))\s*["']?([A-Za-z0-9_+/=.-]{16,})"#,
     )
     .expect("regex de asignación válida")
 });
+
+/// Palabras que NOMBRAN una credencial, en castellano e inglés. Raíces sin frontera a
+/// propósito (`DB_PASSWORD`, `tokens`, `secretos`); `key` y `pwd` solo como palabra suelta.
+static NOMBRE_CREDENCIAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)contrase(?:ñ|n\u{303}?)a|password|passwd|passphrase|credencial|credential|secret|token|clave|apikey|(?:^|[^\p{L}\p{N}])(?:keys?|pwd)(?:$|[^\p{L}\p{N}])",
+    )
+    .expect("regex de nombre de credencial válida")
+});
+
+/// Bordes que la prosa pega a una palabra: comillas, paréntesis, puntuación de frase.
+const BORDES: &[char] = &[
+    '"', '\'', '`', '´', '“', '”', '‘', '’', '«', '»', '(', ')', '[', ']', '{', '}', '<', '>', ',',
+    '.', ';', ':', '!', '?', '¡', '¿', '*', '_', '-', '=',
+];
+const SIMBOLOS_DE_VALOR: &[char] = &[
+    '@', '#', '$', '%', '^', '&', '*', '+', '=', '~', '|', '\\', '!', '?',
+];
+/// Medido sobre 17.815 líneas reales de este repo (asuntos, cuerpos de commit y docs): con 6
+/// caen 34 (0,19 %) y con 8, 28; bajar a 6 cubre valores cortos por 6 líneas.
+const VALOR_MIN_CHARS: usize = 6;
+
+/// Una palabra de >= 6 caracteres que mezcla letras con dígitos o símbolos de contraseña.
+fn candidato_a_valor(palabra: &str) -> bool {
+    let p = palabra.trim_matches(BORDES);
+    p.chars().count() >= VALOR_MIN_CHARS
+        && p.chars().any(char::is_alphabetic)
+        && p.chars()
+            .any(|c| c.is_ascii_digit() || SIMBOLOS_DE_VALOR.contains(&c))
+}
+
+/// Prosa que nombra una credencial y trae, en la misma línea, un candidato a su valor:
+/// «la contraseña de staging es Hunter2Secreto99». No es una regla de `escanea`: el gate de
+/// escritura de la KB revisa notas con autor y esto daría ruido en cualquier línea que hable
+/// de tokens y cite un modelo o una versión. Es para texto sin revisar (`captura::filtra`),
+/// donde perder una línea de más cuesta menos que repartir una credencial.
+///
+/// Es un detector, no una prueba: lo que no ve (un valor corto, solo de dígitos, o solo de
+/// letras sin guiones) pasa. Por eso la entrega de apuntes no confía en él para el `cierre`.
+pub fn prosa_con_credencial(linea: &str) -> bool {
+    let nombra = NOMBRE_CREDENCIAL.is_match(linea);
+    linea
+        .split_whitespace()
+        .any(|p| nombra && (candidato_a_valor(p) || frase_de_paso(p)))
+}
+
+/// Palabras unidas por guiones, solo letras (`correct-horse-battery`): >= 12 caracteres y al
+/// menos dos separadores.
+fn frase_de_paso(palabra: &str) -> bool {
+    let p = palabra.trim_matches(BORDES);
+    p.chars().count() >= 12
+        && p.chars().filter(|c| matches!(c, '-' | '_')).count() >= 2
+        && p.chars()
+            .all(|c| c.is_alphabetic() || matches!(c, '-' | '_'))
+}
 
 pub fn escanea(texto: &str) -> Escaneo {
     let lineas: Vec<&str> = texto.lines().collect();
@@ -108,6 +174,19 @@ fn escanea_linea(l: &str, siguiente: Option<&str>, n: usize) -> Vec<Hallazgo> {
     // Un PEM solo cuenta con cuerpo: la cabecera suelta es prosa que la cita.
     if PEM_CABECERA.is_match(l) && siguiente.is_some_and(|s| BASE64_LINEA.is_match(s.trim())) {
         push(&mut hs, "private-key", Nivel::A, "private-key".to_string());
+    }
+    for c in URL_CREDENCIALES.captures_iter(l) {
+        if !es_valor_trivial(&c[1]) {
+            push(
+                &mut hs,
+                "url-credentials",
+                Nivel::A,
+                "url-credentials".to_string(),
+            );
+        }
+    }
+    if BEARER.is_match(l) || JWT.is_match(l) {
+        push(&mut hs, "bearer-jwt", Nivel::A, "bearer-jwt".to_string());
     }
     for _ in 0..cuenta_tarjetas(l) {
         push(&mut hs, "card-number", Nivel::A, "card-number".to_string());

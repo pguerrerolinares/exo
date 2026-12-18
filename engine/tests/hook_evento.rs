@@ -1,4 +1,4 @@
-use exo::hook::evento::{Clase, Decision, Harness, clasifica, combinar};
+use exo::hook::evento::{Clase, Decision, EventoKind, Harness, clasifica, combinar};
 use serde_json::json;
 
 #[test]
@@ -169,6 +169,14 @@ fn avisa_rango_steer() {
         razon: "r".into(),
     };
     assert_eq!(combinar(vec![Decision::Avisa("b".into()), rw.clone()]), rw);
+}
+
+#[test]
+fn session_end_es_un_evento_propio() {
+    assert_eq!(EventoKind::SessionEnd.nombre(), "SessionEnd");
+    let ev =
+        exo::hook::claude::parse("SessionEnd", br#"{"session_id":"s","reason":"other"}"#).unwrap();
+    assert_eq!(ev.kind, EventoKind::SessionEnd);
 }
 
 #[test]

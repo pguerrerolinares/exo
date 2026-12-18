@@ -1,7 +1,7 @@
 //! Los fixtures con forma de secreto se construyen por concatenación: un
 //! literal completo dispararía el push protection del remoto.
 
-use exo::secretos::{Escaneo, MARCA_PERMITE, Nivel, escanea};
+use exo::secretos::{Escaneo, MARCA_PERMITE, Nivel, escanea, prosa_con_credencial};
 
 fn alnum(n: usize) -> String {
     "aB3dE5gH7jK9mN1pQ3sT5vW7yZ0cF2hJ4kL6"
@@ -352,4 +352,94 @@ fn secreto_pegado_a_ascii_alfanumerico_sigue_sin_casar() {
     assert!(escanea(&format!("{aws}x")).hallazgos.is_empty());
     assert!(escanea(&format!("x{}", gh("p", 36))).hallazgos.is_empty());
     assert!(escanea(&format!("{}x", gh("p", 36))).hallazgos.is_empty());
+}
+
+#[test]
+fn credenciales_en_formatos_comunes() {
+    for (texto, regla) in [
+        (
+            r#"{"password": "hunter2hunter2hunter2"}"#,
+            "generic-assignment",
+        ),
+        (
+            "mysql --password hunter2hunter2hunter2",
+            "generic-assignment",
+        ),
+        (
+            "postgres://admin:S3cr3tPassw0rd99@db.internal/prod",
+            "url-credentials",
+        ),
+        (
+            "Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123",
+            "bearer-jwt",
+        ),
+        (
+            "x eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmN",
+            "bearer-jwt",
+        ),
+    ] {
+        assert_eq!(reglas(&escanea(texto)), [regla], "{texto}");
+    }
+    assert!(
+        escanea("http://user:@host/ y https://example.com/a:b@c")
+            .hallazgos
+            .is_empty()
+    );
+}
+
+#[test]
+fn prosa_que_nombra_una_credencial_y_trae_su_valor() {
+    for l in [
+        "la contraseña de staging es Hunter2Secreto99, úsala",
+        "La contrasen\u{303}a de staging es Hunter2Secreto99",
+        "usa Hunter2Secreto99 como CONTRASEÑA en staging",
+        "the staging password (Hunter2Secreto99) still works",
+        "el token de prod es abc123def456",
+        "la clave de la API es XyZ-99-kkkk",
+        "la api key nueva: `q9w8e7r6t5`",
+        "API_KEY de staging -> q9w8e7r6t5",
+        "credenciales de la base: admin / S3guro!2026",
+        "passphrase del certificado: correcta#bateria",
+        "el secreto compartido es tr0ub4dor&3",
+        "el pwd de root es Passw0rd!",
+        "rotated the access key, new one is AbCd1234EfGh",
+        "la contraseña es hunter2",
+        "la contraseña de staging es correct-horse-battery, úsala",
+    ] {
+        assert!(prosa_con_credencial(l), "{l}");
+    }
+}
+
+#[test]
+fn prosa_que_solo_habla_de_credenciales_o_solo_trae_identificadores() {
+    for l in [
+        // Nombra la credencial y no trae valor.
+        "Arreglé la rotación del token de sesión y la validación de la contraseña.",
+        "La clave es mover el filtro al único sitio por el que pasa todo.",
+        "El filtro de secretos ya descarta la prosa; faltan los tests.",
+        "Reduje el prompt de 1200 tokens a 800.",
+        "el PIN de la contraseña son 4 cifras y el token caduca en 3600 s",
+        "¡Contraseña cambiada! ¿Seguimos con el token?",
+        // Trae identificadores con dígitos y no nombra ninguna credencial.
+        "Moví `let ociosa` en captura.rs:267 y el parche de memauto-v2 vuelve a aplicar.",
+        "commit 5e8a1b2c3d4f60718293a4b5c6d7e8f901234567 en la rama fabrica-v2",
+        "",
+    ] {
+        assert!(!prosa_con_credencial(l), "{l}");
+    }
+}
+
+/// Límite declarado: un valor opaco sin la palabra que lo nombra pasa. La regla que lo cazaba
+/// (>= 8 alfanuméricos con mayúscula, minúscula y dígito) tiraba cualquier línea con un
+/// identificador corriente y dejaba las entradas sin sus commits.
+#[test]
+fn un_identificador_camelcase_con_digito_no_es_una_credencial() {
+    for l in [
+        "feat: añade OAuth2Client al login",
+        "fix: Sha256Hasher no rellenaba el último bloque",
+        "refactor: Utf8Decoder e IPv4Address fuera de core",
+        "usa Zx9Qw7Lm2k en staging, es la de siempre",
+    ] {
+        assert!(!prosa_con_credencial(l), "{l}");
+    }
 }

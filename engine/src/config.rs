@@ -85,6 +85,55 @@ fn uso_de_valor(valor: &toml::Value) -> (Uso, Option<String>) {
     }
 }
 
+/// Captura automática de sesiones (`[captura]`). Cada campo ausente cae al
+/// siguiente escalón de `captura::ajustes` (env > esto > default).
+#[derive(Debug, Deserialize, PartialEq, Eq, Clone, Copy, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct Captura {
+    pub activa: Option<bool>,
+    /// Segundos sin actividad tras los que un borrador sin cerrar se promueve.
+    pub ociosa_s: Option<u64>,
+    /// Entregar al arrancar los apuntes de sesiones previas (bloque de `SessionStart`).
+    pub entrega: Option<bool>,
+    /// Opt-in: entregar también la primera línea del cierre del agente (texto sin verificar).
+    pub entrega_cierre: Option<bool>,
+}
+
+/// `[captura]` de la config en `ruta`, tolerante como `uso_con_error`: ausente,
+/// ilegible o con errata = defaults más el motivo; nunca rompe un comando.
+pub fn captura_con_error(ruta: &Path) -> (Captura, Option<String>) {
+    let Ok(contenido) = std::fs::read_to_string(ruta) else {
+        return (Captura::default(), None);
+    };
+    match toml::from_str::<toml::Value>(&contenido) {
+        Ok(v) => match v.get("captura").cloned().map(|c| c.try_into::<Captura>()) {
+            Some(Err(e)) => (Captura::default(), Some(format!("[captura]: {e}"))),
+            Some(Ok(c)) => (c, None),
+            None => (Captura::default(), None),
+        },
+        Err(e) => (Captura::default(), Some(format!("toml: {e}"))),
+    }
+}
+
+/// `[captura]` de la config por defecto (`$EXO_CONFIG` o `~/.exo/config.toml`).
+pub fn captura_efectiva() -> Captura {
+    let Ok(r) = ruta_config() else {
+        return Captura::default();
+    };
+    match captura_con_error(&r) {
+        // Una sección `[captura]` con errata falla en cerrado: quien escribió `entrega = "no"`
+        // quería apagar, y lo automático escribe en un repo compartido. El resto de comandos
+        // no se entera (la sección sigue siendo tolerante).
+        (_, Some(_)) => Captura {
+            activa: Some(false),
+            entrega: Some(false),
+            entrega_cierre: Some(false),
+            ociosa_s: None,
+        },
+        (c, None) => c,
+    }
+}
+
 /// `[uso]` de la config por defecto (`$EXO_CONFIG` o `~/.exo/config.toml`).
 pub fn uso_efectivo() -> (Uso, Option<String>) {
     ruta_config().map(|r| uso_con_error(&r)).unwrap_or_default()

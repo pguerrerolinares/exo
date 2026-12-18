@@ -54,6 +54,16 @@ pub struct Seams {
     pub mapa_cap_invalido: Option<String>,
     /// Piezas `[uso]` inyectadas (tests); `None` = leer la config.
     pub uso: Option<crate::config::Uso>,
+    /// `EXO_CAPTURA` (`0`/`1`); cualquier otro valor se ignora.
+    pub captura_activa: Option<bool>,
+    /// `EXO_CAPTURA_OCIOSA_S`; un valor que no parsea se ignora.
+    pub captura_ociosa_s: Option<u64>,
+    /// `EXO_CAPTURA_ENTREGA` (`0`/`1`); cualquier otro valor se ignora.
+    pub captura_entrega: Option<bool>,
+    /// `EXO_CAPTURA_ENTREGA_CIERRE`: opt-in del cierre en los apuntes de arranque.
+    pub captura_entrega_cierre: Option<bool>,
+    /// Piezas `[captura]` inyectadas (tests); `None` = leer la config.
+    pub captura: Option<crate::config::Captura>,
     pub bloque_cap: usize,
     pub recall_limite: usize,
     pub compact_lineas: usize,
@@ -86,6 +96,11 @@ impl Seams {
             mapa_cap,
             mapa_cap_invalido,
             uso: None,
+            captura_activa: interruptor(texto("EXO_CAPTURA")),
+            captura_entrega: interruptor(texto("EXO_CAPTURA_ENTREGA")),
+            captura_entrega_cierre: interruptor(texto("EXO_CAPTURA_ENTREGA_CIERRE")),
+            captura_ociosa_s: texto("EXO_CAPTURA_OCIOSA_S").and_then(|s| s.trim().parse().ok()),
+            captura: None,
             bloque_cap: num(texto("RECALL_BLOQUE_CAP"), 1500),
             recall_limite: num(texto("EXO_RECALL_LIMITE"), 10),
             compact_lineas: num(texto("EXO_RECALL_COMPACT_LINEAS"), 2000),
@@ -309,4 +324,16 @@ pub fn migra_todo(home: &Path, r: &Rutas, ts: &str) -> Vec<(&'static str, Migrac
     .into_iter()
     .map(|(nombre, nuevo)| (nombre, migra(&home.join(".claude").join(nombre), nuevo, ts)))
     .collect()
+}
+
+/// Interruptor de entorno: `0|false|no|off` apagan y `1|true|yes|si|on` encienden, sin
+/// distinguir mayúsculas. Un valor que no se entiende APAGA: quien define la variable con
+/// algo raro casi siempre quería apagar, y lo que gobierna escribe en un repo compartido.
+fn interruptor(v: Option<String>) -> Option<bool> {
+    let v = v?;
+    match v.trim().to_ascii_lowercase().as_str() {
+        "" => None,
+        "1" | "true" | "yes" | "si" | "sí" | "on" => Some(true),
+        _ => Some(false),
+    }
 }

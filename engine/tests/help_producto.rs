@@ -54,6 +54,10 @@ const PANTALLAS: &[&[&str]] = &[
     &["hook"],
     &["setup"],
     &["setup", "codex"],
+    &["captura"],
+    &["captura", "barre"],
+    &["captura", "tasa"],
+    &["captura", "vista"],
 ];
 
 /// Líneas de una sección (`Commands:`, `Options:`, `Arguments:`) hasta la
@@ -82,11 +86,13 @@ fn la_lista_cubre_todos_los_subcomandos() {
         .into_iter()
         .map(|c| vec![c])
         .collect();
-    vistas.extend(
-        subcomandos(&ayuda(&["write"]))
-            .into_iter()
-            .map(|c| vec!["write".to_string(), c]),
-    );
+    for padre in ["write", "captura"] {
+        vistas.extend(
+            subcomandos(&ayuda(&[padre]))
+                .into_iter()
+                .map(|c| vec![padre.to_string(), c]),
+        );
+    }
     for v in vistas {
         assert!(
             PANTALLAS

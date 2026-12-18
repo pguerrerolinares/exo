@@ -3,6 +3,7 @@
 
 use super::evento::{Decision, Entorno, Evento, EventoKind, Harness, combinar};
 use super::guards::{
+    captura::{captura, captura_arranque, captura_cierre, marca_kb},
     compromiso::compromiso,
     git_c::git_c,
     index::index,
@@ -146,6 +147,9 @@ fn interno(en: &Entorno, harness: &str, evento: &str, min: Option<&str>, stdin: 
             let ok = (h == Harness::Claude).then_some(true);
             let _ = registra_tool(en, &ev, ok);
             anota_red(en, h, &ev);
+            if activo(Guard::MarcaKb, h, &ev) {
+                guarda(Guard::MarcaKb.nombre(), &ev, en, || marca_kb(&ev, en), ());
+            }
             vacio()
         }
         EventoKind::PostToolUseFailure => {
@@ -164,7 +168,22 @@ fn interno(en: &Entorno, harness: &str, evento: &str, min: Option<&str>, stdin: 
                     Decision::Allow,
                 );
             }
+            if activo(Guard::Captura, h, &ev) {
+                guarda(Guard::Captura.nombre(), &ev, en, || captura(&ev, en), ());
+            }
             vacio()
+        }
+        EventoKind::SessionEnd => {
+            if activo(Guard::CapturaCierre, h, &ev) {
+                guarda(
+                    Guard::CapturaCierre.nombre(),
+                    &ev,
+                    en,
+                    || captura_cierre(&ev, en),
+                    (),
+                );
+            }
+            String::new()
         }
         EventoKind::UserPromptSubmit => user_prompt_submit(en, h, &ev),
         EventoKind::PostCompact => {
@@ -236,6 +255,7 @@ pub fn ensambla(h: Harness, f: &Fragmentos, cap: usize) -> (String, Option<usize
     };
     une(&f.mapa);
     une(&f.reglas);
+    une(&f.apuntes);
     une(f.reafirmacion.trim_start_matches('\n'));
     for a in &f.avisos {
         une(a);
@@ -280,6 +300,15 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
         }
     }
     guarda("migracion", ev, en, || migra(en, ev), ());
+    if activo(Guard::CapturaArranque, h, ev) {
+        guarda(
+            Guard::CapturaArranque.nombre(),
+            ev,
+            en,
+            || captura_arranque(ev, en),
+            (),
+        );
+    }
 
     let (uso, uso_err) = en.uso_con_error();
     if let Some(e) = uso_err {
@@ -405,6 +434,15 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
     if h == Harness::Codex {
         fr.avisos.extend(visibles.iter().cloned());
     }
+    if activo(Guard::RecallContrato, h, ev) {
+        fr.apuntes = guarda(
+            "apuntes",
+            ev,
+            en,
+            || apuntes_arranque(en, h, ev, compact, kb.as_deref()),
+            String::new(),
+        );
+    }
     // Último, para que en Codex el mapa se ajuste a lo que queda antes del derrame (`SPILL_BYTES`).
     if uso.mapa
         && let Some(kb) = &kb
@@ -473,6 +511,67 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
         );
     }
     salida_contexto(h, ev, &texto, &visibles)
+}
+
+/// Vista de apuntes de sesiones previas para este arranque. Deja SIEMPRE una línea en el libro
+/// de entregas (es el denominador de `exo captura tasa`), entregue o no.
+fn apuntes_arranque(
+    en: &Entorno,
+    h: Harness,
+    ev: &Evento,
+    compact: bool,
+    kb: Option<&Path>,
+) -> String {
+    let ahora = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let cwd = cwd_de(ev);
+    let plazo = Duration::from_secs(en.seams.git_timeout_s);
+    let vista = if compact {
+        crate::apuntes::Vista {
+            razon: Some("compact".into()),
+            ..Default::default()
+        }
+    } else if !crate::captura::ajustes(en).entrega {
+        crate::apuntes::Vista {
+            razon: Some("desactivada".into()),
+            ..Default::default()
+        }
+    } else {
+        crate::apuntes::para_sesion(
+            kb,
+            &cwd,
+            &ev.session_id,
+            ahora,
+            plazo,
+            crate::captura::ajustes(en).entrega_cierre,
+        )
+    };
+    crate::apuntes::anexa_entrega(
+        en,
+        &crate::apuntes::Entrega {
+            ts: formatea_rfc3339_utc(ahora),
+            harness: h.nombre().into(),
+            session_id: ev.session_id.clone(),
+            repo: crate::captura::repo_de(&cwd, plazo).nombre,
+            candidatas: vista.candidatas,
+            entregadas: vista.entregadas,
+            bytes: vista.bloque.len(),
+            ficheros: vista.ficheros.clone(),
+            cierres_candidatos: vista.cierres_candidatos,
+            cierres_admitidos: vista.cierres_admitidos,
+            razon: vista.razon.clone(),
+        },
+    );
+    if !vista.bloque.is_empty() {
+        registra(
+            en,
+            "apuntes-entregados",
+            ev,
+            &format!("entradas={} bytes={}", vista.entregadas, vista.bloque.len()),
+        );
+    }
+    vista.bloque
 }
 
 /// Reglas duras para el contexto (solo Codex): bloque y avisos visibles.

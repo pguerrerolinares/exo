@@ -2,10 +2,11 @@
 
 use crate::hook::evento::{Decision, Entorno, Evento};
 use crate::hook::reflex::registra;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// Lanza `bin index --db <db> --json` sin esperarlo y fuera del process group
+/// Lanza `bin <args>` sin esperarlo y fuera del process group
 /// del hook: el harness mata ese group al terminar y el indexado (de ~1,5 s a
 /// minutos tras un clone) debe sobrevivir. stdout y stderr van en append a `log`.
 ///
@@ -18,7 +19,7 @@ use std::process::{Command, Stdio};
 /// job). Además se quita la herencia a los handles std del hook: `CreateProcess`
 /// va con `bInheritHandles=TRUE` y el nieto sujetaría el pipe de stdout del
 /// harness, que espera su EOF.
-pub fn lanza_desacoplado(bin: &Path, db: &Path, log: &Path) -> std::io::Result<()> {
+pub fn lanza_desacoplado(bin: &Path, args: &[&OsStr], log: &Path) -> std::io::Result<()> {
     if let Some(p) = log.parent() {
         std::fs::create_dir_all(p)?;
     }
@@ -27,9 +28,7 @@ pub fn lanza_desacoplado(bin: &Path, db: &Path, log: &Path) -> std::io::Result<(
         .append(true)
         .open(log)?;
     let mut cmd = Command::new(bin);
-    cmd.args(["index", "--db"])
-        .arg(db)
-        .arg("--json")
+    cmd.args(args)
         .stdin(Stdio::null())
         .stdout(salida.try_clone()?)
         .stderr(salida);
@@ -111,7 +110,16 @@ pub fn index(ev: &Evento, en: &Entorno) -> Decision {
             }
         },
     };
-    if let Err(e) = lanza_desacoplado(&bin, &db, &en.rutas.index_log) {
+    if let Err(e) = lanza_desacoplado(
+        &bin,
+        &[
+            OsStr::new("index"),
+            OsStr::new("--db"),
+            db.as_os_str(),
+            OsStr::new("--json"),
+        ],
+        &en.rutas.index_log,
+    ) {
         registra(
             en,
             "index-fallback",

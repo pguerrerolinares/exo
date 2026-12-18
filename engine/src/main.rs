@@ -128,6 +128,64 @@ enum Comando {
     /// Prepara un agente para usar exo.
     #[command(subcommand)]
     Setup(ComandoSetup),
+    /// Captura automática de sesiones: promueve a la KB los borradores que
+    /// dejan los hooks y mide cuántas sesiones con trabajo acaban con memoria.
+    /// Es un instrumento, no un gate: sale siempre con 0.
+    #[command(subcommand)]
+    Captura(ComandoCaptura),
+}
+
+#[derive(Subcommand)]
+enum ComandoCaptura {
+    /// Promueve los borradores cerrados o ociosos a la bandeja
+    /// `log/sesiones-<autor>.md` de la KB que fijó cada sesión, con un commit
+    /// scoped por entrada. Lo lanzan los hooks, desacoplado; a mano sirve para
+    /// forzarlo. Un solo barrendero escribe a la vez.
+    Barre(ArgsCapturaBarre),
+    /// Tasa de sesiones con trabajo que dejaron memoria (manual o automática)
+    /// en los últimos días, con el veredicto: `sin-datos` (menos de 20
+    /// sesiones con trabajo), `invalidada` (tasa < 0,80 o más del 30 % de las
+    /// entradas automáticas solo con rutas) o `vigente`. Mide también la entrega de
+    /// apuntes al arrancar (objeto `entrega`): alcance, con veredicto propio
+    /// (`invalidada` si menos del 30 % de las sesiones con entrega activa
+    /// recibió apuntes, con al menos 20), y acierto (sesiones que luego editan un
+    /// fichero entregado), que se publica como dato y no decide. No mide que el
+    /// apunte sirva ni causalidad.
+    Tasa(ArgsCapturaTasa),
+    /// Muestra los apuntes de sesiones previas que se entregarían al arrancar
+    /// una sesión en un repo, con la KB configurada. Solo lee: no escribe en la
+    /// KB ni en el libro de entregas.
+    Vista(ArgsCapturaVista),
+}
+
+#[derive(clap::Args)]
+struct ArgsCapturaBarre {
+    /// Override del reloj, RFC3339 (por defecto: la hora real).
+    #[arg(long)]
+    ahora: Option<String>,
+    /// Emite el resultado como envelope JSON en stdout.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(clap::Args)]
+struct ArgsCapturaTasa {
+    /// Ventana en días contados hacia atrás desde ahora.
+    #[arg(long, default_value_t = 14)]
+    dias: i64,
+    /// Emite el resultado como envelope JSON en stdout.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(clap::Args)]
+struct ArgsCapturaVista {
+    /// Directorio de trabajo de la sesión (por defecto: el actual).
+    #[arg(long)]
+    dir: Option<PathBuf>,
+    /// Emite el resultado como envelope JSON en stdout.
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(Subcommand)]
@@ -608,6 +666,9 @@ fn quiere_json(c: &Comando) -> bool {
         Comando::Doctor(a) => a.json,
         Comando::Stale(a) => a.json,
         Comando::Hook(_) | Comando::Setup(_) => false,
+        Comando::Captura(ComandoCaptura::Barre(a)) => a.json,
+        Comando::Captura(ComandoCaptura::Tasa(a)) => a.json,
+        Comando::Captura(ComandoCaptura::Vista(a)) => a.json,
         Comando::Write(w) => match w {
             ComandoWrite::New(a) => a.json,
             ComandoWrite::Append(a) => a.json,
@@ -640,6 +701,15 @@ fn ejecuta(comando: Comando) -> Result<()> {
             Ok(())
         }
         Comando::Setup(ComandoSetup::Codex) => setup_codex_cmd(),
+        Comando::Captura(ComandoCaptura::Barre(args)) => {
+            captura_barre_cmd(args);
+            Ok(())
+        }
+        Comando::Captura(ComandoCaptura::Tasa(args)) => {
+            captura_tasa_cmd(args);
+            Ok(())
+        }
+        Comando::Captura(ComandoCaptura::Vista(args)) => captura_vista_cmd(args),
         Comando::Write(sub) => match sub {
             ComandoWrite::New(args) => write_new_cmd(args),
             ComandoWrite::Append(args) => write_append_cmd(args),
@@ -1942,6 +2012,120 @@ fn ratchet_seal_cmd(
 /// fría exceda el presupuesto. Un fallo en una nota no aborta la barrida:
 /// se acumula y el exit code final lo refleja con `bail!` (exit 1 — D-3:
 /// no es un `GateFallido`, es un fichero que no se pudo procesar).
+/// Reloj de `--ahora`; un valor ilegible avisa por stderr y cae a la hora real.
+fn reloj_captura(ahora: Option<&str>) -> i64 {
+    let real = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64)
+    };
+    match ahora.map(exo::obsolescencia::epoch_utc_de_iso8601) {
+        Some(Ok(e)) => e,
+        Some(Err(e)) => {
+            eprintln!("aviso: --ahora ilegible ({e}); uso la hora real");
+            real()
+        }
+        None => real(),
+    }
+}
+
+fn captura_barre_cmd(args: ArgsCapturaBarre) {
+    let en = exo::hook::evento::Entorno::desde_env();
+    let b = exo::captura::barrido(&en, reloj_captura(args.ahora.as_deref()));
+    if args.json {
+        exo::envelope::emite("captura barre", serde_json::json!(b));
+        return;
+    }
+    for a in &b.asientos {
+        println!(
+            "{} {} tramo {}: memoria={} razon={} commit={}",
+            a.harness,
+            a.session_id,
+            a.tramo,
+            a.memoria,
+            a.razon.as_deref().unwrap_or("-"),
+            a.commit
+        );
+    }
+    for a in &b.aplazados {
+        println!(
+            "{} {} aplazado: razon={} (sigue pendiente)",
+            a.harness,
+            a.session_id,
+            a.razon.as_deref().unwrap_or("-")
+        );
+    }
+    if b.aplazados.is_empty() {
+        println!("{} borradores barridos", b.asientos.len());
+    } else {
+        println!(
+            "{} borradores barridos, {} aplazados",
+            b.asientos.len(),
+            b.aplazados.len()
+        );
+    }
+}
+
+fn captura_tasa_cmd(args: ArgsCapturaTasa) {
+    let en = exo::hook::evento::Entorno::desde_env();
+    let t = exo::captura::tasa(&en, args.dias, reloj_captura(None));
+    if args.json {
+        exo::envelope::emite("captura tasa", serde_json::json!(t));
+        return;
+    }
+    println!(
+        "últimos {} días: {} sesiones con trabajo, {} con memoria ({} manual, {} auto), {} sin ella",
+        t.dias, t.sesiones_con_trabajo, t.con_memoria, t.manual, t.auto, t.ninguna
+    );
+    println!(
+        "tasa {:.2} · veredicto {} · captura {} · {} borradores pendientes",
+        t.tasa,
+        t.veredicto,
+        if t.activa { "activa" } else { "apagada" },
+        t.pendientes
+    );
+    for (r, n) in &t.razones {
+        println!("  sin memoria por {r}: {n}");
+    }
+    let e = &t.entrega;
+    println!(
+        "entrega: {} arranques ({} con entrega apagada) · alcance {:.2} · acierto {:.2} (dato, sin veredicto) · veredicto {}",
+        e.arranques, e.desactivadas, e.alcance, e.acierto, e.veredicto
+    );
+    if e.veredicto == "invalidada" {
+        println!(
+            "  invalidada por alcance: {} de {} sesiones recibieron apuntes ({:.2} < 0,30)",
+            e.con_apuntes,
+            e.arranques - e.desactivadas,
+            e.alcance
+        );
+    }
+}
+
+fn captura_vista_cmd(args: ArgsCapturaVista) -> Result<()> {
+    let cwd = match args.dir {
+        Some(d) => d,
+        None => std::env::current_dir().context("no se pudo leer el directorio actual")?,
+    };
+    let kb = exo::resuelve_kb(None).ok();
+    let v = exo::apuntes::para_sesion(
+        kb.as_deref(),
+        &cwd,
+        "",
+        reloj_captura(None),
+        std::time::Duration::from_secs(5),
+        exo::captura::ajustes(&exo::hook::evento::Entorno::desde_env()).entrega_cierre,
+    );
+    if args.json {
+        exo::envelope::emite("captura vista", serde_json::json!(v));
+    } else if v.bloque.is_empty() {
+        println!("nada que entregar: {}", v.razon.as_deref().unwrap_or("-"));
+    } else {
+        println!("{}", v.bloque);
+    }
+    Ok(())
+}
+
 fn rotate_cmd(args: ArgsRotate) -> Result<()> {
     let kb = resuelve_kb(args.kb)?;
     if args.presupuesto_caliente <= 0 {
