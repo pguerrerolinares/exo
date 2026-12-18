@@ -89,9 +89,15 @@ sitios la reformulan en una o dos frases adaptadas a su lector.
    fixes no, así que el salto sigue siendo lo común. Es un hecho comprobable en «ficheros previstos», no una
    declaración del autor; si el brief miente, el reviewer ya caza «lo que el
    diff cambia y el brief no nombra».
-9. Carril pequeño, paso 4 («Implementa tú»): frase de cambios mínimos, sin
-   extras no pedidos; los tests que el brief o el plan piden sí se escriben,
-   y la frase lo dice. Es donde «Don't Over-Engineer It» midió el efecto.
+   Coste diario (es el único punto con coste recurrente): un despacho del
+   deductivo más en ~30-35 % de los cambios pequeños, unos 2-3 min y un
+   subagente del modelo más capaz cada uno; actúa sobre el hallazgo el
+   agente principal antes de implementar. Si en los 5 primeros despachos que
+   añade esta condición ninguno cambia el brief, se quita.
+9. Carril pequeño, paso 4 («Implementa tú»): frase de cambios mínimos que
+   enumera los extras prohibidos — sin tests, docs, anotaciones de tipo, manejo de errores ni refactor que nadie pidió —; los tests que el brief o el
+   plan piden sí se escriben, y la frase lo dice. Enumerar pesa más que decir
+   «mínimo» (§5.4 del paper). Es donde «Don't Over-Engineer It» midió el efecto.
 10. Deductivo de `agentes.md`: pregunta «¿hay una versión más simple que pase
     esta `## Aceptación`? Solo con evidencia», con excepción explícita a «No lo
     mejores por estilo ni añadas prudencia». Su hallazgo no cambia el plan: va
@@ -125,19 +131,16 @@ sitios la reformulan en una o dos frases adaptadas a su lector.
     `return` (hoy solo lleva `mas_debil`, `prueba`, `resultado_prueba`,
     `aplicados`, `sin_aplicar`). Ausente significa «no encontré ninguna».
 16. `build.js`, `briefTarea` (l. 158, «Decide tú lo que el brief no fija»):
-    frase de cambios mínimos, sin extras no pedidos. Va en `briefTarea`, no
+    frase de cambios mínimos que enumera los extras prohibidos — sin tests, docs, anotaciones de tipo, manejo de errores ni refactor que nadie pidió —;
+    el test de `hecho` sí se escribe. Va en `briefTarea`, no
     en `LIMITES_EJECUTOR`: este lleva límites de seguridad y lo vigila
     `limites_ok`; la frase es de alcance, no un límite.
-17. `build.js`, `cierre` del arreglo y rediseño (l. 367): «el arreglo no añade
-    más de lo que la causa exige». `cierre` también lo usa el rediseño, cuyo
-    prompt pide un invariante y su test (l. 379-383): la frase define «la
-    causa» como la garantía que falta, para que no choque. Es barato y no se
-    apoya en evidencia: SlopCodeBench dice que una guía en el prompt no
-    cambia la degradación entre rondas.
+17. *(Quitado.)* Una frase en `cierre` del arreglo de `build.js`: no tenía
+    evidencia, SlopCodeBench la contradice y chocaba con el rediseño.
 
 ### consultor (`plugins/exo/skills/brainstorm/consultor-brief.md`)
 
-18. § Opciones: el consultor diseña primero su propia opción desde cero, la
+18. *No es de #320: arrastre de esta sesión, aceptado por Paul.* § Opciones: el consultor diseña primero su propia opción desde cero, la
     pone en la nota con su trade-off y después la compara con las del brief,
     quedándose con la mejor aunque sea la suya. Sustituye «Añade otras si las
     ves mejores», que ancla al consultor en las opciones del orquestador.
@@ -151,7 +154,9 @@ sitios la reformulan en una o dos frases adaptadas a su lector.
 
 ## Enfoques
 
-`Simple: prosa en los skills y dos campos de schema — deja fuera: comprobar mecánicamente que la línea está y que no es relleno — no basta porque: basta — se complica cuando: ver Invalidación.`
+`Simple: la línea en prosa en los seis sitios que nombra la issue (puntos 1, 4, 5, 7, 10/14 y el prompt del planner) — deja fuera: que alguien distinto del autor la compruebe en fabrica, que el hallazgo del deductivo llegue al informe y el ejecutor, único sitio con efecto medido — no basta porque: en fabrica nadie firma, y una regla en prosa que verifica su autor ya falló en uso real (cap anti-rabbit-hole, KB) — se complica cuando: Invalidación 1-5.`
+
+(La primera versión de esta línea decía «no basta porque: basta» sobre el diseño elegido: el relleno que la regla prohíbe. Lo cazó la pasada Fable sobre el contenido.)
 
 | Enfoque | Qué es | Trade-off | Veredicto |
 |---|---|---|---|
@@ -184,15 +189,21 @@ Informes completos en el scratchpad de la sesión; lo que entra:
 - **«Don't Over-Engineer It»** (Desai, Wu, Sengamedu, arXiv 2612.04613,
   2026): 14 agentes en SWE-bench Verified; un prompt corto de cambios mínimos
   baja el tamaño del patch un 40 % de media (13/14 modelos, mediana −43 %) sin
-  cambio significativo agregado de resolución; sin ficheros de test el recorte
-  es −14 %. Su prompt prohíbe añadir tests; esta spec los exime, así que lo
-  esperable aquí es del orden del −14 %, no del −40 %. Mide tamaño de patch,
-  no diseño. Verificado contra el abstract. → puntos 9 y 16.
+  cambio significativo agregado de resolución. Casi todo lo que quita son
+  tests no pedidos: sin ficheros de test el recorte es −14 % de media (IC 95 %
+  8,5-19,7), con Sonnet 4-4.6 en −5 a −8 % y Opus 4.5-4.6 en −18 a −20 %
+  (Tabla 17). El prompt prohíbe tests, docs, anotaciones de tipo, manejo de
+  errores y refactor «unless explicitly requested», como esta spec. Lo
+  esperable aquí: un dígito en el ejecutor sonnet de campaña (punto 16) y
+  hasta −20 % en el carril pequeño (punto 9), sobre código que no es test.
+  Medido en bug-fixes con modelos anteriores, así que es orientativo; la
+  resolución va en los dos sentidos según el modelo. Enumerar los extras
+  pesa más que decir «mínimo» (§5.4). Verificado contra el texto completo
+  (v2). → puntos 9 y 16.
 - **SlopCodeBench** (arXiv 2603.24755): la guía de calidad en el prompt baja
   la verbosidad inicial hasta un tercio pero no la degradación entre
   checkpoints. Verificado contra el abstract. → por qué el peso está en el
-  ojo fresco y no solo en la prosa; el punto 17 es barato pero esta
-  evidencia no lo respalda.
+  ojo fresco y no solo en la prosa; por eso se quitó el punto 17.
 - **spec-kit** (MIT): `Complexity Tracking`, columna «Simpler Alternative
   Rejected Because»; solo se rellena si se elige algo mayor. → forma de la
   regla.
