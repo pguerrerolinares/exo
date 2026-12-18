@@ -83,12 +83,15 @@ sitios la reformulan en una o dos frases adaptadas a su lector.
 7. Carril pequeño, paso 2 (brief): lleva la línea; si lo construido es un
    instrumento, media frase con su coste diario.
 8. Carril pequeño, paso 3: el deductivo no se salta si el brief crea
-   ficheros, dependencias u opciones nuevos (además de la condición actual de
-   premisas ajenas). Es un hecho comprobable en «ficheros previstos», no una
+   ficheros que no son de test, dependencias, o flags y claves de
+   configuración públicas nuevas (además de la condición actual de premisas
+   ajenas). En los 20 últimos PRs mergeados, ~30-35 % crea ficheros; los
+   fixes no, así que el salto sigue siendo lo común. Es un hecho comprobable en «ficheros previstos», no una
    declaración del autor; si el brief miente, el reviewer ya caza «lo que el
    diff cambia y el brief no nombra».
 9. Carril pequeño, paso 4 («Implementa tú»): frase de cambios mínimos, sin
-   extras no pedidos. Es donde «Don't Over-Engineer It» midió el efecto.
+   extras no pedidos; los tests que el brief o el plan piden sí se escriben,
+   y la frase lo dice. Es donde «Don't Over-Engineer It» midió el efecto.
 10. Deductivo de `agentes.md`: pregunta «¿hay una versión más simple que pase
     esta `## Aceptación`? Solo con evidencia», con excepción explícita a «No lo
     mejores por estilo ni añadas prudencia». Su hallazgo no cambia el plan: va
@@ -97,17 +100,25 @@ sitios la reformulan en una o dos frases adaptadas a su lector.
     la versión simple, un `Ruling: elegí X sobre Y — no basta porque… — coste
     si está mal`, el primero si es puerta de un sentido; si se eligió la
     simple, basta una línea. Mismo destino para el `mas_simple` del deductivo.
+12b. `campana.md` paso 3 (l. 59-60, «Lee `.contraste`»): además de
+    `sin_aplicar`, anota `contraste.mas_simple` en `.fabrica/notas.md` para el
+    informe. Sin esto el padre no sabe que existe y no llega al punto 11.
 12. `campana.md` paso 6 («Elige tú la siguiente apuesta»): la más pequeña que
     prueba algo nuevo.
 
 ### fabrica: Workflows (`plugins/exo/skills/fabrica/workflows/`)
 
-13. `plan.js`, schema `PLAN`: campo `simple` (string) en `required`, descrito
+13. `plan.js`, schema `PLAN`: campo `simple` (string) en `required` y en
+    `properties` antes de `tareas` (el modelo genera en orden; al final sería
+    una justificación a posteriori), descrito
     como «la versión más simple que prueba la apuesta, dado lo que `estado` ya
     tiene; qué deja fuera; por qué no basta si eliges más». Con eso cada
     versión siguiente justifica lo que añade, sin regla aparte.
 14. `plan.js`, prompt del ataque (phase `Atacar`): la misma pregunta del punto
-    10, con la misma excepción.
+    10, con la misma excepción, y dicho expresamente: la versión más simple
+    va en `mas_simple`, nunca en `cambios`. Sin esa frase, un deductivo que
+    la meta como `quitar_tarea` con `comprobado: true` la aplica el script y
+    re-planifica, que es lo cerrado como no.
 15. `plan.js`, schema `ATAQUE`: campo opcional `mas_simple: { version,
     pasa_aceptacion_porque, evidencia }`, fuera de `cambios` y de `required`.
     El script no lo aplica (no re-planifica). Se devuelve en `contraste` del
@@ -118,7 +129,11 @@ sitios la reformulan en una o dos frases adaptadas a su lector.
     en `LIMITES_EJECUTOR`: este lleva límites de seguridad y lo vigila
     `limites_ok`; la frase es de alcance, no un límite.
 17. `build.js`, `cierre` del arreglo y rediseño (l. 367): «el arreglo no añade
-    más de lo que la causa exige».
+    más de lo que la causa exige». `cierre` también lo usa el rediseño, cuyo
+    prompt pide un invariante y su test (l. 379-383): la frase define «la
+    causa» como la garantía que falta, para que no choque. Es barato y no se
+    apoya en evidencia: SlopCodeBench dice que una guía en el prompt no
+    cambia la degradación entre rondas.
 
 ### consultor (`plugins/exo/skills/brainstorm/consultor-brief.md`)
 
@@ -170,12 +185,14 @@ Informes completos en el scratchpad de la sesión; lo que entra:
   2026): 14 agentes en SWE-bench Verified; un prompt corto de cambios mínimos
   baja el tamaño del patch un 40 % de media (13/14 modelos, mediana −43 %) sin
   cambio significativo agregado de resolución; sin ficheros de test el recorte
-  es −14 %. Mide tamaño de patch, no diseño. Verificado contra el abstract.
-  → puntos 9, 16, 17.
+  es −14 %. Su prompt prohíbe añadir tests; esta spec los exime, así que lo
+  esperable aquí es del orden del −14 %, no del −40 %. Mide tamaño de patch,
+  no diseño. Verificado contra el abstract. → puntos 9 y 16.
 - **SlopCodeBench** (arXiv 2603.24755): la guía de calidad en el prompt baja
   la verbosidad inicial hasta un tercio pero no la degradación entre
-  checkpoints. Verificado contra el abstract. → puntos 13 y 17 (bucle de
-  versiones y arreglos).
+  checkpoints. Verificado contra el abstract. → por qué el peso está en el
+  ojo fresco y no solo en la prosa; el punto 17 es barato pero esta
+  evidencia no lo respalda.
 - **spec-kit** (MIT): `Complexity Tracking`, columna «Simpler Alternative
   Rejected Because»; solo se rellena si se elige algo mayor. → forma de la
   regla.
@@ -206,7 +223,10 @@ Sin telemetría de cumplimiento: el instrumento es leer artefactos reales.
    reabre el diseño de campaña.
 3. **Re-planificación.** Si en 2-3 campañas el deductivo devuelve un
    `mas_simple` que habría pasado la aceptación, se añade re-planificación.
-4. **Caso de referencia (hecho cuando de la issue).** Después de mergear,
+4. **`mas_simple` llega al informe.** Si en ninguna de las 2 primeras
+   campañas aparece `mas_simple` en `.fabrica/notas.md` o en el informe
+   cuando el deductivo lo devolvió, el punto 12b no funciona.
+5. **Caso de referencia (hecho cuando de la issue).** Después de mergear,
    replay: la spec de la mutación (#313) al planner con la regla. Si sigue
    proponiendo delta-kill o muestreo con Wilson como versión inicial, la regla
    no cumple y se reabre.
@@ -217,11 +237,15 @@ Sin telemetría de cumplimiento: el instrumento es leer artefactos reales.
   `plugins/exo/scripts/test-fabrica-workflows.sh` (sandbox sin agentes,
   `sandbox.mjs`, en CI). El sandbox rellena las respuestas desde el schema y
   no valida los guiones contra él, así que «se rechaza un plan sin `simple`»
-  lo haría el runtime real y no es testeable ahí. Tests:
-  - `simple` está en `PLAN.required`;
-  - con un guion de ataque que trae `mas_simple`, el `return` lo lleva en
-    `contraste` y no en `aplicados` (falla si el script lo aplica como
-    cambio). Se añaden `simple` y `mas_simple` a los guiones del sandbox.
+  lo haría el runtime real y no es testeable ahí. Tests en
+  `test-fabrica-workflows.sh`:
+  - el plan que el sandbox genera por defecto (`plan-obj.json`,
+    `.result.plan.simple`) trae `simple`: el sandbox rellena `required`, así
+    que falla si `simple` no está en `PLAN.required`;
+  - con un guion de ataque inline (como `GUION_PLAN_CV`) que trae
+    `mas_simple`, el `return` lo lleva en `contraste.mas_simple`. Con su
+    mutación, al estilo de las del final del script: quitar la clave de
+    `contraste` y ver caer el test.
 - Los checks existentes (`check-skill-refs.sh`, `check-prosa-cli.sh`, el de
   versión del plugin) deben seguir en verde.
 
