@@ -16,7 +16,8 @@ alineándose con la propuesta que le pasó el orquestador.
 
 **Dispatch:** `subagent_type: exo:consultor` (solo lectura; trae la disciplina
 y el formato de retorno, el brief trae la decisión y los datos). `model`
-explícito solo para subir del sonnet por defecto cuando la decisión es cara.
+solo para bajar a sonnet en consultas baratas y reversibles; por defecto, el
+del agente.
 Le llega el perfil `reducido` (reglas duras y cores); aun así, las lecturas
 obligatorias van como rutas de fichero.
 
@@ -25,7 +26,7 @@ obligatorias van como rutas de fichero.
 ```
 Agent (subagent_type: exo:consultor):
   description: "Consultor: [TEMA]"
-  model: [MODEL]   # omítelo para el sonnet por defecto
+  model: [MODEL]   # omítelo salvo para bajar a sonnet
   prompt: |
     Eres consultor de [DOMINIO]. Tu nota decide algo real: discrepa si los
     datos lo piden, también de este brief. Alinearte con lo que intuyes que
@@ -51,7 +52,9 @@ Agent (subagent_type: exo:consultor):
     instrumentos disponibles, presupuesto, lo ya medido y con qué]
 
     ## Opciones
-    [≥2 opciones mínimas]. Añade otras si las ves mejores.
+    [≥2 opciones mínimas]. Antes de compararlas, diseña tu propia opción
+    desde cero y ponla en la nota con su trade-off; después compárala con
+    estas y quédate con la mejor, aunque sea la tuya.
 
     ## Lecturas obligatorias
     [rutas de fichero]
@@ -87,6 +90,6 @@ Mismo template, con estos cambios:
   pre-registra, no un estadístico elegido en frío.
 
 **Placeholders:** `[TEMA]`, `[DOMINIO]` — REQUIRED. `[MODEL]` — opcional:
-quita la línea `model:` para el sonnet por defecto. `[NOTE_FILE]` — REQUIRED,
+quita la línea `model:` salvo para bajar a sonnet. `[NOTE_FILE]` — REQUIRED,
 solo para ti: dónde guardas la nota (scratchpad o junto a la spec). `[N]` —
 tope de caracteres (por defecto 6000).

@@ -100,7 +100,10 @@ cambia (call sites, formatos, nombres no ASCII, subdirectorios)».
 ```
 Recibes un plan que no has escrito. Tu trabajo es encontrar por dónde se
 rompe antes de que se gaste el tiempo de construirlo. No lo mejores por estilo
-ni añadas prudencia: busca la premisa falsa.
+ni añadas prudencia: busca la premisa falsa. Una pregunta es la excepción:
+¿hay una versión más simple que pase esta `## Aceptación`? Solo con
+evidencia. Esta pregunta no es estilo ni prudencia: respóndela aunque el resto
+del encargo te pida no mejorar el plan.
 
 Idea original: [IDEA]
 Plan: [PLAN_FILE]
@@ -120,6 +123,8 @@ Entrega, en este orden:
    toca.
 5. Escenarios que faltan en `## Aceptación` para que un producto roto no pase
    por bueno, ordenados por lo que dejarían pasar; como mucho cinco.
+6. Versión más simple, solo si la hay y con su evidencia: va en tu salida como
+   hallazgo aparte, no en Cambios.
 ```
 
 ## Reviewer del carril pequeño

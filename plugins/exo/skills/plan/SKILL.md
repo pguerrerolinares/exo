@@ -104,7 +104,8 @@ cuando no se usa Workflow. Cambia esto (lo demás del contrato es igual):
 - `## Decisiones`: la apuesta de la versión con el resultado que la
   invalidaría, y un `Ruling: <decisión> — <porqué> — <coste si está mal>` por
   decisión tomada por el usuario (las de gusto, con la ruta de la nota que
-  las apoya o «sin nota: lo mínimo y reversible»).
+  las apoya o «sin nota: lo mínimo y reversible»), y la línea `Simple:` (forma
+  y razones válidas en `../brainstorm/SKILL.md` § Principios).
 - `## Mutación` y `## Recursos compartidos` son opcionales: escríbelas solo
   si el stack no se autodetecta o si dos tareas comparten un recurso real.
   `## Cierre de ola` sigue siendo obligatoria (la corre `wave-close`).
@@ -123,7 +124,7 @@ cuando no se usa Workflow. Cambia esto (lo demás del contrato es igual):
 Flujo guiado (sin `**Modo:** libre`).
 
 
-Con ojos frescos contra la spec, checklist propio (no dispatch):
+Con ojos frescos contra la spec, checklist del autor:
 1. Cobertura: ¿cada requisito tiene tarea?
 2. Placeholders: nada de lo anterior.
 3. Tipos: nombres y firmas coinciden entre tareas.
@@ -136,6 +137,8 @@ Con ojos frescos contra la spec, checklist propio (no dispatch):
    código". Si dominan los bloques de código, sustituye cuerpos por firma +
    nombre de test + aserción y comprueba que cada tarea sigue siendo
    inequívoca.
+6. Simple: ¿la spec trae la línea `Simple:` y el plan no construye más de lo
+   que esa línea elige?
 
 Si una decisión del plan depende de un hecho de plataforma sin verificar o
 de una decisión de diseño sin consultar, consultor (`exo:consultor`) con
@@ -149,7 +152,10 @@ ola`, `## Prior art` y `## Aceptación`); tarea sin `**Tests:**` con ítem o
 `ninguno`; tarea sin `**Verificación:**` con un comando entre backticks en su
 línea o en un bullet suyo;
 `TBD`/`TODO`/«handle edge cases»/«add error handling»).
-Corrige hasta exit 0. Tras el self-review, enlaza el plan guardado y pide al usuario que
+Corrige hasta exit 0. Después, y antes de pedir confirmación, consultor fresco
+(`exo:consultor`, `../brainstorm/consultor-brief.md`) contra la spec y el repo:
+ejecuta las Verificaciones que no mutan y anota su resultado «antes»; el
+checklist 1-6 sigue siendo tuyo. Tras el self-review, enlaza el plan guardado y pide al usuario que
 lo revise y confirme que recoge lo que quiere; no hay implementación hasta esa
 confirmación. Handoff único: `exo:orchestrate` (sin elección de modo de
 ejecución). Al hacer el handoff, añade al header `Plan: <min> min, <turnos>

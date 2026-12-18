@@ -45,8 +45,8 @@ El modo quita firmas en los dos terrenos; lo que cambia es cuánto se permite
 mover.
 
 - **Producto nuevo o frontera** (poco código, sin usuarios que dependan de
-  él): apunta más alto de lo que la idea pide literalmente y elige una
-  apuesta no obvia. Aquí sí se despacha el divergente. El código es
+  él): ambición en la apuesta, la construcción mínima que la prueba; elige
+  una apuesta no obvia y constrúyela con lo mínimo que la demuestra. Aquí sí se despacha el divergente. El código es
   desechable.
 - **Código existente** (otros lo usan o lo mantienen, hay legacy): la apuesta
   es el cambio más pequeño que cumple la petición, siguiendo los patrones del
@@ -107,14 +107,21 @@ Prompts en `agentes.md`.
    (receta para arrancar el producto y los escenarios, con entradas que
    deben fallar y, en código existente, regresión). `## Aceptación` la lee
    alguien que no tiene nada más: lleva la ruta absoluta del worktree, cómo
-   se arranca y qué salida se espera. Es tu contrato y la base del PR.
+   se arranca y qué salida se espera. Es tu contrato y la base del PR. Lleva
+   la línea `Simple:` (forma y razones en `../brainstorm/SKILL.md` §
+   Principios); si lo que construyes es un instrumento, media frase con su
+   coste diario.
 3. **Deductivo sobre el brief.** Subagente fresco. Mientras corre no esperes
    parado: escribe los tests en rojo de lo que no dependa de una premisa
    dudosa (solo los que cacen algo que la suite no caza: `exo:tdd` separa
    ver fallar de commitear el test). Al volver, aplica los cambios que
    traigan evidencia y ajusta esos tests. Se salta solo si el cambio no descansa en ninguna premisa de
-   librería, plataforma o código ajeno.
-4. **Implementa tú**, con `exo:tdd`, y commitea en tu rama al acabar: la
+   librería, plataforma o código ajeno y el brief no crea ficheros que no
+   sean de test, ni dependencias, ni flags o claves de configuración públicas
+   nuevas.
+4. **Implementa tú**, con `exo:tdd`: sin tests, docs, anotaciones de tipo,
+   manejo de errores ni refactor que nadie pidió; los tests que el brief pide
+   sí se escriben. Commitea en tu rama al acabar: la
    review se hace sobre un commit. Si el cambio se parte en dos o tres
    piezas con ficheros disjuntos y de verdad independientes, ahí sí: un
    `exo:executor` por pieza, cada uno en su worktree, en un mensaje.
@@ -177,7 +184,10 @@ tras mergear el PR. Las `## Reglas duras` del repo ganan a este skill.
 ## Informe final
 
 Qué cambió, `pasan/total` del evaluador, qué reutilizaste del prior art, los
-Rulings ordenados por lo que cuesta equivocarse, lo aparcado en espera de
+Rulings ordenados por lo que cuesta equivocarse (si elegiste algo mayor que
+la versión simple, `Ruling: elegí X sobre Y — no basta porque… — coste si
+está mal`, el primero si es puerta de un sentido; si elegiste la simple, una
+línea; el `mas_simple` del deductivo va al mismo sitio), lo aparcado en espera de
 aprobación y qué has visto correr y qué no. Mientras trabajas no narres cada
 paso, pero si el usuario está mirando y pregunta, contéstale.
 
