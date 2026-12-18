@@ -12,6 +12,12 @@
 #        verde (0) o rojo (1). Timeout (3) cuenta como cazado.
 #      mutantes-nocturnos.sh run <ultimo_verde|-> <corte_iso> [<jobs>]
 #        base + diff de engine/src + cargo mutants --in-diff + veredicto.
+#      mutantes-nocturnos.sh hermanos <raiz_repo> <dir>
+#        Enlaza en <dir> cada entrada de la raíz del repo salvo engine/ y .git.
+#        cargo-mutants copia solo engine/ a <TMPDIR>/cargo-mutants-*.tmp/, y
+#        los tests que leen `CARGO_MANIFEST_DIR/../plugins/...` o `../scripts/`
+#        caían en el baseline (#303). Con TMPDIR=<dir>, `..` de la copia vuelve
+#        a tener a sus hermanos. Depende del layout de la copia de 27.1.0.
 set -uo pipefail
 
 base() {
@@ -37,8 +43,21 @@ veredicto() {
   return 1
 }
 
+hermanos() {
+  local raiz="$1" dir="$2" e n
+  [ -d "$raiz/engine" ] || { echo "$raiz no tiene engine/: no es la raíz del repo" >&2; return 1; }
+  [ -d "$dir" ] || { echo "$dir no existe" >&2; return 1; }
+  for e in "$raiz"/* "$raiz"/.[!.]*; do
+    [ -e "$e" ] || continue
+    n="${e##*/}"
+    case "$n" in engine|.git) continue ;; esac
+    ln -s "$e" "$dir/$n" || return 1
+    echo "hermano: $n"
+  done
+}
+
 run() {
-  local b raiz diff rc
+  local b raiz diff rc tmp
   b="$(base "$1" "$2")" || return 1
   raiz="$(git rev-parse --show-toplevel)" || return 1
   diff="$(mktemp)"
@@ -47,14 +66,17 @@ run() {
     echo "verde: sin cambios en engine/src desde $b"; rm -f "$diff"; return 0
   fi
   echo "base $b; diff de $(grep -c '^+[^+]' "$diff") líneas añadidas en engine/src"
-  (cd "$raiz/engine" && cargo mutants --in-diff "$diff" -j "${3:-2}"); rc=$?
-  rm -f "$diff"
+  tmp="$(mktemp -d)" || { rm -f "$diff"; return 1; }
+  hermanos "$raiz" "$tmp" > /dev/null || { rm -rf "$diff" "$tmp"; return 1; }
+  (cd "$raiz/engine" && TMPDIR="$tmp" cargo mutants --in-diff "$diff" -j "${3:-2}"); rc=$?
+  rm -rf "$diff" "$tmp"
   veredicto "$rc"
 }
 
 case "${1:-}" in
   base) [ $# -eq 3 ] || { echo "uso: $0 base <ultimo_verde|-> <corte_iso>" >&2; exit 2; }; base "$2" "$3" ;;
   veredicto) [ $# -eq 2 ] || { echo "uso: $0 veredicto <exit>" >&2; exit 2; }; veredicto "$2" ;;
+  hermanos) [ $# -eq 3 ] || { echo "uso: $0 hermanos <raiz_repo> <dir>" >&2; exit 2; }; hermanos "$2" "$3" ;;
   run) [ $# -ge 3 ] || { echo "uso: $0 run <ultimo_verde|-> <corte_iso> [<jobs>]" >&2; exit 2; }; run "$2" "$3" "${4:-2}" ;;
-  *) echo "uso: $0 base|veredicto|run ..." >&2; exit 2 ;;
+  *) echo "uso: $0 base|veredicto|hermanos|run ..." >&2; exit 2 ;;
 esac

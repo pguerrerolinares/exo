@@ -54,5 +54,23 @@ check exit6_diff_rojo 1 "diff no casa" veredicto 6
 check exit70_rojo 1 "salió con 70" veredicto 70
 check subcomando_desconocido 2 "uso:" foo
 
+# hermanos: la copia de cargo-mutants (un hijo de <dir>) ve `../plugins` y
+# `../scripts`, pero no un segundo engine/ ni el .git.
+mkdir -p "$T/raiz/engine" "$T/raiz/plugins/exo/hooks" "$T/raiz/scripts" "$T/raiz/.git" "$T/raiz/.github" "$T/tmp/cargo-mutants-engine-x.tmp"
+echo '{}' > "$T/raiz/plugins/exo/hooks/hooks.json"
+check hermanos_enlaza 0 "hermano: plugins" hermanos "$T/raiz" "$T/tmp"
+ve() { # nombre, ruta relativa a la copia, debe_existir(1|0)
+  local hay=0; [ -e "$T/tmp/cargo-mutants-engine-x.tmp/$2" ] && hay=1
+  if [ "$hay" = "$3" ]; then echo "PASS: $1"; PASS=$((PASS+1)); else echo "FAIL: $1 ($2 existe=$hay)"; FAIL=$((FAIL+1)); fi
+}
+ve copia_ve_hooks_json ../plugins/exo/hooks/hooks.json 1
+ve copia_ve_scripts ../scripts 1
+ve copia_ve_oculto ../.github 1
+ve copia_no_ve_engine ../engine 0
+ve copia_no_ve_git ../.git 0
+check hermanos_sin_engine 1 "no es la raíz" hermanos "$T/tmp" "$T/tmp"
+check hermanos_sin_dir 1 "no existe" hermanos "$T/raiz" "$T/nada"
+check hermanos_sin_args 2 "uso:" hermanos
+
 echo "--- $PASS PASS, $FAIL FAIL"
 [ "$FAIL" -eq 0 ]
