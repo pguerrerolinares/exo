@@ -105,7 +105,7 @@ Corre `$EXO_BIN lint --json` y `$EXO_BIN stale --json`. Señales de inyección r
 
 ### 1c. Cobertura de reglas duras
 
-Corre `../../scripts/cobertura-reglas.sh` (relativo al directorio de este skill), con `EXO_BIN` y `EXO_KB=$KB_ROOT`. Es informativo: lista las notas al `CAP` y los repos donde hubo sesiones sin reglas. Qué hacer con cada fila: `chequeos.md`.
+Corre `../../scripts/cobertura-reglas.sh` (relativo al directorio de este skill), con `EXO_BIN` y `EXO_KB=$KB_ROOT`. Es informativo: lista las notas al `CAP` y los repos donde hubo sesiones sin reglas. En cada nota al `CAP` o excedida con `sin_check` > 0, ábrela y lista sus reglas sin sublínea `check:` como candidatas a salir o a reducirse a puntero. Propones en el informe; no editas la nota. Qué hacer con cada fila: `chequeos.md`.
 
 ### 2. Split canon/bitácora por cada core/stable obeso
 

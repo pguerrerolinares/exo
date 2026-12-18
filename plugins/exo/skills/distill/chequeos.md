@@ -100,7 +100,8 @@ solo mientras kbx y exo convivían contra el mismo schema,
 `cobertura-reglas.sh` cruza dos caras. Lo declarado sale de
 `exo rules --coverage --kb <kb>` (envelope `rules-coverage`, `data.notas`:
 nota, nº de reglas y estado `ok`/`al_cap`/`excede`/`sin_seccion`/
-`seccion_vacia`; sale 0 siempre, el gate es `--check`). Lo no declarado sale
+`seccion_vacia`, más el recuento `puntero`/`juicio`/`sin_check` por nota y
+`data.totales` con el del stock; sale 0 siempre, el gate es `--check`). Lo no declarado sale
 de los `project-rules-skip` del reflex-log: repos donde arrancó una sesión y
 `exo rules` no entregó. Hoy esos skips no se le muestran a nadie en la sesión.
 
@@ -108,6 +109,24 @@ de los `project-rules-skip` del reflex-log: repos donde arrancó una sesión y
   otra. No es un fallo. Si en el periodo se decidió algo que debería ser regla
   dura, la rúbrica de `document/routing.md` decide cuál sale: aplícala y anota
   la bitácora «salió `<regla>` por `<criterio>`».
+- **`sin_check=N` en una nota `al_cap` o `excede`**: N de sus reglas no
+  declaran qué las impone. Cada regla puede llevar debajo una sublínea
+  indentada `check: <ruta>` (un script, test o lint del repo que la hace
+  cumplir) o `check: juicio` (no hay check posible y se declara); sin ella es
+  `sin_check`. La sublínea no cuenta para el tope ni se entrega al agente.
+  Abre la nota y, por cada regla `sin_check`, propón una de tres:
+  - **puntero**: ya existe algo en el repo que la impone. Añade `check:
+    <ruta>` y reduce el texto a lo mínimo, sin copiar literales del repo
+    (versiones, nombres de fichero, valores): el literal vive en el check, y
+    una regla que lo copia se queda vieja sin que nadie lo note.
+  - **juicio**: no se puede comprobar con un comando. `check: juicio`.
+  - **sale**: ni tiene check ni se ha citado en el periodo. Es la primera
+    candidata cuando la rúbrica de `document/routing.md` tenga que elegir
+    cuál desplazar.
+  Es una propuesta para el dueño, en el informe del distill: no edites la
+  sección tú. No hay fecha de revisión: una regla no sale por vieja.
+  `exo rules`, corrido dentro del repo, avisa si la ruta de un `check:` ya no
+  existe.
 - **`sin_nota` / `sin_seccion` con arranques recientes**: hay sesiones en ese
   repo que vuelven al default. Propón una nota, o una nota hermana
   `<repo> — reglas.md` con `slug: <repo>` y solo `## Reglas duras` cuando el

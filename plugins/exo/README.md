@@ -144,7 +144,11 @@ máximo de 10 entre ambas listas. Llegan al agente por tres vías:
 `exo rules` es el comando del engine: sin flags resuelve las reglas del
 cwd; `--check` es el gate del máximo (exit 3 si una nota lo supera) y lo corre
 el pre-commit de la KB; `--coverage` informa de cuántas reglas declara cada
-nota. `scripts/cobertura-reglas.sh` suma a ese informe los repos con sesiones
+nota y cuántas de ellas dicen qué las impone. Cada regla puede llevar debajo
+una sublínea indentada `check: <ruta>` (estado `puntero`) o `check: juicio`;
+sin ella es `sin_check`. La sublínea no cuenta para el máximo ni se entrega, y
+`exo rules` avisa, sin fallar, si la ruta ya no existe en el repo.
+`scripts/cobertura-reglas.sh` suma a ese informe los repos con sesiones
 donde `exo rules` no entregó nada.
 
 **Cuentas Team/Enterprise**: el guard integrado `cc-plugin-sec-default`
