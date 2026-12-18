@@ -9,6 +9,10 @@ E2E de memauto-v1 (captura automática de sesiones) con el binario compilado, `H
 - `memauto-v1-mutante.sh`: aplica `mutantes/sin-ociosidad.patch` (el barrendero ignora los borradores
   no cerrados), recompila en un `CARGO_TARGET_DIR` aparte y exige que el e2e falle en el paso A.
   Revierte el parche siempre. Última línea: `MUTANTE CAZADO`.
+- `congelados.sh .fabrica/plan-<versión>.json`: ningún fichero de `congelados` del plan difiere del commit que
+  añadió el plan, lo haya cambiado un arreglo o lo haya traído una mezcla, y la rama no lleva mezclado nada de
+  fuera de la versión. Se corre antes de commitear un arreglo. Última línea: `CONGELADOS INTACTOS` (0) o
+  `CONGELADOS TOCADOS: N` (1). Su test: `scripts/test-congelados.sh`.
 - `payloads/`: JSON del harness con marcadores `__SID__`, `__CWD__`, `__KB__`, `__TMP__`, `__NOTA__`,
   `__MENSAJE__` que el script sustituye.
 

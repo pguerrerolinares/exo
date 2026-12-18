@@ -102,6 +102,11 @@ jobs:
       - name: El gate del bump del plugin es falsable
         if: always()
         run: bash scripts/test-plugin-bump.sh
+      # El guion que mide los congelados de un plan de fábrica no descuenta lo
+      # que trae una mezcla: mide lo mismo que el evaluador. Repos de juguete.
+      - name: El guion de congelados de fábrica es falsable
+        if: always()
+        run: bash scripts/test-congelados.sh
       # `if: always()`, como los vecinos: un check de referencias roto no debe
       # esconder un test de upstream-sync roto, ni al revés.
       - name: Las referencias exo:<nombre> de skills y agents resuelven
