@@ -26,10 +26,23 @@ usuario diga.
    versión anterior solo está mergeada en local. Comprueba también el sentido
    contrario: `git fetch` y, si `git merge-base --is-ancestor origin/<principal>
    HEAD` falla, mezcla `origin/<principal>` en la rama antes de planificar. La primera vez, copia los dos
-   scripts de `workflows/` a tu scratchpad: Workflow rechaza un `scriptPath`
-   dentro del directorio del plugin.
+   scripts de `workflows/` a tu scratchpad (Workflow rechaza un `scriptPath`
+   dentro del directorio del plugin) y sella la versión. `P` es el directorio
+   base que el Skill invocado te dio, nunca uno sacado de `ls` sobre la caché
+   de plugins: con varias versiones instaladas, mezclarlas es correr una que
+   nadie probó.
+
+   ```
+   P=<directorio base de este skill>; S=<tu scratchpad>
+   cp "$P"/workflows/plan.js "$P"/workflows/build.js "$S"/
+   V=$(jq -r .version "$P"/../../.claude-plugin/plugin.json)
+   SELLO="skill exo $V plan.js:$(sha256sum "$S"/plan.js | cut -c1-8) build.js:$(sha256sum "$S"/build.js | cut -c1-8)"
+   ```
+
+   Anota `$SELLO` en `.fabrica/notas.md` y pásalo como `skill` a los dos
+   Workflows: lo devuelven en su resultado.
 2. **Planifica.** Workflow con `scriptPath` = tu copia de `plan.js` y
-   `args: {idea, estado, notas, caro}`, siempre como objeto. `estado` es un
+   `args: {idea, estado, notas, caro, skill}`, siempre como objeto. `estado` es un
    párrafo tuyo sobre lo que ya existe; `notas`, lo aprendido que venga al
    caso; `caro: true` solo si la versión se juega algo difícil de deshacer. El
    plan vuelve ya cerrado: los cambios del deductivo que traen evidencia están
@@ -47,9 +60,11 @@ usuario diga.
    quien construye no los ve ni los edita). Lee `.contraste`: `sin_aplicar` son sospechas sin
    evidencia; anota las que importen y sigue.
 4. **Construye, evalúa y arregla.** Workflow con tu copia de `build.js` y
-   `args: {plan, escenarios, guiones, rama, tareas, ids}`: las dos rutas
-   absolutas de antes, `guiones` = `~/.fabrica/<repo>/guiones-vN` (absoluta), la
-   rama del worktree, y `tareas` e `ids` tal como vienen en `.build`. El script
+   `args: {plan, escenarios, guiones, rama, base, skill}` más todo `.build`
+   (`tareas`, `ids`, `congelados`, `verificacion`) tal como viene: las dos
+   rutas absolutas de antes, `guiones` = `~/.fabrica/<repo>/guiones-vN`
+   (absoluta), la rama del worktree, `base` = `git rev-parse HEAD` antes de
+   lanzar (contra él se miran los congelados) y el sello. El script
    construye por olas y corre dentro el bucle evaluar → arreglar, hasta cuatro
    evaluaciones. No arregles ni evalúes con agentes sueltos: si tocas algo
    después, o la evaluación se corta con fallos que quieres seguir, relanza
@@ -69,8 +84,13 @@ usuario diga.
      que devolvió. Sin `pendientes`, va sin `tareas`. Si dejas una tarea
      fuera, quítala de `tareas` y anótalo.
 5. **Decide.** `pasan/total` no se compara entre versiones: los escenarios
-   cambian. La regla es `mergeable`: arranca, sin hallazgos de pérdida de
-   datos, seguridad o regresión, y evaluado limpio. Sigue `## Cierre` de
+   cambian. La regla es `mergeable`: arranca, sin hallazgos abiertos de
+   pérdida de datos, seguridad, regresión ni roto, evaluado limpio, sin
+   congelados tocados y con los checks de `verificacion` en verde. Un check
+   que también sale rojo en la base de la principal no bloquea: va en
+   `checks_rojos_en_base` y al informe. Si `corte` dice «congelados en
+   conflicto», la versión pide cambiar algo que el plan congeló: no relances,
+   decide si el congelado se libera (y anótalo) o se quita lo que lo exige. Sigue `## Cierre` de
    `SKILL.md`:
    - `mergeable` y `git rev-parse HEAD` = `commit_evaluado`. Con `merge: pr`
      (por defecto): abre el PR con `pasan/total` y los fallos abiertos, y no
@@ -117,6 +137,18 @@ y anótalo en las notas.
   por arreglado no recibe otro parche: se enuncia el invariante y se
   garantiza en un solo sitio. Queda en `.fabrica/arreglos.md`, que es la
   memoria de quien arregla después y de las versiones siguientes.
+- **La bitácora crece, los congelados no se mueven.** `.fabrica/arreglos.md`
+  nunca es congelado: cada arreglo escribe en él, y declararlo congelado
+  gastó una ronda entera de la v6 de ui-flows en revertirlo. Quien construye
+  y quien arregla reciben la lista de congelados desde el principio, y un
+  congelado que sigue tocado tras pedir que se devuelva corta la campaña en
+  vez de iterar.
+- **«roto» bloquea.** Con solo pérdida de datos, seguridad y regresión
+  bloqueando, una campaña salió 15/15 y mergeable con tres hallazgos rotos
+  que nadie volvió a reproducir.
+- **Los checks del repo al cierre.** El evaluador usa el producto y no ve un
+  lint rojo ni una suite que no llegó a correr (dependencias ausentes, caché
+  de Gradle): se cerró en verde con `ruff` en rojo.
 - **Sin caps de dispatches ni registro de cada dispatch.** Se midió que no
   aportaban y frenaban.
 

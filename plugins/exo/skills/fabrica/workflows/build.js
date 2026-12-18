@@ -1,12 +1,13 @@
 export const meta = {
   name: 'fabrica-build',
   description: 'Fábrica: construye una versión por olas y la evalúa y arregla en bucle hasta un commit evaluado',
-  whenToUse: 'Fase de construcción del skill exo:fabrica. args: {plan, escenarios, ids, guiones, rama, tareas?, notas?, continuar?, rondas?, replay?, ejecutor?}. Sin tareas corre solo el bucle evaluar → arreglar.',
+  whenToUse: 'Fase de construcción del skill exo:fabrica. args: {plan, escenarios, ids, guiones, rama, tareas?, congelados?, verificacion?, base?, skill?, notas?, continuar?, rondas?, replay?, ejecutor?}. Sin tareas corre solo el bucle evaluar → arreglar.',
   phases: [
     { title: 'Construir', detail: 'una tarea por ejecutor; olas de varias tareas en worktrees aislados' },
     { title: 'Integrar', detail: 'une las ramas de la ola, corre la suite y borra las ramas unidas' },
     { title: 'Evaluar', detail: 'ronda 1 completa y deja guiones; las siguientes repiten guiones y miran a mano solo lo que cambió' },
     { title: 'Arreglar', detail: 'un ejecutor con los fallos y su historia; rediseño si algo reincide' },
+    { title: 'Verificar', detail: 'los checks del repo que declara el plan, sobre el commit evaluado' },
   ],
 }
 
@@ -29,6 +30,12 @@ const notas = txt(a.notas)
 const ejecutor = a.ejecutor === undefined ? 'exo:executor' : a.ejecutor
 const rondas = Number.isInteger(a.rondas) && a.rondas > 0 ? a.rondas : 4
 const replay = a.replay !== false
+// .fabrica/arreglos.md es la memoria del bucle: cada arreglo la amplía y nadie la reescribe. No es un congelado.
+const BITACORA = '.fabrica/arreglos.md'
+const congeladosPlan = [...new Set(lista(a.congelados).map(String).filter(f => f && f !== BITACORA))]
+const verificacion = lista(a.verificacion).map(String).filter(Boolean)
+const base = txt(a.base)
+const skill = txt(a.skill)
 
 const TRABAJO = {
   type: 'object',
@@ -87,7 +94,7 @@ const EVALUACION = {
         properties: {
           clave: { type: 'string', description: 'nombre corto y estable, en minúsculas con guiones; el mismo problema lleva la misma clave en todas las rondas' },
           que: { type: 'string' },
-          gravedad: { type: 'string', enum: ['perdida_datos', 'seguridad', 'regresion', 'roto', 'molesto'] },
+          gravedad: { type: 'string', enum: ['perdida_datos', 'seguridad', 'regresion', 'roto', 'molesto'], description: 'perdida_datos: destruye o corrompe datos que el usuario no recupera; seguridad: expone datos, secretos o permisos; regresion: deja de funcionar algo que funcionaba antes de esta versión; roto: una función prometida no hace lo que dice; molesto: funciona pero estorba. Todas menos molesto bloquean el merge' },
           reproduccion: { type: 'string' },
         },
       },
@@ -98,9 +105,36 @@ const EVALUACION = {
   },
 }
 
+const CHECKS = {
+  type: 'object',
+  required: ['commit', 'resultados'],
+  properties: {
+    commit: { type: 'string', description: 'git rev-parse HEAD donde corriste los comandos' },
+    resultados: {
+      type: 'array',
+      description: 'uno por comando, en el mismo orden en que te los dieron',
+      items: {
+        type: 'object',
+        required: ['cmd', 'ejecutado', 'exit'],
+        properties: {
+          cmd: { type: 'string' },
+          ejecutado: { type: 'boolean', description: 'false si no llegó a correr de verdad: faltan dependencias que no pudiste instalar, o una caché se saltó el trabajo' },
+          exit: { type: 'integer' },
+          rojo_en_base: { type: 'boolean', description: 'solo con exit distinto de 0: también sale rojo en la base de la rama principal' },
+          salida: { type: 'string', description: 'las últimas líneas que explican el resultado' },
+        },
+      },
+    },
+  },
+}
+
 const opts = extra => (ejecutor ? { agentType: ejecutor, ...extra } : extra)
+const reglaCongelados = `${congeladosPlan.length ? `Ficheros congelados del plan, que nadie modifica para que algo pase: ${congeladosPlan.join(', ')}. Antes de cada commit, git diff --cached --stat -- ${congeladosPlan.join(' ')} tiene que salir vacío. Si para cumplir tu encargo tendrías que cambiar uno, no lo cambies: devuelve "bloqueado" nombrando el fichero y lo que choca con él.
+` : ''}${BITACORA} solo crece: se añade al final y no se reescribe ni se borra lo que ya tiene (git diff -- ${BITACORA} no puede tener líneas que empiecen por "-").`
+const LIMPIO = 'Termina con git status --short vacío: lo que tu trabajo genera y el producto usa (goldens, snapshots, ficheros generados) va en el commit, y lo que sobra se borra.'
 const marco = `Plan de la versión: ${plan} (JSON; lee "objetivo_version").
-Si existe .fabrica/arreglos.md en el repo, léelo antes de tocar nada: cada línea INVARIANTE es una garantía que ya costó varias rondas y tu cambio no puede romperla.
+Si existe ${BITACORA} en el repo, léelo antes de tocar nada: cada línea INVARIANTE es una garantía que ya costó varias rondas y tu cambio no puede romperla.
+${reglaCongelados}
 ${notas ? 'Aprendido antes:\n' + notas + '\n' : ''}`
 const LIMITES = `Límites: trabajas en solo lectura salvo el fichero que se te pida escribir. Si tienes que ejecutar el producto, hazlo en un directorio temporal tuyo y con \`HOME\` y \`XDG_*\` apuntando dentro de él: nada tuyo queda en el home, la configuración o los datos del usuario. No abras, listes ni compruebes ficheros de secretos o credenciales (ni para ver si existen), no toques datos reales, no publiques ni envíes nada fuera y no gastes dinero. Si tu encargo lo necesita, dilo en tu salida y sigue con el resto. Antes de devolver tu resultado, para por su PID los procesos que hayas arrancado (servidores, navegadores) y ninguno más.`
 const LIMITES_EJECUTOR = 'Límites de ejecutor: escribes solo en tu worktree y en lo que la tarea encarga. Si ejecutas el producto, hazlo en un directorio temporal tuyo con `HOME` y `XDG_*` apuntando dentro de él. No abras, listes ni compruebes ficheros de secretos o credenciales, no toques datos reales, no publiques ni hagas push y no gastes dinero. Si la tarea lo exige, devuelve estado "bloqueado" explicando qué falta. Antes de devolver tu resultado, para por su PID los procesos que hayas arrancado (servidores, navegadores) y ninguno más.'
@@ -119,7 +153,7 @@ Está hecha cuando el comando de "hecho" da lo que dice; pega su resultado liter
 - Deja ese recorrido como test automático en el repo, con las mismas teclas y clics.
 - Demuestra que el test puede fallar: rompe a propósito la línea que lo sostiene, míralo caer y restáurala. Ponlo en "mutacion". Un test que no has visto caer no cuenta.
 
-Haz commit añadiendo rutas explícitas y devuelve la rama y los commits.`
+Haz commit añadiendo rutas explícitas y devuelve la rama y los commits. ${LIMPIO}`
 }
 
 // ---------- Construir ----------
@@ -198,7 +232,8 @@ ${LIMITES_EJECUTOR}`,
 }
 
 // ---------- Evaluar ----------
-const BLOQUEA = ['perdida_datos', 'seguridad', 'regresion']
+// Todo menos "molesto": una función prometida que no hace lo que dice no se mergea aunque los escenarios pasen.
+const BLOQUEA = ['perdida_datos', 'seguridad', 'regresion', 'roto']
 const rojo = {}       // id de escenario → [{ronda, fallo}] de cada evaluación en la que falló
 const hallazgos = {}  // clave → {que, gravedad, reproduccion, ronda, vistas, abierto}
 // Memoria de una ejecución anterior de este bucle (su return.continuar): un fallo más y se rediseña.
@@ -220,7 +255,11 @@ Guiones: ${guiones}/ (fuera del repo; quien construye no los ve).
 
 Dos cosas separadas, que no se mezclan:
 - "resultados" es la puntuación. Un escenario pasa si y solo si observaste, con el producto en marcha, lo que piden sus pasos y su "se_cumple_si". Leer el código o ver tests en verde no cuenta. Si los pasos escritos se cumplen, pasa, aunque hayas visto otra cosa fea por el camino.
-- "hallazgos" es todo lo demás que un usuario notaría: va con su clave, su gravedad y cómo reproducirlo, y no cambia ningún "pasa". perdida_datos y seguridad son las únicas gravedades que por sí solas impiden mergear; no las uses para lo que solo molesta.
+- "hallazgos" es todo lo demás que un usuario notaría: va con su clave, su gravedad y cómo reproducirlo, y no cambia ningún "pasa".
+
+Gravedades: perdida_datos, destruye o corrompe datos que el usuario no recupera (también con una entrada absurda: un número negativo que borra de más es perdida_datos); seguridad, expone datos, secretos o permisos; regresion, deja de funcionar algo que funcionaba antes de esta versión; roto, una función prometida no hace lo que dice; molesto, funciona pero estorba. Todas menos molesto impiden mergear mientras sigan abiertas. Clasifica por lo que le pasa al usuario: no rebajes una para que no bloquee ni subas lo que solo molesta.
+
+Congelados del plan: ${congeladosPlan.join(', ') || 'ninguno'}. ${BITACORA} solo puede crecer: si su diff borra o cambia líneas que ya tenía, cuenta también como congelado tocado.
 
 ${comoHumano}
 Empieza por git rev-parse HEAD y git status --short: devuelve el commit, y "limpio" en false si hay cambios sin commitear en el producto.
@@ -236,7 +275,9 @@ Arranca el producto y úsalo como lo usaría una persona: navegador con Playwrig
 
 Según recorres cada escenario, deja su guion en ${guiones}/<id>.<ext>: un ejecutable que repite tu recorrido sin ti. Parte de un estado conocido que él mismo prepara (no depende de lo que dejó otro guion), usa teclado y ratón reales, comprueba lo que pide "se_cumple_si" y sale con 0 solo si se cumple. Espera a lo que el usuario vería, no a tiempos fijos ni a selectores de implementación. Deja en ${guiones}/LEEME el comando que arranca el producto y el que corre todos los guiones. Al final córrelos todos una vez: el código de salida de cada uno tiene que coincidir con tu veredicto; si no coincide, el guion está mal y lo corriges.
 
-Si el repo tiene e2e/fabrica/, son guiones de versiones anteriores: córrelos también. Cada uno que caiga sin que el plan de esta versión lo haya querido cambiar es un hallazgo de gravedad "regresion".${heredados.length ? `
+${base ? `Mira git diff --stat ${base} HEAD -- ${congeladosPlan.concat(BITACORA).join(' ')}: los congelados que aparezcan modificados, y ${BITACORA} si perdió líneas, van en congelados_tocados.
+
+` : ''}Si el repo tiene e2e/fabrica/, son guiones de versiones anteriores: córrelos también. Cada uno que caiga sin que el plan de esta versión lo haya querido cambiar es un hallazgo de gravedad "regresion".${heredados.length ? `
 
 Una ejecución anterior dejó hallazgos abiertos: ${heredados.map(k => `${k} (${hallazgos[k].reproduccion})`).join('; ')}. Repite la reproducción de todos: pon en "cerrados" los que ya no ocurren y en "hallazgos", con su misma clave, los que siguen.` : ''}`,
     { label: `evaluador:${ronda}`, phase: 'Evaluar', schema: EVALUACION, effort: 'high' })
@@ -249,7 +290,7 @@ function evaluarReplay(ronda, previo, pendientes) {
 
 ${comun}
 
-1. git diff --stat ${previo} HEAD te dice qué tocó el arreglo. El plan puede traer "congelados" (ficheros que nadie debe modificar): si el diff toca alguno, ponlo en congelados_tocados.
+1. git diff --stat ${previo} HEAD te dice qué tocó el arreglo. Si toca alguno de los congelados de arriba, o git diff ${previo} HEAD -- ${BITACORA} tiene líneas que empiezan por "-", ponlo en congelados_tocados.
 2. Arranca el producto y corre todos los guiones (${guiones}/LEEME dice cómo). El código de salida de cada guion es el resultado de su escenario, con dos excepciones que miras a mano, recorriendo el escenario escrito:
    - Los que estaban en rojo y ahora salen en verde: ${pendientes.join(', ') || 'ninguno'}. Un guion en verde no basta para darlos por arreglados.
    - Los que estaban en verde y ahora salen en rojo. Si el producto hace lo que pide el escenario y el que falla es el guion, corrige el guion, márcalo en guiones_fragiles y el escenario pasa. Si falla el producto, el arreglo rompió algo: es un fallo.
@@ -281,7 +322,7 @@ function asentar(ev, ronda, esReplay) {
   lista(ev.congelados_tocados).forEach(f => congelados.add(f))
   if (esReplay) rojosReplay += fallos.length + lista(ev.guiones_fragiles).length
   const bloqueantes = Object.keys(hallazgos).filter(k => hallazgos[k].abierto && BLOQUEA.includes(hallazgos[k].gravedad))
-  return { fallos, bloqueantes }
+  return { fallos, bloqueantes, sucio: !ev.limpio }
 }
 
 let ronda = 1
@@ -298,7 +339,8 @@ let sinEvaluar = false
 const invariantes = []
 
 // ---------- Arreglar ----------
-const pendientesDe = e => e.fallos.length + e.bloqueantes.length + congelados.size
+// Un árbol sucio también es trabajo pendiente: si nadie commitea lo generado, la versión no se mergea nunca.
+const pendientesDe = e => e.fallos.length + e.bloqueantes.length + congelados.size + (e.sucio ? 1 : 0)
 while (estado && pendientesDe(estado) && ronda < rondas) {
   const antes = pendientesDe(estado)
   const reinciden = estado.fallos.filter(f => rojo[f.id].length >= 2).map(f => f.id)
@@ -308,12 +350,15 @@ while (estado && pendientesDe(estado) && ronda < rondas) {
     const previas = rojo[f.id].slice(0, -1)
     return `- ${f.id}: ${f.fallo}${previas.length ? '\n  Ya falló antes y se dio por arreglado: ' + previas.map(p => `[ronda ${p.ronda}] ${p.fallo}`).join(' | ') : ''}`
   }).concat(estado.bloqueantes.map(k => `- ${k} (${hallazgos[k].gravedad}): ${hallazgos[k].que}. Reproducción: ${hallazgos[k].reproduccion}`))
-    .concat([...congelados].map(f => `- ${f} es un fichero congelado del plan y un arreglo anterior lo modificó: devuélvelo a como estaba y arregla el producto, no la medida`))
+    .concat([...congelados].map(f => f === BITACORA
+      ? `- ${f} perdió o cambió líneas que ya tenía: devuélvele lo que se quitó y deja lo nuevo como añadido al final`
+      : `- ${f} es un fichero congelado del plan y se modificó: devuélvelo a como estaba y arregla el producto, no la medida`))
+    .concat(estado.sucio ? ['- La evaluación encontró cambios sin commitear (git status --short no estaba vacío): commitea lo que el producto usa (goldens, generados) y borra lo que sobra'] : [])
     .join('\n')
-  const cierre = `No cambies lo que el evaluador observa para que parezca que pasa: fixtures, datos esperados, mediciones y los ficheros "congelados" del plan no se tocan. ${LIMITES_EJECUTOR}
+  const cierre = `No cambies lo que el evaluador observa para que parezca que pasa: fixtures, datos esperados, mediciones y los ficheros congelados del plan no se tocan. ${LIMITES_EJECUTOR}
 Comprueba el arreglo usando el producto arrancado, no solo con tests. ${comoHumano}
-Antes de terminar añade a .fabrica/arreglos.md una entrada corta por causa: qué fallaba, cuál era la causa y qué cambiaste. Quien arregle después nace sin memoria y solo tendrá ese fichero.
-Haz commit añadiendo rutas explícitas (incluido .fabrica/arreglos.md). Devuelve qué cambiaste y el comando que lo comprueba con su salida.`
+Antes de terminar añade al final de ${BITACORA} una entrada corta por causa: qué fallaba, cuál era la causa y qué cambiaste. Quien arregle después nace sin memoria y solo tendrá ese fichero.
+Haz commit añadiendo rutas explícitas (incluido ${BITACORA}). ${LIMPIO} Devuelve qué cambiaste y el comando que lo comprueba con su salida.`
 
   const fix = redisena
     ? await agent(`${marco}
@@ -358,18 +403,52 @@ ${cierre}`,
     reanudable = true
     break
   }
+  const tocadosAntes = new Set(congelados)
   congelados.clear() // solo con la nueva evaluación en la mano: ella dice si siguen tocados
   if (nueva.commit === previo) log(`Ronda ${ronda}: el arreglo no dejó commit nuevo`)
   ev = nueva
   estado = asentar(ev, ronda, replay)
   const ahora = pendientesDe(estado)
   log(`Ronda ${ronda}: ${ids.length - estado.fallos.length}/${ids.length}, ${estado.bloqueantes.length} bloqueantes (${antes} pendientes → ${ahora})`)
+  // Un congelado que sigue tocado después de pedir que se devuelva choca con lo que la versión pide:
+  // otra ronda solo lo revertiría y lo volvería a romper. Lo decide una persona.
+  const enConflicto = [...congelados].filter(f => tocadosAntes.has(f))
+  if (enConflicto.length) {
+    corte = `congelados en conflicto con la versión: ${enConflicto.join(', ')} siguen modificados después de pedir que se devolvieran; decide si se liberan o se quita lo que los exige`
+    break
+  }
   if (ahora >= antes && redisena) {
     corte = 'ni rediseñando bajan los pendientes'
     break
   }
 }
 if (estado && !corte && pendientesDe(estado)) corte = `se agotaron las ${rondas} rondas`
+
+// ---------- Verificar ----------
+// Los checks que el CI del repo correría, sobre el commit evaluado. Un "pasa" del evaluador no ve ruff ni una suite roja.
+let checks = null
+if (verificacion.length && ev && !incompleta && !sinEvaluar) {
+  const r = await agent(`Corres los checks del repo sobre el commit ${ev.commit}, el que se evaluó. No arreglas nada: ejecutas y cuentas.
+
+Comandos, cada uno tal cual desde la raíz del repo:
+${verificacion.map(c => '- ' + c).join('\n')}
+
+1. git rev-parse HEAD tiene que dar ${ev.commit}. Si da otro, devuélvelo en "commit" y no corras nada.
+2. Si a un comando le falta lo que el CI instala antes (dependencias, node_modules, un entorno virtual), instálalo como lo hace el CI del repo (.github/workflows o equivalente) y córrelo. Si aun así no puede correr, "ejecutado" es false y "salida" dice por qué.
+3. La ejecución tiene que ser de verdad: sin cachés que se salten el trabajo (en Gradle, --rerun-tasks o equivalente). Un UP-TO-DATE no es haberlo corrido.
+4. Cada comando que salga distinto de 0, córrelo también en la base de la rama principal (git merge-base, en un worktree temporal que quitas al acabar) y pon rojo_en_base.
+5. Al acabar, git status --short está como lo encontraste: no commitees ni dejes cambios.
+
+${LIMITES_EJECUTOR}`, { label: 'checks:repo', phase: 'Verificar', schema: CHECKS, model: 'sonnet', effort: 'low' })
+  checks = r
+    ? { commit: txt(r.commit), resultados: verificacion.map((cmd, i) => ({ ...(lista(r.resultados)[i] || { ejecutado: false, exit: -1, salida: 'sin resultado para este comando' }), cmd })) }
+    : null
+  if (!r) reanudable = true
+}
+const checksRojos = checks ? checks.resultados.filter(c => c.ejecutado && c.exit !== 0 && !c.rojo_en_base).map(c => c.cmd) : []
+const checksSinCorrer = checks ? checks.resultados.filter(c => !c.ejecutado).map(c => c.cmd) : []
+// Rojo también en la base: no lo rompió esta versión y no la bloquea, pero se dice.
+const checksRojosEnBase = checks ? checks.resultados.filter(c => c.ejecutado && c.exit !== 0 && c.rojo_en_base).map(c => c.cmd) : []
 
 // ---------- Resultado ----------
 const todos = Object.keys(hallazgos).map(k => ({ ...hallazgos[k] }))
@@ -383,6 +462,10 @@ else if (!ev.arranca) motivo = 'el producto no arranca'
 else if (!ev.limpio) motivo = 'se evaluó con cambios sin commitear'
 else if (bloqueantes.length) motivo = `hallazgos que bloquean: ${bloqueantes.join(', ')}`
 else if (congelados.size) motivo = `ficheros congelados modificados: ${[...congelados].join(', ')}`
+else if (verificacion.length && !checks) motivo = 'los checks del repo no devolvieron resultado'
+else if (checks && checks.commit !== ev.commit) motivo = `los checks corrieron sobre ${checks.commit || 'un commit sin nombrar'}, no sobre el evaluado`
+else if (checksRojos.length) motivo = `checks del repo en rojo: ${checksRojos.join('; ')}`
+else if (checksSinCorrer.length) motivo = `checks del repo sin ejecutar: ${checksSinCorrer.join('; ')}`
 
 // Todo lo que el relanzamiento necesita saber. Sin evaluación propia, se devuelve la memoria recibida.
 const continuar = {
@@ -396,6 +479,7 @@ const continuar = {
 return {
   mergeable: !motivo,
   motivo,
+  skill,
   commit_evaluado: ev ? ev.commit : '',
   pasan: ev ? ids.length - fallos.length : null, // null = nadie lo evaluó
   total: ids.length,
@@ -408,6 +492,8 @@ return {
   bloqueantes,
   hallazgos: todos,
   invariantes,
+  checks: checks ? checks.resultados : [],
+  checks_rojos_en_base: checksRojosEnBase,
   continuar,
   replay: { activo: replay, rojos: rojosReplay, guiones_fragiles: [...fragiles] },
   tareas: hechas,
