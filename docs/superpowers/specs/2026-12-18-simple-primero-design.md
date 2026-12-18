@@ -56,8 +56,9 @@ sitios la reformulan en una o dos frases adaptadas a su lector.
 
 ### brainstorm (`plugins/exo/skills/brainstorm/SKILL.md`)
 
-1. § Enfoques / § Tamaño del trabajo: la línea es obligatoria antes de aprobar
-   un diseño; en la spec va dentro de la parte **Enfoques**. Incluye la
+1. Párrafo «Enfoques» del § Proceso y § Tamaño del trabajo (l. 109, parte
+   **Enfoques** de la spec): la línea es obligatoria antes de aprobar un
+   diseño; en la spec va dentro de la parte **Enfoques**. Incluye la
    condición de instrumento/gate (eval frente a flujo diario).
 2. La línea 159 «YAGNI: quita features innecesarias de todo diseño.» se
    sustituye por la regla (no se suma).
@@ -77,7 +78,7 @@ sitios la reformulan en una o dos frases adaptadas a su lector.
 
 6. «Apunta más alto de lo que la idea pide literalmente…» se reescribe como
    «ambición en la apuesta, la construcción mínima que la prueba» en los tres
-   sitios: `SKILL.md` § Terreno (l. 48), `campana.md` (l. 4-5) y el prompt del
+   sitios: `SKILL.md` § Terreno (l. 48), `campana.md` (l. 4-6, partido en dos líneas) y el prompt del
    planner en `workflows/plan.js` (l. 202). El divergente no cambia.
 7. Carril pequeño, paso 2 (brief): lleva la línea; si lo construido es un
    instrumento, media frase con su coste diario.
@@ -113,7 +114,9 @@ sitios la reformulan en una o dos frases adaptadas a su lector.
     `return` (hoy solo lleva `mas_debil`, `prueba`, `resultado_prueba`,
     `aplicados`, `sin_aplicar`). Ausente significa «no encontré ninguna».
 16. `build.js`, `briefTarea` (l. 158, «Decide tú lo que el brief no fija»):
-    frase de cambios mínimos, sin extras no pedidos.
+    frase de cambios mínimos, sin extras no pedidos. Va en `briefTarea`, no
+    en `LIMITES_EJECUTOR`: este lleva límites de seguridad y lo vigila
+    `limites_ok`; la frase es de alcance, no un límite.
 17. `build.js`, `cierre` del arreglo y rediseño (l. 367): «el arreglo no añade
     más de lo que la causa exige».
 
@@ -126,8 +129,10 @@ sitios la reformulan en una o dos frases adaptadas a su lector.
 
 ### Versión
 
-19. Subir `version` en `plugins/exo/.claude-plugin/plugin.json` y
-    `plugins/exo/.codex-plugin/plugin.json` (minor).
+19. Subir `version` de 1.43.0 a 1.44.0 en los tres ficheros que
+    `scripts/test-versiones.sh` exige iguales:
+    `plugins/exo/.claude-plugin/plugin.json`,
+    `plugins/exo/.codex-plugin/plugin.json` y `.claude-plugin/marketplace.json`.
 
 ## Enfoques
 
@@ -208,11 +213,15 @@ Sin telemetría de cumplimiento: el instrumento es leer artefactos reales.
 
 ## Testing
 
-- Los cambios son prosa y dos campos de schema. Tests nuevos solo si cazan
-  algo que la suite no caza: que `plan.js` rechaza un plan sin `simple` y que
-  `contraste` lleva `mas_simple` cuando el ataque lo devuelve, si el repo
-  tiene cómo correr `plan.js` contra un agente simulado; si no, verificación
-  con un run en sandbox.
+- Los cambios son prosa y dos campos de schema. `plan.js` se prueba con
+  `plugins/exo/scripts/test-fabrica-workflows.sh` (sandbox sin agentes,
+  `sandbox.mjs`, en CI). El sandbox rellena las respuestas desde el schema y
+  no valida los guiones contra él, así que «se rechaza un plan sin `simple`»
+  lo haría el runtime real y no es testeable ahí. Tests:
+  - `simple` está en `PLAN.required`;
+  - con un guion de ataque que trae `mas_simple`, el `return` lo lleva en
+    `contraste` y no en `aplicados` (falla si el script lo aplica como
+    cambio). Se añaden `simple` y `mas_simple` a los guiones del sandbox.
 - Los checks existentes (`check-skill-refs.sh`, `check-prosa-cli.sh`, el de
   versión del plugin) deben seguir en verde.
 
