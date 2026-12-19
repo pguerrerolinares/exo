@@ -490,3 +490,25 @@ fn credencial_real_junto_a_referencia_sigue_en_a() {
         assert_eq!(nivel_a(&escanea(t)), 1, "{t}");
     }
 }
+
+// Review de #330: las exenciones no pueden tragarse una contraseña real con
+// forma de variable o de placeholder, ni una tarjeta contigua con un número delante.
+#[test]
+fn exenciones_no_tragan_contrasenas_con_forma_de_variable() {
+    for t in [
+        "postgres://admin:$uperS3cretPw2024@db",
+        "postgres://admin:PROD_DB_PASS_2024@db",
+        "postgres://admin:%Pr0dPass%@db",
+        "Authorization: Bearer AB12CD34EF56GH78_IJ90KL12MN34",
+    ] {
+        assert_eq!(nivel_a(&escanea(t)), 1, "{t}");
+    }
+}
+
+#[test]
+fn tarjeta_contigua_tras_un_numero_sigue_en_a() {
+    for p in 400..500 {
+        let t = format!("pedido {p} 4111111111111111");
+        assert_eq!(nivel_a(&escanea(&t)), 1, "{t}");
+    }
+}

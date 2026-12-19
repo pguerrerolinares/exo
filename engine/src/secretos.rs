@@ -65,18 +65,16 @@ static BEARER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\bBearer\s+([A-Za-z0-9._~+/=-]{20,})").expect("regex bearer válida")
 });
 /// Referencia a una variable (`$VAR`, `${VAR}`, `%VAR%`): la forma correcta de documentar
-/// dónde va el secreto, no el secreto.
+/// dónde va el secreto, no el secreto. Sin llaves, solo en mayúsculas (convención de variable
+/// de entorno): `$uperS3cretPw2024` o `%Pr0dPass%` son contraseñas que empiezan por `$`/`%`.
 static REFERENCIA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"^(?:\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\}|%[A-Za-z_][A-Za-z0-9_]*%)$",
-    )
-    .expect("regex de referencia válida")
+    Regex::new(r"^(?:\$[A-Z_][A-Z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\}|%[A-Z_][A-Z0-9_]*%)$")
+        .expect("regex de referencia válida")
 });
-/// Placeholder: `<TOKEN>`, o mayúsculas y dígitos con algún `_` (`YOUR_API_KEY_HERE`). Una
-/// clave real no se escribe solo en mayúsculas con guiones bajos.
+/// Placeholder: `<TOKEN>`, o palabras en mayúsculas unidas por `_` y sin dígitos
+/// (`YOUR_API_KEY_HERE`). Con dígitos (`PROD_DB_PASS_2024`) puede ser una contraseña real.
 static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:<[^<>\s]+>|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)$")
-        .expect("regex de placeholder válida")
+    Regex::new(r"^(?:<[^<>\s]+>|[A-Z]+(?:_[A-Z]+)+)$").expect("regex de placeholder válida")
 });
 /// Contraseñas de juguete de la documentación (`postgres://user:password@localhost`).
 const CONTRASENAS_DE_JUGUETE: &[&str] = &["password", "pass", "secret", "changeme", "example"];
@@ -346,7 +344,12 @@ fn tarjetas(l: &str) -> Vec<bool> {
         }
         match hallada {
             Some(j) => {
-                n.push(j > i);
+                // `406 4111111111111111`: la ventana empieza en el 406, pero la tarjeta es
+                // contigua. Solo es «separada» si ningún run suyo es una tarjeta por sí solo.
+                let sola = (i..=j).any(|k| {
+                    es_tarjeta(&l[runs[k].0..runs[k].1]) && borde_ok(l, runs[k].0, runs[k].1)
+                });
+                n.push(j > i && !sola);
                 i = j + 1;
             }
             None => i += 1,

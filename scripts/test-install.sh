@@ -201,6 +201,9 @@ if EXO_FORCE=1 EXO_BASE_URL="$(file_url "$rel")" EXO_DIR="$dest" bash ./install.
 elif ! grep -q 'exo-bueno' "$dest/$bin"; then
   echo "test-install: FALLO — abortó pero pisó el binario previo" >&2
   fallos=1
+elif [ -e "$dest/.$bin.nuevo" ]; then
+  echo "test-install: FALLO — abortó pero dejó el binario de prueba en el destino" >&2
+  fallos=1
 elif ! grep -q 'GLIBC_2.43' "$TMP/noarranca.log"; then
   echo "test-install: FALLO — abortó sin enseñar el error del binario" >&2
   cat "$TMP/noarranca.log" >&2
