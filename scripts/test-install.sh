@@ -184,5 +184,30 @@ else
   fallos=1
 fi
 
+# --- Caso 8 (#274): el asset baja con checksum bueno pero no arranca en esta
+# máquina (p. ej. GLIBC_2.43 not found) -> aborta y el binario previo sigue
+# intacto. Antes se copiaba encima y luego se probaba --version.
+rel="$TMP/release-noarranca"; dest="$TMP/bin-noarranca"
+fabrica_release "$rel" '#!/bin/sh
+echo "version GLIBC_2.43 not found" >&2
+exit 1'
+mkdir -p "$dest"
+printf '#!/bin/sh\necho exo-bueno\n' > "$dest/$bin"
+chmod 0755 "$dest/$bin"
+# EXO_FORCE=1: el binario previo del fixture es un script y si no lo tomaría por wrapper.
+if EXO_FORCE=1 EXO_BASE_URL="$(file_url "$rel")" EXO_DIR="$dest" bash ./install.sh >"$TMP/noarranca.log" 2>&1; then
+  echo "test-install: FALLO — un binario que no arranca salió 0" >&2
+  fallos=1
+elif ! grep -q 'exo-bueno' "$dest/$bin"; then
+  echo "test-install: FALLO — abortó pero pisó el binario previo" >&2
+  fallos=1
+elif ! grep -q 'GLIBC_2.43' "$TMP/noarranca.log"; then
+  echo "test-install: FALLO — abortó sin enseñar el error del binario" >&2
+  cat "$TMP/noarranca.log" >&2
+  fallos=1
+else
+  echo "test-install: OK — un binario que no arranca aborta y deja el previo intacto"
+fi
+
 [ "$fallos" -eq 0 ] || { echo "test-install: hay fallos" >&2; exit 1; }
-echo "test-install: OK — los siete casos"
+echo "test-install: OK — los ocho casos"

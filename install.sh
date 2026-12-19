@@ -82,6 +82,16 @@ else
   exit 1
 fi
 
+# Igual que el checksum: el binario se prueba ANTES de copiar. Un asset que
+# no arranca en esta máquina (p. ej. `GLIBC_2.43 not found`, #274) no puede
+# pisar el exo que ya funcionaba: los hooks y el gate de la KB dependen de él.
+chmod 0755 "$tmp/$asset"
+if ! "$tmp/$asset" --version >"$tmp/version.log" 2>&1; then
+  echo "install: el binario descargado no arranca en esta máquina; $EXO_DIR/$bin no se toca:" >&2
+  cat "$tmp/version.log" >&2
+  exit 1
+fi
+
 mkdir -p "$EXO_DIR"
 cp "$tmp/$asset" "$EXO_DIR/$bin"
 chmod 0755 "$EXO_DIR/$bin"
