@@ -328,3 +328,20 @@ fn cada_escritura_en_la_kb_deja_su_marca_para_que_cada_tramo_la_vea() {
     assert_eq!(marcas, 2);
     assert!(e.centinela("dos", "kb-escrita"));
 }
+
+/// Retocar una nota que no es bitácora (una regla dura, un canon) no documenta la sesión: con
+/// la marca puesta, la sesión que construyó los guards de exo#332 se quedó sin apunte.
+#[test]
+fn un_retoque_del_canon_no_anula_el_apunte_de_la_sesion() {
+    let e = Entorno::nuevo();
+    e.edita("ret", &e.repo.join("src/guard.rs"));
+    e.edita("ret", &e.kb.join("core/reglas-duras.md"));
+    assert!(!e.marca_kb("ret"));
+    assert!(!e.centinela("ret", "kb-escrita"));
+
+    e.stop("ret", "Guards mergeados.", "1800");
+    e.hook("SessionEnd", &e.base("ret", "SessionEnd"));
+
+    let b = e.espera_bandeja("Guards mergeados.");
+    assert!(b.contains("src/guard.rs"), "{b}");
+}

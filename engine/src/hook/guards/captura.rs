@@ -95,14 +95,14 @@ fn canon(p: &Path) -> PathBuf {
         .unwrap_or_else(|_| p.to_path_buf())
 }
 
-fn bajo_kb(kb: &Path, cwd: &Path, ruta: &str) -> bool {
+fn bajo(dir: &Path, cwd: &Path, ruta: &str) -> bool {
     let p = Path::new(ruta);
     let abs = if p.is_absolute() {
         p.to_path_buf()
     } else {
         cwd.join(p)
     };
-    abs.starts_with(kb) || canon(&abs).starts_with(canon(kb))
+    abs.starts_with(dir) || canon(&abs).starts_with(canon(dir))
 }
 
 /// `exo write new|append` al inicio de algún tramo del comando completo (el journal lo trunca a 200 B).
@@ -117,7 +117,9 @@ fn invoca_exo_write(cmd: &str) -> bool {
     })
 }
 
-/// `PostToolUse`: una sesión que escribió en la KB a mano no necesita borrador automático.
+/// `PostToolUse`: una sesión que se documentó a mano (bitácora o `exo write`) no necesita apunte
+/// automático. Editar otra nota de la KB no cuenta: retocar una regla no documenta la sesión, y
+/// un apunte de más es más barato que una sesión perdida.
 pub fn marca_kb(ev: &Evento, en: &Entorno) {
     if ev.kind != EventoKind::PostToolUse || ev.session_id.is_empty() {
         return;
@@ -126,7 +128,8 @@ pub fn marca_kb(ev: &Evento, en: &Entorno) {
     let escribio = match tool.clase {
         Clase::FileEdit => captura::kb_de(en).is_some_and(|kb| {
             let cwd = crate::hook::runner::cwd_de(ev);
-            tool.paths.iter().any(|p| bajo_kb(&kb, &cwd, p))
+            let bitacoras = kb.join("log");
+            tool.paths.iter().any(|p| bajo(&bitacoras, &cwd, p))
         }),
         Clase::Shell => tool.command.as_deref().is_some_and(invoca_exo_write),
         _ => false,
