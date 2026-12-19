@@ -13,13 +13,22 @@ use crate::hook::reflex::registra;
 use regex::Regex;
 use std::sync::LazyLock;
 
-const RAZON: &str = "Reflejo estado-compartido: este git muta estado que otra sesión puede estar usando (el stash es uno por repo y lo comparten todos los worktrees; `checkout --`, `restore`, `reset --hard` y `clean -f` pisan el árbol de trabajo). Para limpiar, comparar o falsar usa un worktree propio, `git diff`, `git show <rev>:<ruta>` o un commit WIP. Si es lo que el usuario pidió, confírmalo.";
+const RAZON: &str = "reflejo estado-compartido. Este git muta estado que otra sesión puede estar usando (el stash es uno por repo y lo comparten todos los worktrees; `checkout --`, `restore`, `reset --hard` y `clean -f` pisan el árbol de trabajo). Para limpiar, comparar o falsar usa un worktree propio, `git diff`, `git show <rev>:<ruta>` o un commit WIP. Si es lo que el usuario pidió, confírmalo.";
 
 static SEPARADORES: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"&&|\|\||[;|&\n()]").expect("regex válida"));
+/// `$(…)` y `` `…` `` sin anidar: se colapsan a un token antes de partir, para que
+/// `git -C "$(git rev-parse --show-toplevel)" stash` siga siendo un `git … stash`.
+static SUSTITUCION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\$\([^()]*\)").expect("regex válida"));
 static ASIGNACION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*=").expect("regex válida"));
-const ENVOLTORIOS: &[&str] = &["sudo", "env", "command", "time", "nohup", "exec"];
+/// Lo que puede ir delante de `git` en posición de comando: envoltorios y palabras reservadas.
+const ENVOLTORIOS: &[&str] = &[
+    "sudo", "env", "command", "time", "nohup", "exec", "then", "do", "else", "elif", "!", "{",
+];
+/// Opciones globales de git que consumen el argumento siguiente.
+const CON_ARGUMENTO: &[&str] = &["-C", "-c", "--git-dir", "--work-tree", "--namespace"];
 
 fn tokens(seg: &str) -> Vec<String> {
     seg.split_whitespace()
@@ -38,7 +47,7 @@ fn args_git(t: &[String]) -> Option<&[String]> {
     }
     i += 1;
     while i < t.len() && t[i].starts_with('-') {
-        i += if matches!(t[i].as_str(), "-C" | "-c") {
+        i += if CON_ARGUMENTO.contains(&t[i].as_str()) {
             2
         } else {
             1
@@ -83,12 +92,21 @@ pub fn estado_compartido(ev: &Evento, en: &Entorno) -> Decision {
     let Some(cmd) = tool.command.as_deref() else {
         return Decision::Allow;
     };
-    let pide = SEPARADORES
-        .split(cmd)
-        .any(|seg| args_git(&tokens(seg)).is_some_and(muta));
-    if !pide {
-        return Decision::Allow;
+    let mut plano = cmd.to_string();
+    loop {
+        let sig = SUSTITUCION.replace_all(&plano, "SUST").into_owned();
+        if sig == plano {
+            break;
+        }
+        plano = sig;
     }
+    let Some(seg) = SEPARADORES
+        .split(&plano.replace('`', ";"))
+        .find(|seg| args_git(&tokens(seg)).is_some_and(muta))
+        .map(|s| s.trim().to_string())
+    else {
+        return Decision::Allow;
+    };
     registra(en, "estado-compartido-ask", ev, cmd);
-    Decision::Ask(RAZON.into())
+    Decision::Ask(format!("`{seg}`: {RAZON}"))
 }

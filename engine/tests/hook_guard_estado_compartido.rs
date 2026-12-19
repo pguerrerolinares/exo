@@ -68,9 +68,21 @@ fn pide_confirmacion_ante_lo_que_muta_estado_compartido() {
         "FOO=1 git stash",
         "git status\ngit reset --hard",
         "git commit -m x || git stash",
+        "git -C \"$(git rev-parse --show-toplevel)\" stash",
+        "git -C $(pwd) reset --hard",
+        "for f in a b; do git checkout -- \"$f\"; done",
+        "if true; then git stash; fi",
+        "! git stash",
+        "(git stash)",
+        "git --git-dir /r/.git stash",
+        "x=`git stash`",
     ] {
         match decide(cmd) {
             Decision::Ask(r) => {
+                assert!(
+                    r.contains("`git "),
+                    "{cmd}: la razón nombra el comando: {r}"
+                );
                 assert!(
                     r.contains("worktree"),
                     "{cmd}: la razón nombra la alternativa: {r}"

@@ -185,6 +185,38 @@ fn el_reflex_log_no_guarda_el_valor_aunque_otro_guard_anote_el_comando() {
     assert!(!out.contains(&gh()), "{out}");
 }
 
+/// PEM, nivel B y tarjeta tampoco quedan en claro cuando otro guard anota el comando.
+#[test]
+fn el_reflex_log_no_guarda_pem_ni_nivel_b_ni_tarjeta() {
+    let cuerpo = format!("MIIE{}", "owIBAAKCAQEAu1SU".repeat(4));
+    let pem = format!(
+        "printf '%s' \"-----BEGIN RSA {} KEY-----\n{cuerpo}\n-----END RSA {} KEY-----\" > k\ngit stash",
+        "PRIVATE", "PRIVATE"
+    );
+    let tarjeta = format!("{}{}", "41111111", "11111111");
+    for (cmd, valor) in [
+        (pem, cuerpo.clone()),
+        (
+            "mysql --password hunter2hunter2xyz9 db; git stash".to_string(),
+            "hunter2hunter2xyz9".to_string(),
+        ),
+        (
+            format!("echo {tarjeta} > c; git reset --hard"),
+            tarjeta.clone(),
+        ),
+    ] {
+        let d = tempfile::tempdir().unwrap();
+        let en = entorno(&d);
+        let stdin = json!({"session_id":"s","cwd":"/srv/r","hook_event_name":"PreToolUse",
+            "tool_name":"Bash","tool_input":{"command": cmd}})
+        .to_string();
+        exo::hook::runner::ejecutar(&en, "claude", "PreToolUse", None, stdin.as_bytes());
+        let log = std::fs::read_to_string(&en.reflex_log).unwrap();
+        assert!(log.contains("estado-compartido-ask"), "{log}");
+        assert!(!log.contains(&valor), "{cmd}\n{log}");
+    }
+}
+
 #[test]
 fn nivel_b_solo_informa() {
     let e = ev(
