@@ -207,6 +207,37 @@ fn escanea_linea(l: &str, siguiente: Option<&str>, n: usize) -> Vec<Hallazgo> {
     hs
 }
 
+/// Reglas de prefijo (forma inequívoca de clave): las únicas que el guard del harness deniega.
+pub fn es_prefijo(regla: &str) -> bool {
+    regla == "private-key" || PREFIJOS.iter().any(|(n, _)| *n == regla)
+}
+
+/// El texto con cada clave de prefijo, Bearer/JWT y contraseña de URL sustituida por su
+/// muestra enmascarada. Para lo que se registra (reflex-log, journal): un comando con un
+/// secreto no deja el valor en disco aunque otro guard lo anote entero.
+pub fn redacta(texto: &str) -> String {
+    let mut t = texto.to_string();
+    for (_, re) in PREFIJOS.iter() {
+        t = re
+            .replace_all(&t, |c: &regex::Captures| enmascara(&c[0]))
+            .into_owned();
+    }
+    t = BEARER
+        .replace_all(&t, |c: &regex::Captures| enmascara(&c[0]))
+        .into_owned();
+    t = JWT
+        .replace_all(&t, |c: &regex::Captures| enmascara(&c[0]))
+        .into_owned();
+    URL_CREDENCIALES
+        .replace_all(&t, |c: &regex::Captures| {
+            let m = c.get(1).expect("grupo 1");
+            let todo = &c[0];
+            let ini = m.start() - c.get(0).expect("grupo 0").start();
+            format!("{}***{}", &todo[..ini], &todo[ini + m.len()..])
+        })
+        .into_owned()
+}
+
 fn enmascara(valor: &str) -> String {
     let cabeza: String = valor.chars().take(4).collect();
     format!("{cabeza}…({})", valor.chars().count())
