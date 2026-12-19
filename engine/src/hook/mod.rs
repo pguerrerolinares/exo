@@ -6,3 +6,4 @@ pub mod journal;
 pub mod matriz;
 pub mod reflex;
 pub mod runner;
+pub mod shell_literal;

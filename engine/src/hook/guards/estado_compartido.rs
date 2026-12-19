@@ -4,12 +4,14 @@
 //! `clean -f`). `Ask` y no `Deny`: a veces es justo lo que el usuario pidió.
 //!
 //! Heurística por segmento de shell, no un parser: `git` tiene que ir en posición de comando
-//! (tras asignaciones `VAR=x` o `sudo`/`env`/`command`/`time`/`nohup`). Un separador dentro de
-//! comillas parte el segmento igual: un `git stash` citado tras `;` en un mensaje pide
-//! confirmación de más (cuesta un clic), y `echo "git stash"` no la pide.
+//! (tras asignaciones `VAR=x` o `sudo`/`env`/`command`/`time`/`nohup`). En Bash se descarta antes
+//! el texto que no se ejecuta (`shell_literal`): comillas, comentarios y heredocs que solo citan
+//! el comando no piden confirmación. En PowerShell, un separador entre comillas aún parte el
+//! segmento y puede pedirla de más.
 
 use crate::hook::evento::{Clase, Decision, Entorno, Evento};
 use crate::hook::reflex::registra;
+use crate::hook::shell_literal::{CITADO, sin_texto_literal};
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -95,7 +97,10 @@ pub fn estado_compartido(ev: &Evento, en: &Entorno) -> Decision {
     let Some(cmd) = tool.command.as_deref() else {
         return Decision::Allow;
     };
-    let mut plano = cmd.to_string();
+    let literal = (tool.nombre != "PowerShell")
+        .then(|| sin_texto_literal(cmd))
+        .flatten();
+    let mut plano = literal.unwrap_or_else(|| cmd.to_string());
     let mut textos = vec![];
     loop {
         let mut dentro = vec![];
@@ -118,7 +123,7 @@ pub fn estado_compartido(ev: &Evento, en: &Entorno) -> Decision {
         .iter()
         .flat_map(|t| SEPARADORES.split(t))
         .find(|seg| args_git(&tokens(seg)).is_some_and(muta))
-        .map(|s| s.trim().replace(MARCADOR, "$(…)"))
+        .map(|s| s.trim().replace(MARCADOR, "$(…)").replace(CITADO, "…"))
     else {
         return Decision::Allow;
     };
