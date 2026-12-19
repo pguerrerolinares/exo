@@ -133,6 +133,14 @@ jobs:
       - name: El gate de jq/CRLF es falsable
         if: always()
         run: bash scripts/test-check-jq-crlf.sh
+      # Reglas duras P4 y P6: ningún hook lee `exit_code` (no existe en
+      # PostToolUse:Bash) ni lanza `cmd &` sin redirigir stdin, stdout y stderr.
+      - name: Hooks sin exit_code ni `cmd &` sin redirigir (P4, P6)
+        if: always()
+        run: bash scripts/check-hooks-lint.sh
+      - name: El lint de hooks es falsable
+        if: always()
+        run: bash scripts/test-check-hooks-lint.sh
       - name: upstream-sync — la reconciliación del ledger es falsable
         if: always()
         run: bash scripts/test-upstream-reconcile.sh
