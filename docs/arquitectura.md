@@ -558,7 +558,7 @@ rompe lo que instrumenta, para medir falsos positivos a posteriori. No son
 | Inyección a subagentes | `SubagentStart` | `subagent-inject.sh` | **Inyecta** el bloque por perfil (§4.1) | 3.072 B |
 | Captura de sesión | `Stop`, `SessionEnd`, `SessionStart`; `PostToolUse` | `exo hook claude <evento>` | **Efecto lateral** (guards captura, captura-cierre, captura-arranque, marca-kb): ver el flujo bajo la tabla | – |
 | Reindexado | `Stop` | `exo hook <h> Stop` | **Efecto lateral** (guard `Index`): lanza `exo index` desacoplado (`process_group(0)` en Unix, `DETACHED_PROCESS` en Windows) para sobrevivir al kill del process group; no habla con el agente | – |
-| Testigo y recordatorio | `Stop` | `document-remind.sh` | **Aviso** (`systemMessage`): el testigo de reglas (§4.2) y el recordatorio de `/document` si hubo trabajo real. El texto depende de los centinelas de captura: con captura activa anuncia el apunte automático, con la KB ya escrita a mano calla; deja `document-remind` en el reflex-log con `variante=clasico\|captura\|callado` | 1 por sesión cada uno |
+| Testigo y recordatorio | `Stop` | `document-remind.sh` | **Aviso** (`systemMessage`): el testigo de reglas (§4.2) y el recordatorio de `/document` si hubo trabajo real. El texto depende de los centinelas de captura: con captura activa anuncia el apunte automático, con la sesión ya documentada a mano (`kb-escrita.ok`) calla; deja `document-remind` en el reflex-log con `variante=clasico\|captura\|callado` | 1 por sesión cada uno |
 | Despertar de olas SDD | `Stop` | `sdd-wake-guard.sh` | **Block**: con un ledger SDD tocado en las últimas 6 h, tareas de fondo vivas y ningún cron, bloquea el cierre y pide un `CronCreate` one-shot (`skills/orchestrate/despertar.md`). Cubre un hueco del harness: el aviso de fin de una tarea de fondo de un teammate idle no reinvoca a nadie | No en subagentes; no si `stop_hook_active` |
 | Delegar decisión | `Stop` | `delegar-decision.sh` | **Block**: si el último texto del turno es propuesta + «¿te parece?» y no hubo `Agent`/`Task` en el segmento, pide lanzar el consultor o el ejecutor, o en modo libre decidir y dejar el `Ruling`. Si la pregunta es del usuario, el cierre empieza por `[reserva: externo\|irreversible\|re-scope\|hecho-del-usuario\|pedido]` | 1 bloqueo por mensaje humano; sin mensaje humano (`-p`/SDK), el segundo Stop (`stop_hook_active`) pasa |
 | Fondo propio de subagente | `SubagentStop` | `subagent-bg-guard.sh` | **Block**: un subagente no termina con tareas de fondo propias vivas; la lista le pide `TaskStop` o reportar BLOCKED | No si `stop_hook_active` |
@@ -583,9 +583,11 @@ del repo del cwd, alcanzables desde `HEAD`, dentro del tramo (cubre el trabajo
 hecho solo por shell, que el journal no permite reconocer: corta los comandos a
 200 B); con el cwd en la propia KB esos commits son memoria manual. Un tramo sin
 trabajo con comandos de shell queda con razón `solo-shell`, contado aparte. El
-guard marca-kb anota una marca `kb-escrita` en el journal por cada escritura en
-la KB (el barrendero la busca por tramo) y deja `kb-escrita.ok` junto al journal
-la primera vez. `exo captura tasa` lee `memoria-log.jsonl` (una línea
+guard marca-kb anota una marca `kb-escrita` en el journal por cada edición bajo
+`log/` de la KB o `exo write new|append` (el barrendero la busca por tramo, y un
+tramo marcado es memoria manual, sin apunte) y deja `kb-escrita.ok` junto al
+journal la primera vez. Editar otra nota de la KB (una regla, un canon) no marca:
+no documenta la sesión, y antes le quitaba el apunte. `exo captura tasa` lee `memoria-log.jsonl` (una línea
 por sesión, con denominador «sesiones con trabajo» y numerador «con memoria»)
 y también mide con la captura apagada, de modo que da la línea base. La
 consolidación al canon es de `/distill` (paso 3b): lee los apuntes añadidos
