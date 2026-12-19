@@ -101,8 +101,12 @@ enum Comando {
     /// sale con 0.
     Ratchet(ArgsRatchet),
     /// Busca secretos en las notas `.md` de la KB: tokens de GitHub, GitLab,
-    /// Slack, AWS y `sk-`, claves privadas PEM y números de tarjeta (nivel A,
-    /// bloquea), más asignaciones tipo `password=` (nivel B, solo aviso). Sale
+    /// Slack, AWS y `sk-`, claves privadas PEM, credenciales en URL, `Bearer`
+    /// y números de tarjeta (nivel A, bloquea), más asignaciones tipo
+    /// `password=` y tarjetas escritas en grupos sin palabra de pago al lado
+    /// (nivel B, solo aviso). Una referencia (`$VAR`, `${VAR}`, `%VAR%`), un
+    /// placeholder (`<TOKEN>`, `YOUR_KEY_HERE`) o una credencial de juguete
+    /// (`postgres:postgres`, `user:password`) no cuentan como secreto. Sale
     /// con 0 si no hay nivel A (aunque haya avisos), con 3 si hay alguno y con
     /// 1 ante un error real. Nunca imprime el valor: solo ruta, línea, regla y
     /// una muestra enmascarada. Una línea con `exo:allow-secret` queda
