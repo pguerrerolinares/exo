@@ -54,7 +54,7 @@ payload() { # $1 evento, $2 tool ("" sin tool)
      agent_id:"", agent_type:"", source:"startup", prompt:"hola", stop_hook_active:false}
     + (if $tool == "" then {} else
         {tool_name:$tool,
-         tool_input:({Bash:{command:"ls"}, PowerShell:{command:"ls"},
+         tool_input:({Bash:{command:"git stash"}, PowerShell:{command:"git stash"},
                       Edit:{file_path:($cwd+"/a.txt"), old_string:"a", new_string:"b"},
                       Write:{file_path:($cwd+"/a.txt"), content:"a"},
                       Read:{file_path:($cwd+"/a.txt")},
@@ -81,9 +81,11 @@ corre() { # $1 comando, $2 payload, $3 modo
   fi
 }
 
+bytes_estado() { find "$T/base/state" -type f -exec cat {} + 2>/dev/null | wc -c; }
+
 # Recorre un hooks.json; devuelve el número de hooks que fallan P7.
 revisa() { # $1 hooks.json
-  local n=0 ev matcher cmd tool pl rc0 b0
+  local n=0 ev matcher cmd tool pl rc0 b0 antes
   # Separador \x1f: con tabulador, `read` colapsa el campo matcher vacío.
   while IFS=$'\x1f' read -r ev matcher cmd; do
     tool=""
@@ -96,7 +98,10 @@ revisa() { # $1 hooks.json
     cmd="${cmd% || exit 0}"
     pl="$(payload "$ev" "$tool")"
     mkdir -p "$T/home-base" "$T/home-ro" "$T/home-nx"
+    antes="$(bytes_estado)"
     corre "$cmd" "$pl" base; rc0=$rc; b0=$bloquea
+    # Con este payload el hook no escribe estado: su verde en ro/nx no ejercita el logging.
+    [ "$(bytes_estado)" != "$antes" ] || echo "NOTA: $ev/${tool:-*}: no escribió estado en base; ro/nx no ejercitan su logging: $cmd"
     for modo in ro nx; do
       corre "$cmd" "$pl" "$modo"
       if [ "$rc" -eq 0 ] && [ "$bloquea" = "$b0" ]; then

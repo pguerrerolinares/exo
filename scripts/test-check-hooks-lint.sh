@@ -56,6 +56,22 @@ corre 'echo "a & b"'
 verde p6_amp_en_medio_pasa
 corre 'sleep 5 & # sin redirigir'
 rojo p6_con_comentario_detras P6
+corre 'sleep 5 & disown'
+rojo p6_disown P6
+corre '(sleep 5 &)'
+rojo p6_subshell P6
+corre 'sleep 5 & pid=$!'
+rojo p6_pid P6
+corre '{ sleep 5 & } 2>/dev/null'
+rojo p6_llaves P6
+corre 'exo index </dev/null >/dev/null 2>&1 & disown'
+verde p6_disown_redirigido_pasa
+corre 'a | b |& c; x >&2; y 2>&1 | z'
+verde p6_sin_background_pasa
+corre 'a && (exo i </dev/null >/dev/null 2>&1 &) && b'
+verde p6_subshell_redirigido_pasa
+corre 'n=$(( $? & 127 ))'
+verde p6_and_bit_a_bit_pasa
 
 # Alcance
 corre 'sleep 5 &' test-x.sh
