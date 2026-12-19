@@ -123,6 +123,54 @@ fn deja_pasar_lo_que_solo_lee_o_no_toca_el_arbol() {
 }
 
 #[test]
+fn el_texto_literal_no_pide_confirmacion() {
+    for cmd in [
+        // El brief de una fábrica que prohíbe `git stash`: dejó la sesión parada.
+        "cat > x.md <<'EOF'\nProhibido: `git stash`, `git clean -f`\nEOF\ngrep -n a b",
+        "cat > x.md <<'EOF'\ngit stash\nEOF",
+        "cat > x.md <<\"EOF\"\ngit stash\nEOF",
+        "cat > x.md <<\\EOF\ngit stash\nEOF",
+        "cat > x.md <<-'EOF'\n\tgit stash\n\tEOF",
+        "cat > x.md <<EOF\ngit stash\nno uses esto; git stash\nEOF",
+        "cat > run.sh <<'EOF'\ngit stash\nEOF",
+        "git commit -m \"$(cat <<'EOF'\nno hagas `git stash`; it's shared\ngit stash\nEOF\n)\"",
+        "gh pr create --body 'evita `git stash`; git reset --hard'",
+        "git commit -m 'titulo\n\ngit stash pide confirmación'",
+        "git commit -m \"titulo; git stash pide confirmación\"",
+        "echo \"evita \\`git stash\\`\"",
+        "ls # no uses; git stash",
+    ] {
+        assert_eq!(decide(cmd), Decision::Allow, "{cmd}");
+    }
+}
+
+#[test]
+fn el_texto_que_si_se_ejecuta_sigue_pidiendo() {
+    for cmd in [
+        "bash <<'EOF'\ngit stash\nEOF",
+        "cat <<'EOF' | sudo /bin/bash\ngit stash\nEOF",
+        "bash -c 'cd /r; git stash'",
+        "ssh h \"cd /r; git stash\"",
+        "cat > x.md <<EOF\nhoy: $(git stash)\nEOF",
+        "cat > x.md <<EOF\nhoy: `git stash`\nEOF",
+        "echo \"it's `git stash`\"",
+        // Lo que va detrás del texto literal no queda tapado por él.
+        "cat > x.md <<'EOF'\ndon't\nEOF\ngit stash",
+        "ls # don't\ngit stash",
+        "echo 'a' && git stash",
+        "echo $'it\\'s' ; git stash",
+        "cat <<< 'a'\ngit stash",
+        "x=$((1<<n))\ngit stash",
+        "git -C '/r;x' stash",
+        // Comillas o heredoc sin cerrar: no se descarta nada.
+        "echo 'a\ngit stash",
+        "cat <<'EOF'\ngit stash",
+    ] {
+        assert!(matches!(decide(cmd), Decision::Ask(_)), "{cmd}");
+    }
+}
+
+#[test]
 fn la_razon_muestra_la_sustitucion_y_no_un_marcador() {
     match decide("git -C \"$(git rev-parse --show-toplevel)\" stash") {
         Decision::Ask(r) => assert!(r.starts_with("`git -C \"$(…)\" stash`"), "{r}"),
