@@ -190,6 +190,13 @@ Arranca el producto y úsalo como lo usaría una persona: navegador, emulador o
 dispositivo, o la CLI real, según lo que sea. Receta y escenarios:
 [ACEPTACION]
 
+Si la receta o el STACK, LEEME, AGENTS o CLAUDE del producto declaran un
+arnés de E2E (sesión que arranca una vez, limpia entre recorridos y para al
+final; en bizkaia-now, android/scripts/sesion.sh), úsalo y no montes el
+tuyo: arranque una vez, reset antes de cada escenario, parada al final.
+Un rojo en la sesión compartida se repite una vez en frío con su modo
+aislado antes de contarlo.
+
 Recorre cada escenario de principio a fin, y prueba además entradas que
 deberían fallar para confirmar que fallan. Pasa solo si observaste lo que
 pide en el producto en marcha; leer el código o ver los tests en verde no
