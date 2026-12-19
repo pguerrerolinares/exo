@@ -17,10 +17,13 @@ const RAZON: &str = "reflejo estado-compartido. Este git muta estado que otra se
 
 static SEPARADORES: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"&&|\|\||[;|&\n()]").expect("regex válida"));
-/// `$(…)` y `` `…` `` sin anidar: se colapsan a un token antes de partir, para que
-/// `git -C "$(git rev-parse --show-toplevel)" stash` siga siendo un `git … stash`.
+/// `$(…)` y `` `…` `` sin anidar (de dentro afuera): cada una se colapsa a un marcador, para
+/// que `git -C "$(git rev-parse --show-toplevel)" stash` siga siendo un `git … stash`, y su
+/// contenido se mira aparte como un comando más (`out=$(git stash)` también pide). Los
+/// backticks se ejecutan también dentro de comillas dobles: no son un falso positivo.
 static SUSTITUCION: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\$\([^()]*\)").expect("regex válida"));
+    LazyLock::new(|| Regex::new(r"\$\([^()]*\)|`[^`]*`").expect("regex válida"));
+const MARCADOR: &str = "\u{1}";
 static ASIGNACION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*=").expect("regex válida"));
 /// Lo que puede ir delante de `git` en posición de comando: envoltorios y palabras reservadas.
@@ -93,17 +96,29 @@ pub fn estado_compartido(ev: &Evento, en: &Entorno) -> Decision {
         return Decision::Allow;
     };
     let mut plano = cmd.to_string();
+    let mut textos = vec![];
     loop {
-        let sig = SUSTITUCION.replace_all(&plano, "SUST").into_owned();
-        if sig == plano {
+        let mut dentro = vec![];
+        let sig = SUSTITUCION
+            .replace_all(&plano, |c: &regex::Captures| {
+                let m = &c[0];
+                let ini = if m.starts_with('$') { 2 } else { 1 };
+                dentro.push(m[ini..m.len() - 1].to_string());
+                MARCADOR
+            })
+            .into_owned();
+        if dentro.is_empty() {
             break;
         }
+        textos.extend(dentro);
         plano = sig;
     }
-    let Some(seg) = SEPARADORES
-        .split(&plano.replace('`', ";"))
+    textos.push(plano);
+    let Some(seg) = textos
+        .iter()
+        .flat_map(|t| SEPARADORES.split(t))
         .find(|seg| args_git(&tokens(seg)).is_some_and(muta))
-        .map(|s| s.trim().to_string())
+        .map(|s| s.trim().replace(MARCADOR, "$(…)"))
     else {
         return Decision::Allow;
     };

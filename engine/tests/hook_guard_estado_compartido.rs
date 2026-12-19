@@ -76,6 +76,10 @@ fn pide_confirmacion_ante_lo_que_muta_estado_compartido() {
         "(git stash)",
         "git --git-dir /r/.git stash",
         "x=`git stash`",
+        "out=$(git stash 2>&1)",
+        "echo $(git stash pop)",
+        "x=$(git reset --hard)",
+        "echo \"$(cd /r && git -C \"$(pwd)\" stash)\"",
     ] {
         match decide(cmd) {
             Decision::Ask(r) => {
@@ -112,8 +116,17 @@ fn deja_pasar_lo_que_solo_lee_o_no_toca_el_arbol() {
         "ls -la",
         "",
         "grep -rn 'git reset --hard' docs",
+        "x=$(git rev-parse HEAD); git log $x",
     ] {
         assert_eq!(decide(cmd), Decision::Allow, "{cmd}");
+    }
+}
+
+#[test]
+fn la_razon_muestra_la_sustitucion_y_no_un_marcador() {
+    match decide("git -C \"$(git rev-parse --show-toplevel)\" stash") {
+        Decision::Ask(r) => assert!(r.starts_with("`git -C \"$(…)\" stash`"), "{r}"),
+        otra => panic!("{otra:?}"),
     }
 }
 

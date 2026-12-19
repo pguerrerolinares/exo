@@ -212,8 +212,8 @@ pub fn es_prefijo(regla: &str) -> bool {
     regla == "private-key" || PREFIJOS.iter().any(|(n, _)| *n == regla)
 }
 
-/// El texto con cada línea que `escanea` marca (nivel A o B, con o sin la marca de escape)
-/// sustituida por `[redactado: <reglas>]`, y cada bloque PEM de BEGIN a END entero. Para lo
+/// El texto con cada línea que `escanea` marca en nivel A (con o sin la marca de escape)
+/// sustituida por `[redactado: <reglas>]`, el valor de cada asignación de nivel B por `***`, y cada bloque PEM de BEGIN a END entero. Para lo
 /// que se registra (reflex-log, journal): un comando con un secreto no deja el valor en disco
 /// aunque otro guard lo anote entero. Pierde la línea, no solo el valor: el log no es sitio
 /// para reconstruir el comando.
@@ -233,6 +233,23 @@ pub fn redacta(texto: &str) -> String {
         let hs = escanea_linea(l, lineas.get(i + 1).copied(), i + 1);
         if hs.is_empty() {
             salida.push(l.to_string());
+        } else if hs.iter().all(|h| h.nivel == Nivel::B) {
+            // Nivel B es siempre una asignación: basta el valor, y el resto del comando sigue
+            // legible para quien lee el journal (verify busca ahí el `cargo test`).
+            salida.push(
+                ASIGNACION
+                    .replace_all(l, |c: &regex::Captures| {
+                        let v = c.get(1).expect("grupo 1");
+                        let base = c.get(0).expect("grupo 0").start();
+                        let todo = &c[0];
+                        format!(
+                            "{}***{}",
+                            &todo[..v.start() - base],
+                            &todo[v.end() - base..]
+                        )
+                    })
+                    .into_owned(),
+            );
         } else {
             let mut reglas: Vec<&str> = hs.iter().map(|h| h.regla).collect();
             reglas.dedup();

@@ -217,6 +217,14 @@ fn el_reflex_log_no_guarda_pem_ni_nivel_b_ni_tarjeta() {
     }
 }
 
+/// verify lee el comando del journal: una asignación de nivel B redacta el valor, no la línea.
+#[test]
+fn redacta_nivel_b_conserva_el_comando() {
+    let r = exo::secretos::redacta("TOKEN_FILE=/home/u/.config/app/token.json cargo test");
+    assert!(r.contains("cargo test"), "{r}");
+    assert!(!r.contains("token.json"), "{r}");
+}
+
 #[test]
 fn nivel_b_solo_informa() {
     let e = ev(
