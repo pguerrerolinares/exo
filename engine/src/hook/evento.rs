@@ -145,6 +145,8 @@ pub struct Evento {
 pub enum Decision {
     Allow,
     Deny(String),
+    /// Pide confirmación al usuario antes de correr la tool (Claude: `permissionDecision: ask`).
+    Ask(String),
     Rewrite {
         input: Value,
         razon: String,
@@ -183,12 +185,13 @@ pub fn clasifica(nombre: &str, input: &Value) -> (Clase, Option<String>, Vec<Str
     }
 }
 
-/// Precedencia Block > Deny > Rewrite > Steer = Avisa > Allow; las razones del mismo
+/// Precedencia Block > Deny > Ask > Rewrite > Steer = Avisa > Allow; las razones del mismo
 /// rango se concatenan con línea en blanco. Steer y Avisa comparten rango: si hay
 /// Steer, los Avisa se le añaden tras un salto de línea (una sola `Decision`).
 pub fn combinar(ds: Vec<Decision>) -> Decision {
     let mut block = vec![];
     let mut deny = vec![];
+    let mut ask = vec![];
     let mut steer = vec![];
     let mut avisa = vec![];
     let mut rewrite = None;
@@ -196,6 +199,7 @@ pub fn combinar(ds: Vec<Decision>) -> Decision {
         match d {
             Decision::Block(r) => block.push(r),
             Decision::Deny(r) => deny.push(r),
+            Decision::Ask(r) => ask.push(r),
             Decision::Steer(r) => steer.push(r),
             Decision::Avisa(r) => avisa.push(r),
             Decision::Rewrite { .. } if rewrite.is_none() => rewrite = Some(d),
@@ -206,6 +210,8 @@ pub fn combinar(ds: Vec<Decision>) -> Decision {
         Decision::Block(block.join("\n\n"))
     } else if !deny.is_empty() {
         Decision::Deny(deny.join("\n\n"))
+    } else if !ask.is_empty() {
+        Decision::Ask(ask.join("\n\n"))
     } else if let Some(r) = rewrite {
         r
     } else if !steer.is_empty() {

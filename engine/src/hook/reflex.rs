@@ -30,7 +30,8 @@ pub fn registra(en: &Entorno, reflex: &str, ev: &Evento, payload: &str) {
         "agent_id": ev.agent_id,
         "agent_type": ev.agent_type,
         "tool": ev.tool.as_ref().map_or("", |t| t.nombre.as_str()),
-        "payload": prefijo(payload, PAYLOAD_MAX),
+        // Redacta antes de truncar: un corte a mitad de clave la haría irreconocible.
+        "payload": prefijo(&crate::secretos::redacta(payload), PAYLOAD_MAX),
     });
     let _ = (|| -> std::io::Result<()> {
         if let Some(p) = en.reflex_log.parent() {

@@ -133,6 +133,14 @@ jobs:
       - name: El gate de jq/CRLF es falsable
         if: always()
         run: bash scripts/test-check-jq-crlf.sh
+      # Reglas duras P4 y P6: ningún hook lee `exit_code` (no existe en
+      # PostToolUse:Bash) ni lanza `cmd &` sin redirigir stdin, stdout y stderr.
+      - name: Hooks sin exit_code ni `cmd &` sin redirigir (P4, P6)
+        if: always()
+        run: bash scripts/check-hooks-lint.sh
+      - name: El lint de hooks es falsable
+        if: always()
+        run: bash scripts/test-check-hooks-lint.sh
       - name: upstream-sync — la reconciliación del ledger es falsable
         if: always()
         run: bash scripts/test-upstream-reconcile.sh
@@ -315,6 +323,12 @@ jobs:
       - name: Acuerdo de rutas de estado Rust/bash/TS
         if: always()
         run: bash scripts/test-state-acuerdo.sh
+      # Regla dura P7: cada hook de hooks.json sale con 0 y no bloquea cuando
+      # el state dir o el log no se pueden escribir. Usa el binario debug que
+      # `test-contrato-ci.sh` acaba de compilar; el runner no es root.
+      - name: Ningún hook falla sin state dir ni log escribibles (P7)
+        if: always()
+        run: bash scripts/test-hooks-ro.sh
       # Subcomandos y flags de `exo` citados en la prosa del plugin contra
       # `--help` del binario debug que `test-contrato-ci.sh` acaba de compilar.
       - name: La prosa del plugin solo cita subcomandos y flags que existen

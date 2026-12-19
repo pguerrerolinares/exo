@@ -21,6 +21,8 @@ pub enum Guard {
     CapturaCierre,
     CapturaArranque,
     MarcaKb,
+    EstadoCompartido,
+    Secretos,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,7 +37,7 @@ pub enum Soporte {
     NoSoportado(&'static str),
 }
 
-pub const GUARDS: [Guard; 17] = [
+pub const GUARDS: [Guard; 19] = [
     Guard::GitC,
     Guard::ZeroResiduo,
     Guard::Verify,
@@ -53,6 +55,8 @@ pub const GUARDS: [Guard; 17] = [
     Guard::CapturaCierre,
     Guard::CapturaArranque,
     Guard::MarcaKb,
+    Guard::EstadoCompartido,
+    Guard::Secretos,
 ];
 
 impl Guard {
@@ -76,14 +80,19 @@ impl Guard {
             Guard::CapturaCierre => "captura-cierre",
             Guard::CapturaArranque => "captura-arranque",
             Guard::MarcaKb => "marca-kb",
+            Guard::EstadoCompartido => "estado-compartido",
+            Guard::Secretos => "secretos",
         }
     }
 
     pub fn evento(&self) -> EventoKind {
         match self {
-            Guard::GitC | Guard::ZeroResiduo | Guard::Verify | Guard::SearchFirst => {
-                EventoKind::PreToolUse
-            }
+            Guard::GitC
+            | Guard::ZeroResiduo
+            | Guard::Verify
+            | Guard::SearchFirst
+            | Guard::EstadoCompartido
+            | Guard::Secretos => EventoKind::PreToolUse,
             Guard::Index | Guard::Captura => EventoKind::Stop,
             Guard::CapturaCierre => EventoKind::SessionEnd,
             Guard::MarcaKb => EventoKind::PostToolUse,
@@ -111,10 +120,18 @@ impl Guard {
     /// Los guards que no actúan sobre una tool devuelven vacío.
     pub fn tools(&self, h: Harness) -> &'static [&'static str] {
         match (self, h) {
-            (Guard::GitC | Guard::ZeroResiduo | Guard::Verify, Harness::Claude) => {
-                &["Bash", "PowerShell"]
+            (
+                Guard::GitC | Guard::ZeroResiduo | Guard::Verify | Guard::EstadoCompartido,
+                Harness::Claude,
+            ) => &["Bash", "PowerShell"],
+            (
+                Guard::GitC | Guard::ZeroResiduo | Guard::Verify | Guard::EstadoCompartido,
+                Harness::Codex,
+            ) => &["Bash"],
+            (Guard::Secretos, Harness::Claude) => {
+                &["Bash", "PowerShell", "Edit", "Write", "NotebookEdit"]
             }
-            (Guard::GitC | Guard::ZeroResiduo | Guard::Verify, Harness::Codex) => &["Bash"],
+            (Guard::Secretos, Harness::Codex) => &["Bash", "apply_patch"],
             (Guard::SearchFirst, Harness::Claude) => {
                 &["Agent", "Task", "Edit", "Write", "NotebookEdit"]
             }
@@ -148,7 +165,8 @@ impl Guard {
     pub fn decisiones(&self) -> &'static [&'static str] {
         match self {
             Guard::GitC => &["Rewrite", "Allow"],
-            Guard::ZeroResiduo => &["Deny", "Allow"],
+            Guard::ZeroResiduo | Guard::Secretos => &["Deny", "Allow"],
+            Guard::EstadoCompartido => &["Ask", "Allow"],
             Guard::Verify => &["Allow"],
             Guard::SearchFirst => &["Deny", "Steer", "Allow"],
             Guard::Compromiso => &["Steer", "Allow"],
@@ -207,6 +225,12 @@ pub fn soporte(g: Guard, h: Harness) -> Soporte {
         (Guard::CapturaCierre, Harness::Claude) => Soporte::Documentado(
             "SessionEnd documentado, sin observar en el golden 2.1.317: si no llega, promueve la ociosidad",
         ),
+        (Guard::EstadoCompartido, Harness::Claude) => Soporte::Soportado,
+        // Codex rechaza `permissionDecision: ask`: el adapter lo baja a `additionalContext`.
+        (Guard::EstadoCompartido, Harness::Codex) => {
+            Soporte::Degradado("sin ask en Codex: aviso al modelo, no confirmación")
+        }
+        (Guard::Secretos, _) => Soporte::Soportado,
         (Guard::CapturaCierre, Harness::Codex) => {
             Soporte::NoSoportado("no emite SessionEnd: promueve el barrendero por ociosidad")
         }

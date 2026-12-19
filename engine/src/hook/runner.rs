@@ -5,12 +5,14 @@ use super::evento::{Decision, Entorno, Evento, EventoKind, Harness, combinar};
 use super::guards::{
     captura::{captura, captura_arranque, captura_cierre, marca_kb},
     compromiso::compromiso,
+    estado_compartido::estado_compartido,
     git_c::git_c,
     index::index,
     recall::{FALLBACK, Fragmentos, compone_claude, reafirmacion, recall_contrato},
     recall_avisos::{gate_pendiente, superpowers},
     reglas::{engine_stale, plazo_git, registra_skip, reglas_testigo, resuelve_reglas},
     search_first::search_first,
+    secretos::secretos,
     verify::verify,
     zero_residuo::zero_residuo,
 };
@@ -71,6 +73,8 @@ fn corre_guard(g: Guard, ev: &Evento, en: &Entorno) -> Decision {
             Guard::ZeroResiduo => zero_residuo(ev, en),
             Guard::Verify => verify(ev, en),
             Guard::SearchFirst => search_first(ev, en),
+            Guard::EstadoCompartido => estado_compartido(ev, en),
+            Guard::Secretos => secretos(ev, en),
             _ => Decision::Allow,
         },
         Decision::Allow,

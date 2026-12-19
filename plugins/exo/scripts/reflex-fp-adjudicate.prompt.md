@@ -74,6 +74,23 @@ qué hizo el agente justo después del aviso (¿lo aplicó? ¿lo ignoró con raz
     sabía (p.ej. commit inicial de un repo nuevo sin residuo posible). Dado que es
     warn-only, este FP tiene coste bajo — el agente puede ignorarlo.
 
+- **`estado-compartido-ask`** — pide confirmación en `PreToolUse:Bash`/`PowerShell` ante
+  `git stash` (salvo `list`/`show`), `checkout --`/`.`/`-f`, `restore` sin `--staged`,
+  `reset --hard` y `clean -f`.
+  - **TP**: el agente iba a mutar el stash o el árbol de trabajo para limpiar, comparar
+    o falsar, y un worktree propio, `git diff` o `git show <rev>:<ruta>` bastaban.
+  - **FP**: el patrón iba como **dato** (mensaje de commit, heredoc, cadena citada tras
+    un `;`), o el usuario había pedido esa operación en ese repo.
+
+- **`secretos-deny`** — deniega en `PreToolUse` (Bash/PowerShell/Write/Edit/NotebookEdit)
+  una clave de forma inequívoca de `secretos.rs` (prefijos y PEM). El payload solo trae
+  regla, línea y muestra enmascarada. `secretos-b` (URL con credenciales, Bearer/JWT,
+  tarjeta, asignación genérica) y `secretos-permitida` (la marca silenció la línea) solo
+  se registran.
+  - **TP**: el comando o el fichero llevaba una credencial real.
+  - **FP**: un fixture, un ejemplo de documentación o un valor de prueba sin la marca
+    `exo:allow-secret`.
+
 ## Salida
 
 Devuelve, por reflejo:

@@ -133,7 +133,7 @@ fn escribe(
             .tool
             .as_ref()
             .and_then(|t| t.command.as_deref())
-            .map(trunca_utf8)
+            .map(|c| trunca_utf8(&crate::secretos::redacta(c)))
             .unwrap_or_default(),
         paths: ev
             .tool

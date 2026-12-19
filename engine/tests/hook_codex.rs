@@ -44,6 +44,7 @@ fn decisiones() -> Vec<Decision> {
     vec![
         Decision::Allow,
         Decision::Deny("no".into()),
+        Decision::Ask("a".into()),
         Decision::Rewrite {
             input: json!({"command":"ls"}),
             razon: "r".into(),
@@ -237,6 +238,18 @@ fn schemas() {
     }
     let s = schema("PreToolUse");
     assert!(!s.is_valid(&json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","extra":1}})));
+}
+
+/// El parser de Codex rechaza `permissionDecision: ask` (el schema del fixture sí lo admite):
+/// un Ask se baja a contexto, nunca sale como ask.
+#[test]
+fn ask_nunca_sale_como_ask_en_codex() {
+    for k in EVENTOS {
+        let texto = render(&Decision::Ask("a".into()), &ev(k));
+        assert!(!texto.contains("permissionDecision"), "{k}: {texto}");
+    }
+    let pre = render(&Decision::Ask("a".into()), &ev("PreToolUse"));
+    assert!(pre.contains("additionalContext"), "{pre}");
 }
 
 #[test]
