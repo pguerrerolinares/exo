@@ -9,8 +9,7 @@ agente cuando la necesita: al empezar la sesión y cuando busca.
 cual (MIT). Funciona y se prueba en Linux y Windows, pero lo decide un
 solo usuario: sin promesa de estabilidad ni soporte.
 
-**En diapositivas:** [qué es exo y cómo funciona cada skill](https://claude.ai/artifact/33HZ1MjKXJu7b19mow4JMv),
-explicado con diagramas y sin jerga.
+**En diapositivas:** [qué es exo y cómo funciona cada skill](https://claude.ai/artifact/33HZ1MjKXJu7b19mow4JMv).
 
 ## Qué problema resuelve
 
