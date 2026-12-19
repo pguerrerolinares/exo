@@ -71,10 +71,10 @@ static REFERENCIA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:\$[A-Z_][A-Z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\}|%[A-Z_][A-Z0-9_]*%)$")
         .expect("regex de referencia válida")
 });
-/// Placeholder: `<TOKEN>`, o palabras en mayúsculas unidas por `_` y sin dígitos
-/// (`YOUR_API_KEY_HERE`). Con dígitos (`PROD_DB_PASS_2024`) puede ser una contraseña real.
+/// Placeholder: `<TOKEN>`/`<your-token>` o palabras en mayúsculas unidas por `_`, siempre sin
+/// dígitos (`YOUR_API_KEY_HERE`). Con dígitos (`PROD_DB_PASS_2024`) puede ser una contraseña real.
 static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:<[^<>\s]+>|[A-Z]+(?:_[A-Z]+)+)$").expect("regex de placeholder válida")
+    Regex::new(r"^(?:<[A-Za-z][A-Za-z_-]*>|[A-Z]+(?:_[A-Z]+)+)$").expect("regex de placeholder válida")
 });
 /// Contraseñas de juguete de la documentación (`postgres://user:password@localhost`).
 const CONTRASENAS_DE_JUGUETE: &[&str] = &["password", "pass", "secret", "changeme", "example"];

@@ -499,6 +499,7 @@ fn exenciones_no_tragan_contrasenas_con_forma_de_variable() {
         "postgres://admin:$uperS3cretPw2024@db",
         "postgres://admin:PROD_DB_PASS_2024@db",
         "postgres://admin:%Pr0dPass%@db",
+        "postgres://admin:<S3cr3tPw2024>@db",
         "Authorization: Bearer AB12CD34EF56GH78_IJ90KL12MN34",
     ] {
         assert_eq!(nivel_a(&escanea(t)), 1, "{t}");
