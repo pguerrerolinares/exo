@@ -457,10 +457,13 @@ regla en 3/40 tareas y costaba +22 % de tokens de entrada
 (`exo search` y el guard search-first de `exo hook`).
 
 **Perfiles de `SubagentStart`.** Reciben reglas solo los perfiles `reducido` y
-`ejecucion`. El tope de 3.072 B es único: las reglas se llevan lo que dejan la
-cabecera, la doctrina (cap propio de 800 B, intocable), los encabezados y el
-canario de medición. Si no caben, se recortan primero las globales y solo
-después las de proyecto, y queda un evento `inject-rules-truncated`.
+`ejecucion`. El tope de 3.072 B es único y las reglas van primero: se llevan
+lo que dejan la cabecera y el canario de medición, y la doctrina o los
+`## Cores` se quedan con lo que sobre, recortados por líneas enteras (evento
+`inject-truncated`). Antes era al revés, y un `## Cores` largo dejaba al
+ejecutor con 1 de 15 reglas (#278). Si ni así caben, se recortan primero las
+globales y solo después las de proyecto, y queda un evento
+`inject-rules-truncated`, que vigila `/distill` (paso 1b).
 
 | Perfil | `agent_type` | Con reglas | Sin reglas |
 |---|---|---|---|
