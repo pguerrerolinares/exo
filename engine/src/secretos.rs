@@ -58,10 +58,35 @@ static PEM_CABECERA: LazyLock<Regex> = LazyLock::new(|| {
 static BASE64_LINEA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9+/=]{20,}$").expect("regex base64 válida"));
 static URL_CREDENCIALES: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@]+:([^\s/@]{3,})@").expect("regex de URL válida")
+    Regex::new(r"(?i)\b[a-z][a-z0-9+.-]*://([^\s/:@]+):([^\s/@]{3,})@")
+        .expect("regex de URL válida")
 });
 static BEARER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{20,}").expect("regex bearer válida")
+    Regex::new(r"(?i)\bBearer\s+([A-Za-z0-9._~+/=-]{20,})").expect("regex bearer válida")
+});
+/// Referencia a una variable (`$VAR`, `${VAR}`, `%VAR%`): la forma correcta de documentar
+/// dónde va el secreto, no el secreto.
+static REFERENCIA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(?:\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\}|%[A-Za-z_][A-Za-z0-9_]*%)$",
+    )
+    .expect("regex de referencia válida")
+});
+/// Placeholder: `<TOKEN>`, o mayúsculas y dígitos con algún `_` (`YOUR_API_KEY_HERE`). Una
+/// clave real no se escribe solo en mayúsculas con guiones bajos.
+static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:<[^<>\s]+>|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)$")
+        .expect("regex de placeholder válida")
+});
+/// Contraseñas de juguete de la documentación (`postgres://user:password@localhost`).
+const CONTRASENAS_DE_JUGUETE: &[&str] = &["password", "pass", "secret", "changeme", "example"];
+/// Palabras que dicen que unos dígitos separados son una tarjeta. Sin ellas, «4096 1024 2048
+/// 5121» que pasa Luhn por azar es nivel B; una tarjeta contigua sigue en A sin contexto.
+static CONTEXTO_TARJETA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)card|tarjeta|visa|mastercard|amex|cr[eé]dito|credit|pago|payment|\bpan\b|\bcc\b|cvv",
+    )
+    .expect("regex de contexto de tarjeta válida")
 });
 static JWT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?-u:\b)eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
@@ -176,7 +201,12 @@ fn escanea_linea(l: &str, siguiente: Option<&str>, n: usize) -> Vec<Hallazgo> {
         push(&mut hs, "private-key", Nivel::A, "private-key".to_string());
     }
     for c in URL_CREDENCIALES.captures_iter(l) {
-        if !es_valor_trivial(&c[1]) {
+        let (usuario, clave) = (&c[1], &c[2]);
+        let juguete = clave.eq_ignore_ascii_case(usuario)
+            || CONTRASENAS_DE_JUGUETE
+                .iter()
+                .any(|j| clave.eq_ignore_ascii_case(j));
+        if !juguete && !es_valor_trivial(clave) {
             push(
                 &mut hs,
                 "url-credentials",
@@ -185,14 +215,21 @@ fn escanea_linea(l: &str, siguiente: Option<&str>, n: usize) -> Vec<Hallazgo> {
             );
         }
     }
-    if BEARER.is_match(l) || JWT.is_match(l) {
+    let bearer = BEARER.captures_iter(l).any(|c| !es_valor_trivial(&c[1]));
+    if bearer || JWT.is_match(l) {
         push(&mut hs, "bearer-jwt", Nivel::A, "bearer-jwt".to_string());
     }
-    for _ in 0..cuenta_tarjetas(l) {
-        push(&mut hs, "card-number", Nivel::A, "card-number".to_string());
+    let contexto = CONTEXTO_TARJETA.is_match(l);
+    for separada in tarjetas(l) {
+        let nivel = if separada && !contexto {
+            Nivel::B
+        } else {
+            Nivel::A
+        };
+        push(&mut hs, "card-number", nivel, "card-number".to_string());
     }
     // Con un nivel A en la línea, el B sería el mismo secreto dicho dos veces.
-    if hs.is_empty() {
+    if !hs.iter().any(|h| h.nivel == Nivel::A) {
         for c in ASIGNACION.captures_iter(l) {
             if !es_valor_trivial(&c[1]) {
                 push(
@@ -233,8 +270,8 @@ pub fn redacta(texto: &str) -> String {
         let hs = escanea_linea(l, lineas.get(i + 1).copied(), i + 1);
         if hs.is_empty() {
             salida.push(l.to_string());
-        } else if hs.iter().all(|h| h.nivel == Nivel::B) {
-            // Nivel B es siempre una asignación: basta el valor, y el resto del comando sigue
+        } else if hs.iter().all(|h| h.regla == "generic-assignment") {
+            // Una asignación: basta el valor, y el resto del comando sigue
             // legible para quien lee el journal (verify busca ahí el `cargo test`).
             salida.push(
                 ASIGNACION
@@ -264,8 +301,12 @@ fn enmascara(valor: &str) -> String {
     format!("{cabeza}…({})", valor.chars().count())
 }
 
-/// Hash (hex ≥ 32), UUID o cadena de ≤ 2 símbolos distintos (`xxxxxxxx`).
+/// Hash (hex ≥ 32), UUID, cadena de ≤ 2 símbolos distintos (`xxxxxxxx`), referencia a una
+/// variable o placeholder (issue 330).
 fn es_valor_trivial(v: &str) -> bool {
+    if REFERENCIA.is_match(v) || PLACEHOLDER.is_match(v) {
+        return true;
+    }
     let mut distintos: Vec<char> = v.chars().collect();
     distintos.sort_unstable();
     distintos.dedup();
@@ -280,11 +321,11 @@ fn es_valor_trivial(v: &str) -> bool {
 /// Runs de dígitos separados por un único espacio o guion, en cualquier
 /// subventana de runs: «pedido 12 4111 1111 1111 1111» no esconde la tarjeta.
 /// Un run pegado a alfanumérico, o precedido de `.`/`,` (mantisa de un
-/// float), no es candidato.
-fn cuenta_tarjetas(l: &str) -> usize {
+/// float), no es candidato. Por cada tarjeta, si sus dígitos iban separados.
+fn tarjetas(l: &str) -> Vec<bool> {
     let runs: Vec<(usize, usize)> = DIGITOS.find_iter(l).map(|m| (m.start(), m.end())).collect();
     let b = l.as_bytes();
-    let mut n = 0;
+    let mut n = Vec::new();
     let mut i = 0;
     while i < runs.len() {
         let mut digitos = String::new();
@@ -305,7 +346,7 @@ fn cuenta_tarjetas(l: &str) -> usize {
         }
         match hallada {
             Some(j) => {
-                n += 1;
+                n.push(j > i);
                 i = j + 1;
             }
             None => i += 1,
