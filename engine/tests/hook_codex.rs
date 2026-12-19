@@ -44,6 +44,7 @@ fn decisiones() -> Vec<Decision> {
     vec![
         Decision::Allow,
         Decision::Deny("no".into()),
+        Decision::Ask("a".into()),
         Decision::Rewrite {
             input: json!({"command":"ls"}),
             razon: "r".into(),

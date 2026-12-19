@@ -55,6 +55,12 @@ pub fn render(d: &Decision, ev: &Evento) -> String {
             "permissionDecisionReason": r,
         }})
         .to_string(),
+        Decision::Ask(r) => json!({"hookSpecificOutput":{
+            "hookEventName": nombre,
+            "permissionDecision": "ask",
+            "permissionDecisionReason": r,
+        }})
+        .to_string(),
         Decision::Rewrite { input, razon } => {
             let mut actualizado = ev
                 .tool

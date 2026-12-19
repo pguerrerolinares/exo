@@ -138,6 +138,10 @@ pub fn render(d: &Decision, ev: &Evento) -> String {
             }})
         }
         Decision::Rewrite { .. } => json!({}),
+        // Codex rechaza `permissionDecision: ask` (spec multi-harness §adapters): se degrada a
+        // contexto para el modelo, nunca a deny (bloquearía lo que el usuario sí quiere).
+        Decision::Ask(m) if admite_contexto(&ev.kind) => contexto(m),
+        Decision::Ask(_) => json!({}),
         Decision::Steer(m) if admite_contexto(&ev.kind) => contexto(m),
         Decision::Steer(_) => json!({}),
         // `codex exec` no pinta `systemMessage`: la línea va también al contexto.

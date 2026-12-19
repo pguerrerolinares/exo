@@ -14,6 +14,7 @@ fn decision(nombre: &str) -> Decision {
         "Steer" => Decision::Steer("r".into()),
         "Block" => Decision::Block("r".into()),
         "Avisa" => Decision::Avisa("r".into()),
+        "Ask" => Decision::Ask("r".into()),
         otro => panic!("decisión desconocida en la matriz: {otro}"),
     }
 }
@@ -155,7 +156,9 @@ fn eventos_de_los_guards_nuevos() {
     assert_eq!(ev(Guard::CapturaCierre), EventoKind::SessionEnd);
     assert_eq!(ev(Guard::CapturaArranque), EventoKind::SessionStart);
     assert_eq!(ev(Guard::MarcaKb), EventoKind::PostToolUse);
-    assert_eq!(GUARDS.len(), 17);
+    assert_eq!(ev(Guard::EstadoCompartido), EventoKind::PreToolUse);
+    assert_eq!(ev(Guard::Secretos), EventoKind::PreToolUse);
+    assert_eq!(GUARDS.len(), 19);
     for g in [
         Guard::RecallContrato,
         Guard::RecallCompact,
