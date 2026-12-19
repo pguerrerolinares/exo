@@ -80,6 +80,17 @@ solo mientras kbx y exo convivían contra el mismo schema,
   reconocida (p.ej. README/metodología) seguirá apareciendo alta en `stale`
   (es advisory) — no es bug.
 - Chequea inject-failed E inject-abstained en reflex-log.jsonl (jq 'select(.reflex=="inject-failed" or .reflex=="inject-abstained")'): >0 sostenido = componedor roto en silencio o payloads sin agent_type — never-break no puede significar semanas sin inyección (spec transporte §7).
+- Chequea `inject-rules-truncated` (`jq -r 'select(.reflex=="inject-rules-truncated") | .payload'`,
+  payload `rules_cut=<n> total=<m>`): un subagente arrancó sin todas las reglas
+  duras. Las reglas ya van antes que la doctrina y los Cores en el tope de
+  3.072 B, así que si salta es que las reglas solas no caben. >0 sostenido:
+  el repo de esas sesiones (`session_id` → `~/.claude/projects/*/<id>.jsonl`)
+  tiene demasiadas reglas o reglas demasiado largas; pasa
+  `exo rules --cwd <repo> --json`, y propón cuáles salen o se acortan con la
+  rúbrica de `document/routing.md`. Nunca subas el tope.
+  `inject-truncated` (`lines_cut=<n> budget=<b>`) es lo contrario: cedió la
+  doctrina o los Cores ante las reglas. Es informativo; solo importa si con
+  las reglas ya no queda ni la línea de `## Cores`.
 - Chequea también `recall-fallback` con `reason=truncated`
   (`jq 'select(.reflex=="recall-fallback" and (.detail|test("truncated")))'`).
   Cada uno es un arranque servido incompleto. Chequea además `recall-truncated`

@@ -89,3 +89,30 @@ fn lineas_anadidas_staged_fichero_nuevo_y_ruta_con_espacios() {
         ]
     );
 }
+
+// issue 291: sin `-z` git entrecomilla los nombres no ASCII y el filtro `.md`
+// los descartaba; sin `--relative` una KB en subdirectorio daba rutas que no
+// resuelven contra ella.
+#[test]
+fn md_staged_nota_con_tilde_y_raya() {
+    let d = repo();
+    std::fs::write(d.path().join("base.md"), "x\n").unwrap();
+    commitea(d.path());
+    std::fs::write(d.path().join("año — nota.md"), "hola\n").unwrap();
+    git(d.path(), &["add", "-A"]);
+    let v = exo::gitx::md_staged(d.path()).unwrap();
+    assert_eq!(v, vec!["año — nota.md".to_string()]);
+}
+
+#[test]
+fn md_staged_kb_en_subdirectorio_da_rutas_relativas() {
+    let d = repo();
+    std::fs::create_dir_all(d.path().join("kb/sub")).unwrap();
+    std::fs::write(d.path().join("kb/base.md"), "x\n").unwrap();
+    commitea(d.path());
+    std::fs::write(d.path().join("kb/sub/n.md"), "hola\n").unwrap();
+    std::fs::write(d.path().join("fuera.md"), "hola\n").unwrap();
+    git(d.path(), &["add", "-A"]);
+    let v = exo::gitx::md_staged(&d.path().join("kb")).unwrap();
+    assert_eq!(v, vec!["sub/n.md".to_string()]);
+}

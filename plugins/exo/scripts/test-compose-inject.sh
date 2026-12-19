@@ -656,8 +656,8 @@ CWDX=(--cwd "$TMP/repo-x")
 }
 
 # Caso 19: reglas que no caben ⇒ bloque entero ≤3072B por reglas enteras, aviso
-# con cuántas faltan, evento inject-rules-truncated, y la doctrina (cap propio
-# de 800B) no se recorta para dejar sitio.
+# con cuántas faltan y evento inject-rules-truncated. La doctrina cede ante las
+# reglas (#278): su recorte deja su propio inject-truncated.
 {
   : > "$REFLEX_LOG_FILE"
   OUT19="$(reglas_run general-purpose largo "${CWDX[@]}")"
@@ -665,10 +665,10 @@ CWDX=(--cwd "$TMP/repo-x")
   SB="$(printf '%s' "$OUT19" | wc -c)"
   if [ "$SB" -le 3072 ] && contains "$SECC" "reglas más no caben aquí" \
      && grep -q 'inject-rules-truncated' "$REFLEX_LOG_FILE" \
-     && contains "$OUT19" "FRAGMENTO_DOCTRINA_TEST" && contains "$OUT19" "Segunda línea de doctrina fixture"; then
-    pass "caso19: reglas largas ⇒ bloque ≤3072B, aviso, evento, doctrina intacta"
+     && grep -q '"inject-truncated"' "$REFLEX_LOG_FILE"; then
+    pass "caso19: reglas largas ⇒ bloque ≤3072B, aviso, evento, la doctrina cede con su evento"
   else
-    fail "caso19: reglas largas ⇒ bloque ≤3072B, aviso, evento, doctrina intacta" "sb=$SB secc=$SECC"
+    fail "caso19: reglas largas ⇒ bloque ≤3072B, aviso, evento, la doctrina cede con su evento" "sb=$SB secc=$SECC"
   fi
 }
 
@@ -776,7 +776,8 @@ n_eventos() { grep -c "\"reflex\":\"$1\"" "$REFLEX_LOG_FILE" 2>/dev/null || true
 }
 {
   : > "$REFLEX_LOG_FILE"
-  G="$(gen_reglas G 10 100)"; P="$(gen_reglas P 10 150)"
+  # 10×130 + 10×150 + encabezados no caben ni con el tope entero para las reglas.
+  G="$(gen_reglas G 10 130)"; P="$(gen_reglas P 10 150)"
   OUT="$(reglas_custom general-purpose ok "$G" "$P" "$SCRIPT_DIR/../agents/executor.md")"
   B="$(printf '%s' "$OUT" | wc -c)"
   NP=0; NG=0; for i in 0 1 2 3 4 5 6 7 8 9; do
@@ -836,8 +837,8 @@ n_eventos() { grep -c "\"reflex\":\"$1\"" "$REFLEX_LOG_FILE" 2>/dev/null || true
   if [ -z "$MALF" ]; then pass "caso_separador_exacto: reglas finas + canario ⇒ 3060..3072B en los 4 residuos"
   else fail "caso_separador_exacto: reglas finas + canario ⇒ 3060..3072B en los 4 residuos" "mal=$MALF"; fi
 }
-# I2: Cores enorme + reglas (reducido). El contenido no deja sitio: el bloque entero
-# sigue ≤3072B; y con holgura entre ~60B y un encabezado, solo sale el aviso.
+# I2: Cores enorme + reglas (reducido). El bloque entero sigue ≤3072B y, desde
+# #278, la regla entra siempre: son los Cores los que ceden.
 {
   KBC="$TMP/kb-cores"; mkdir -p "$KBC/core"
   mkcores() {  # mkcores <n lineas de 50B>
@@ -847,17 +848,16 @@ n_eventos() { grep -c "\"reflex\":\"$1\"" "$REFLEX_LOG_FILE" 2>/dev/null || true
       REFLEX_EXECUTOR_MD="$EXEC_MD" REFLEX_CANARY_FILE="$NO_CANARY" "$COMPOSE" --type exo:executor "${CWDX[@]}" 2>/dev/null; }
   mkcores 100
   OUTC="$(run_c)"; BC="$(printf '%s' "$OUTC" | wc -c)"
-  SOLO=0; MALC=""
+  MALC=""
   for n in $(seq 40 70); do
     mkcores "$n"; : > "$REFLEX_LOG_FILE"; O="$(run_c)"; b="$(printf '%s' "$O" | wc -c)"
     [ "$b" -le 3072 ] || MALC="$MALC n=$n:$b"
-    if contains "$O" "reglas más no caben aquí" && not_contains "$O" "## Reglas duras" \
-       && grep -q inject-rules-truncated "$REFLEX_LOG_FILE"; then SOLO=$((SOLO+1)); fi
+    { contains "$O" "- P1 regla" && ! grep -q inject-rules-truncated "$REFLEX_LOG_FILE"; } || MALC="$MALC n=$n:sin-regla"
   done
-  if [ "$BC" -le 3072 ] && [ -z "$MALC" ] && [ "$SOLO" -ge 1 ]; then
-    pass "caso_cores_grande_con_reglas: ≤3072B siempre; rama de solo aviso alcanzada ($SOLO veces)"
+  if [ "$BC" -le 3072 ] && contains "$OUTC" "- P1 regla" && [ -z "$MALC" ]; then
+    pass "caso_cores_grande_con_reglas: ≤3072B siempre y la regla entra entera"
   else
-    fail "caso_cores_grande_con_reglas: ≤3072B siempre; rama de solo aviso alcanzada" "bc=$BC mal=$MALC solo=$SOLO"
+    fail "caso_cores_grande_con_reglas: ≤3072B siempre y la regla entra entera" "bc=$BC mal=$MALC"
   fi
 }
 # caso_aplana_saltos: una regla con \n en el JSON sale en UNA línea `- `; si no, la
@@ -871,6 +871,32 @@ n_eventos() { grep -c "\"reflex\":\"$1\"" "$REFLEX_LOG_FILE" 2>/dev/null || true
     fail "caso_aplana_saltos: \\n dentro de una regla ⇒ una sola línea de lista (global y proyecto)" "out=$OUTF"
   fi
 }
+# caso_reglas_antes_que_cores (#278): 5+10 reglas de 150 B caben solas en el
+# tope, pero un `## Cores` largo (como el de una KB real, ~2,5 KB) las
+# recortaba porque su presupuesto se calculaba DESPUÉS de componer el resto.
+# Las reglas prevalecen: entran todas y lo que se recorta es la cola
+# (cores/doctrina), con su propio `inject-truncated`.
+KB_BIG="$TMP/kb-cores-largos"; mkdir -p "$KB_BIG/core"
+{
+  printf '# core-index\n\n## Cores (identidad y estado)\n'
+  for i in $(seq 1 30); do printf -- '- core/nota-%02d.md — %s\n' "$i" "$(printf 'y%.0s' $(seq 1 60))"; done
+} > "$KB_BIG/core/core-index.md"
+for t in exo:executor general-purpose; do
+  : > "$REFLEX_LOG_FILE"
+  OUT="$(FAKE_STATUS=ok FAKE_G="$(gen_reglas G 5 150)" FAKE_P="$(gen_reglas P 10 150)" FAKE_RULES_MODE=custom \
+    EXO_BIN="$FAKE_RULES_DIR/exo" EXO_KB="$KB_BIG" REFLEX_EXECUTOR_MD="$SCRIPT_DIR/../agents/executor.md" \
+    REFLEX_CANARY_FILE="$NO_CANARY" "$COMPOSE" --type "$t" "${CWDX[@]}" 2>/dev/null)"
+  B="$(printf '%s' "$OUT" | LC_ALL=C wc -c)"
+  N=0; for i in 0 1 2 3 4; do contains "$OUT" "- G$i " && N=$((N+1)); done
+  for i in 0 1 2 3 4 5 6 7 8 9; do contains "$OUT" "- P$i " && N=$((N+1)); done
+  if [ "$B" -le 3072 ] && [ "$N" -eq 15 ] && not_contains "$OUT" "no caben aquí" \
+     && [ "$(n_eventos inject-rules-truncated)" = 0 ] && [ "$(n_eventos inject-truncated)" = 1 ]; then
+    pass "caso_reglas_antes_que_cores ($t): las 15 reglas entran y se recorta la cola (bytes=$B)"
+  else
+    fail "caso_reglas_antes_que_cores ($t): las 15 reglas entran y se recorta la cola" \
+      "bytes=$B reglas=$N rules-ev=$(n_eventos inject-rules-truncated) tail-ev=$(n_eventos inject-truncated)"
+  fi
+done
 echo ""
 TOTAL=$((PASS+FAIL))
 echo "=== Resultado: ${PASS}/${TOTAL} pasaron ==="

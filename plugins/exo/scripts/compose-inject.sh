@@ -140,10 +140,13 @@ estado() {    # perfil reducido sin reglas: cores + rutas (sin doctrina)
   cores
   rutas
 }
-# Reglas duras (#116, #184): dos listas literales con su encabezado, globales
-# primero. El tope de 3072B es UNO para el bloque entero (el de SubagentStart);
-# las reglas reciben lo que dejan cabecera, doctrina (cap propio de 800B,
-# intocable), encabezados y canario. Si no caben se recorta por el final de las
+# Reglas duras (#116, #184, #278): dos listas literales con su encabezado,
+# globales primero. El tope de 3072B es UNO para el bloque entero (el de
+# SubagentStart); las reglas reciben lo que dejan cabecera y canario, y van
+# ANTES que el resto: cores, doctrina y rutas se quedan con lo que sobre,
+# recortados por líneas enteras en el cap final (evento `inject-truncated`).
+# Antes el resto se componía primero y un `## Cores` largo dejaba al ejecutor
+# con 1 de 15 reglas (#278). Si no caben se recorta por el final de las
 # globales y solo despues por el de las de proyecto (las del proyecto son las
 # mas especificas para el subagente). Sin --cwd, sin exo o error: nada
 # (never-break). Un skip del proyecto con globales sigue entregando las globales.
@@ -247,8 +250,9 @@ case "$PERFIL" in reducido|ejecucion) cargar_reglas ;; esac
 [ $((TG + TP)) -gt 0 ] && HAY_REGLAS=1
 compone_contenido
 blen "$CANARIO"; CANARIO_B=$BL
+# Solo cabecera (LLEN[0]) y canario por delante: el resto cede ante las reglas.
 # +2: el separador en blanco entre el bloque de reglas y el resto.
-REGLAS_PRESUPUESTO=$((TOPE - CANARIO_B - LB - 2))
+REGLAS_PRESUPUESTO=$((TOPE - CANARIO_B - LLEN[0] - 2))
 [ "$REGLAS_PRESUPUESTO" -lt 0 ] && REGLAS_PRESUPUESTO=0
 [ "$HAY_REGLAS" = 1 ] && bloque_reglas "$REGLAS_PRESUPUESTO"
 # F3.1: el cap final trunca por lineas enteras; contamos lineas antes/despues

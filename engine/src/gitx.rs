@@ -242,6 +242,13 @@ pub fn muestra_bytes(dir: &Path, objeto: &str) -> Result<Option<Vec<u8>>> {
 /// KB — igual que `walker::es_md`. La exclusión por directorio (`archive`,
 /// `.superpowers`, ...) sigue siendo cosa del llamador, que sí conoce
 /// `excluidos`.
+///
+/// `-z` y partir por NUL: sin él git entrecomilla y escapa en octal los
+/// nombres no ASCII (`"a\303\261o.md"`), el filtro `.md` los descartaba y
+/// el trinquete `--staged` no veía las notas con tildes (issue 291).
+/// `--relative`: con la KB en un subdirectorio del repo, las rutas salen
+/// relativas a `dir` (las que consume `git show :./<ruta>`) y lo de fuera de
+/// la KB no entra.
 pub fn md_staged(dir: &Path) -> Result<Vec<String>> {
     let salida = Command::new("git")
         .arg("-C")
@@ -250,7 +257,9 @@ pub fn md_staged(dir: &Path) -> Result<Vec<String>> {
             "diff",
             "--cached",
             "--no-renames",
+            "--relative",
             "--name-only",
+            "-z",
             "--diff-filter=ACMR",
         ])
         .env("LC_ALL", "C")
@@ -265,8 +274,7 @@ pub fn md_staged(dir: &Path) -> Result<Vec<String>> {
         );
     }
     Ok(String::from_utf8_lossy(&salida.stdout)
-        .lines()
-        .map(str::trim)
+        .split('\0')
         .filter(|l| !l.is_empty())
         .filter(|l| l.to_ascii_lowercase().ends_with(".md"))
         .map(str::to_string)
@@ -278,7 +286,7 @@ pub fn md_staged(dir: &Path) -> Result<Vec<String>> {
 ///
 /// Las rutas salen de `--name-only -z`, partidas por NUL: sin `-z` git
 /// entrecomilla y escapa en octal los nombres no ASCII, y esta KB está llena de
-/// tildes, `ñ` y rayas. No reutiliza `md_staged` por eso (issue 291).
+/// tildes, `ñ` y rayas (issue 291).
 ///
 /// `--relative`: la KB puede ser un subdirectorio del repo. Sin él git da las
 /// rutas desde la raíz del repo, el pathspec (relativo a `dir`) no casa y el

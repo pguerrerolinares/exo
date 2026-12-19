@@ -443,3 +443,73 @@ fn un_identificador_camelcase_con_digito_no_es_una_credencial() {
         assert!(!prosa_con_credencial(l), "{l}");
     }
 }
+
+// issue 330: falsos positivos de nivel A que bloqueaban `exo write` y el
+// pre-commit de la KB.
+#[test]
+fn referencias_placeholders_y_juguetes_no_son_nivel_a() {
+    for t in [
+        "git clone https://x-access-token:$GITHUB_TOKEN@github.com/o/r",
+        "psql postgres://${DB_USER}:${DB_PASS}@db/x",
+        "redis://default:${REDIS_PASSWORD}@host",
+        "postgres://postgres:postgres@localhost",
+        "Authorization: Bearer YOUR_ANTHROPIC_API_KEY_HERE",
+        "ids: 4096 1024 2048 5121",
+        "set URL=https://u:%DB_PASS%@host/x",
+        "curl https://bot:<TOKEN>@api.example.com",
+        "postgres://user:password@localhost/dev",
+    ] {
+        assert_eq!(nivel_a(&escanea(t)), 0, "{t}");
+    }
+}
+
+#[test]
+fn tarjeta_separada_sin_contexto_es_nivel_b_y_se_redacta() {
+    let e = escanea("ids: 4096 1024 2048 5121");
+    assert_eq!(reglas(&e), ["card-number"]);
+    assert!(matches!(e.hallazgos[0].nivel, Nivel::B));
+    assert!(!exo::secretos::redacta("ids: 4096 1024 2048 5121").contains("5121"));
+    // Con palabra de pago, o contigua, sigue en A.
+    for t in [
+        "tarjeta 4096 1024 2048 5121",
+        "visa: 4111-1111-1111-1111",
+        "4111111111111111",
+    ] {
+        assert_eq!(nivel_a(&escanea(t)), 1, "{t}");
+    }
+}
+
+#[test]
+fn credencial_real_junto_a_referencia_sigue_en_a() {
+    for t in [
+        "postgres://${DB_USER}:S3cr3tPassw0rd99@db/x",
+        "redis://default:Xk9$Rr2pQw@host",
+        "Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123",
+        "Authorization: Bearer YOUR_KEY_HERE_abcdefghijklmnop0123",
+    ] {
+        assert_eq!(nivel_a(&escanea(t)), 1, "{t}");
+    }
+}
+
+// Review de #330: las exenciones no pueden tragarse una contraseña real con
+// forma de variable o de placeholder, ni una tarjeta contigua con un número delante.
+#[test]
+fn exenciones_no_tragan_contrasenas_con_forma_de_variable() {
+    for t in [
+        "postgres://admin:$uperS3cretPw2024@db",
+        "postgres://admin:PROD_DB_PASS_2024@db",
+        "postgres://admin:%Pr0dPass%@db",
+        "postgres://admin:<S3cr3tPw2024>@db",
+        "Authorization: Bearer AB12CD34EF56GH78_IJ90KL12MN34",
+    ] {
+        assert_eq!(nivel_a(&escanea(t)), 1, "{t}");
+    }
+}
+
+#[test]
+fn tarjeta_contigua_tras_un_numero_sigue_en_a() {
+    for p in 400..500 {
+        let t = format!("pedido {p} 4111111111111111");
+        assert_eq!(nivel_a(&escanea(&t)), 1, "{t}");
+    }
+}

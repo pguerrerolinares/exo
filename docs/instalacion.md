@@ -65,6 +65,7 @@ dedicado al literal (`hook_fallback_binary`).
 |---|---|---|
 | `jq` | No lo instala: tiene que estar ya (`jq --version`) | Si no hay un jq real en el PATH, deja un `jq.exe` oficial (jq 1.7.1, SHA256 fijado en el script) junto a `exo.exe`; el alias de WindowsApps no cuenta como jq |
 | PATH | No lo toca: avisa si `~/.local/bin` no está | Antepone el directorio al PATH de **usuario**, conservando los `%VAR%` (REG_EXPAND_SZ) |
+| Binario que no arranca | Prueba `--version` del descargado ANTES de copiarlo: si falla (p. ej. `GLIBC_2.43 not found`), aborta con el error y deja intacto el `exo` previo | Copia y luego prueba `--version` (paridad pendiente: #333) |
 | superpowers | No lo toca: se desactiva a mano (§5) | Lo desactiva en el scope de usuario si está habilitado (`claude plugin disable <clave> --scope user`, nunca uninstall) y dice cómo revertirlo (`claude plugin enable <clave>`). Opt-out: `-KeepSuperpowers` o `EXO_DISABLE_SUPERPOWERS=0` (el entorno es lo que llega por `irm \| iex`). Sin `claude` en el PATH, imprime el comando y sigue |
 
 Variables que leen los instaladores:
@@ -465,6 +466,11 @@ Dos avisos honestos, ambos anotados en `docs/backlog.md`:
   `x86_64-unknown-linux-gnu` y `x86_64-pc-windows-msvc`; en macOS o en un
   Linux aarch64 toca compilar desde fuente. Los instaladores lo detectan y
   abortan diciéndolo, en vez de dejar un binario que no arranca.
+- **Binario Linux para glibc < 2.39.** El de la release se compila en
+  `ubuntu-24.04` y exige como mucho GLIBC_2.39 (Ubuntu 24.04, Debian 13);
+  el job de release falla si sube. No baja más porque el onnxruntime
+  precompilado que enlaza ya pide GLIBC_2.38. En una distro más vieja,
+  compila desde fuente (§3).
 - **Adoptar una KB que no sea de basic-memory.** `exo init` solo vuelca la
   semilla sobre una carpeta vacía o adopta una KB de basic-memory
   (`--from-basic-memory`). `exo init --force` permite volcar la semilla sobre

@@ -337,10 +337,15 @@ queda registrada (`forced: true`) para ser auditable.
 rechazan, antes de tocar disco, un cuerpo con un secreto reconocible
 (`engine/src/secretos.rs`, detector determinista sin entropía). Dos niveles:
 el **A** bloquea (`github-token`, `gitlab-token`, `slack-token`,
-`aws-access-key`, `sk-key`, `private-key`, `card-number`: prefijo conocido,
-cabecera PEM o tarjeta con Luhn válido); el **B** (`generic-assignment`, del
-tipo `password=valor`) no bloquea nunca, porque las reglas genéricas dan
-demasiados falsos positivos sobre prosa. Se informa en `exo secrets` (línea
+`aws-access-key`, `sk-key`, `private-key`, `url-credentials`, `bearer-jwt`,
+`card-number`: prefijo conocido, cabecera PEM, credencial en URL, Bearer/JWT o
+tarjeta con Luhn válido); el **B** (`generic-assignment`, del tipo
+`password=valor`, y `card-number` en grupos sin palabra de pago en la línea,
+que pasa Luhn por azar en listas de números) no bloquea nunca, porque las
+reglas genéricas dan demasiados falsos positivos sobre prosa. Una referencia
+(`$VAR`, `${VAR}`, `%VAR%`), un placeholder (`<TOKEN>`, `YOUR_KEY_HERE`) o una
+credencial de juguete (usuario = contraseña, `password`, `changeme`…) no es
+secreto (#330). Se informa en `exo secrets` (línea
 `aviso:` y recuento) y, con exit 0, el pre-commit lo reenvía a stderr (§3.8);
 `exo write` no lo avisa. Un nivel A sale con **exit 3** y `reason:
 "secret"` en el envelope, con `rule`, `line` y una muestra enmascarada; el
@@ -457,10 +462,13 @@ regla en 3/40 tareas y costaba +22 % de tokens de entrada
 (`exo search` y el guard search-first de `exo hook`).
 
 **Perfiles de `SubagentStart`.** Reciben reglas solo los perfiles `reducido` y
-`ejecucion`. El tope de 3.072 B es único: las reglas se llevan lo que dejan la
-cabecera, la doctrina (cap propio de 800 B, intocable), los encabezados y el
-canario de medición. Si no caben, se recortan primero las globales y solo
-después las de proyecto, y queda un evento `inject-rules-truncated`.
+`ejecucion`. El tope de 3.072 B es único y las reglas van primero: se llevan
+lo que dejan la cabecera y el canario de medición, y la doctrina o los
+`## Cores` se quedan con lo que sobre, recortados por líneas enteras (evento
+`inject-truncated`). Antes era al revés, y un `## Cores` largo dejaba al
+ejecutor con 1 de 15 reglas (#278). Si ni así caben, se recortan primero las
+globales y solo después las de proyecto, y queda un evento
+`inject-rules-truncated`, que vigila `/distill` (paso 1b).
 
 | Perfil | `agent_type` | Con reglas | Sin reglas |
 |---|---|---|---|

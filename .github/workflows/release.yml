@@ -59,7 +59,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # Runner FIJO, no ubuntu-latest (#274): el binario hereda la glibc
+          # del runner, y cuando ubuntu-latest saltó de imagen v0.14.0 pasó a
+          # exigir GLIBC_2.43. No baja a 22.04: el libonnxruntime.a
+          # precompilado que trae fastembed/ort importa __isoc23_strtol*
+          # (GLIBC_2.38) y no enlazaría contra la 2.35. Techo en el paso
+          # «Techo de GLIBC» de abajo; subirlo es una decisión, no una deriva.
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             bin: exo
           - os: windows-latest
@@ -89,6 +95,10 @@ jobs:
       - name: cargo build --release
         working-directory: engine
         run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Techo de GLIBC (2.39, Ubuntu 24.04)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash scripts/check-glibc-techo.sh "engine/target/${{ matrix.target }}/release/${{ matrix.bin }}" 2.39
       # Sin esto, un binario que compila pero no pasa la suite se publicaba
       # igual: `cargo build` no ejerce ni un test. El gate ya existe y ya se
       # demostró falsable (2026-08-27); se consume tal cual, ANTES de

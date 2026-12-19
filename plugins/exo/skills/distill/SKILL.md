@@ -101,7 +101,7 @@ Corre `$EXO_BIN budget --json` y `$EXO_BIN ratchet --kb $KB_ROOT --json`. exit 3
 
 ### 1b. Gate de deriva + priorización
 
-Corre `$EXO_BIN lint --json` y `$EXO_BIN stale --json`. Señales de inyección rota: `chequeos.md`.
+Corre `$EXO_BIN lint --json` y `$EXO_BIN stale --json`. Señales de inyección rota o incompleta (`inject-failed`, `inject-rules-truncated`, `recall-truncated`): `chequeos.md`.
 
 ### 1c. Cobertura de reglas duras
 
