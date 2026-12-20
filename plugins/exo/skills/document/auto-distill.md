@@ -127,5 +127,5 @@ duplica sin avisar), verifica que cada bloque quedó literal, borra el sidecar y
 commitea con rutas explícitas. Los sidecars que el padre no llegó a aplicar los
 recoge `/distill`, que también audita las líneas `Movido:` de los commits
 aterrizados. Una partición mecánica ya ejecutada es un commit más en main (`/distill` añade la
-hija a `[[core-index]]` si la madre está listada). Una propuesta de partición
+hija a `[[core-index]]` si la madre es `core`). Una propuesta de partición
 la ejecuta o descarta `/distill`.
