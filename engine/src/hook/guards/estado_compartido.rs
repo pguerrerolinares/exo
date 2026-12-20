@@ -72,7 +72,11 @@ fn muta(args: &[String]) -> bool {
         return false;
     };
     match sub.as_str() {
-        "stash" => !matches!(a.first().map(String::as_str), Some("list" | "show")),
+        // `create` solo escribe un commit suelto: ni la pila ni el árbol cambian.
+        "stash" => !matches!(
+            a.first().map(String::as_str),
+            Some("list" | "show" | "create")
+        ),
         "checkout" => a
             .iter()
             .any(|x| x == "--" || x == "." || x == "-f" || x == "--force"),
