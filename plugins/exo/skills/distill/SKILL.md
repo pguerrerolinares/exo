@@ -70,8 +70,8 @@ commit (desde el sidecar o la bitácora).
 
 - **Partición ya ejecutada** (línea `Hija:` en el commit): revisa el título de
   la hija con el test de `consolidacion.md` y que cada puntero `→ [[hija]]` de la
-  madre apunta a bloques literales en ella; lista la hija en `[[core-index]]`
-  si la madre está.
+  madre apunta a bloques literales en ella; si la madre es una nota `core`, lista la hija en
+  `[[core-index]]`; la hija de un proyecto la enlaza su ficha, no el índice.
 - **Propuesta de partición** (commit `--allow-empty`): ejecútala aquí con el
   test del título (`consolidacion.md`) o descártala.
 - **Un fallo se revierte** con `git revert` del commit.
@@ -189,14 +189,15 @@ está.
 
 **Obligatorio en cada pasada.** Si un patrón o principio aparece repetido en ≥3
 bitácoras (señal de que ya no es anécdota sino doctrina estable), propón su
-promoción a `[[doctrina-agentes]]` o al `learning` que corresponda. No lo hagas
+promoción a `[[doctrina-agentes]]` o al `learning` que corresponda. Solo sube
+al core lo transversal: lo que vale para un único proyecto se queda en su canon. No lo hagas
 automático — es una propuesta a revisar, no una escritura silenciosa. Si no hay
 candidatos, escribe «sin doctrina que promover» en el resumen.
 
 ### 5. Refrescar índice y commit
 
-Actualiza `[[core-index]]` para que refleje los cores y destilados activos (altas,
-bajas de sección, nuevos punteros a bitácoras).
+Actualiza `[[core-index]]` para que refleje los cores y los proyectos activos (altas
+y bajas). El core es solo lo general. Cada proyecto activo ocupa una línea: qué es y un puntero a su ficha. Sin estado (frentes, versiones, qué está congelado o descongelado) y sin capítulos del proyecto, que enlaza su ficha. Si una línea ya lleva estado, quítalo.
 
 > Tras podar y partir, corre `$EXO_BIN ratchet --kb $KB_ROOT --seal`. Es **atómico**: o
 > sella todo o no sella nada, y si falla lista cada techo sin 15% de aire con su
@@ -205,7 +206,8 @@ bajas de sección, nuevos punteros a bitácoras).
 > commit de todos modos.
 
 Notas nuevas **solo por partición** (`consolidacion.md`): ninguna otra pasada
-crea notas. Si se creó alguna, `[[core-index]]` la lista y la madre queda como puerta.
+crea notas. Si se creó alguna, la madre queda como puerta, y `[[core-index]]` lista la hija
+solo si la madre es `core`.
 
 Luego commit scoped con las mismas reglas git del dueño de la KB:
 

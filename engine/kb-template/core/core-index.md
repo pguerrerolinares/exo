@@ -59,5 +59,5 @@ tarea concreta está exento.
 
 ## Proyectos activos
 
-(Ninguno todavía. Una línea por proyecto con nota en `projects/`; se retira
-al cerrarlo.)
+(Ninguno todavía. Una línea por proyecto con nota en `projects/`: qué es y un
+puntero a su ficha, sin estado ni capítulos; se retira al cerrarlo.)

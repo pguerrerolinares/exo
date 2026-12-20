@@ -55,7 +55,7 @@
 > el título de cada hija pasa el test de arriba (por género o por tema), la
 > madre enlaza a las hijas en `## Relations` y cada hija a la madre (ambos
 > sentidos), la madre queda como **puerta de routing**, y `[[core-index]]` las
-> lista. Los criterios (techo, 60 %) miden la **familia** (madre + hijas), no solo
+> lista solo si la madre es `core` (las de un proyecto las enlaza su ficha). Los criterios (techo, 60 %) miden la **familia** (madre + hijas), no solo
 > la madre. Ninguna otra pasada crea notas.
 
 Mismo contrato que `/document` v2: la nota canónica es el **estado vivo**, editado

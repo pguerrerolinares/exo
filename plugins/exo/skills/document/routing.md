@@ -25,6 +25,8 @@ placeholders entre corchetes.
 | Regla **mecánica** (verificable, sin juicio) | además, `## Reglas duras`: la de un repo, en su nota canónica; la transversal, en `core/reglas-duras.md` | una línea `- ` de ≤300 B, máximo 10 por sección, con una sublínea indentada opcional `check: <ruta>` (lo que la impone en el repo) o `check: juicio` (no hay check posible), que no cuenta para el tope ni se entrega; se inserta en su posición según la rúbrica de abajo y, si la sección está llena, la rúbrica decide cuál sale — nunca se anexa al final de una sección llena |
 | Decisión que merece nota canónica propia | nota nueva | crea — es la excepción, no la regla |
 
+**El core es solo lo general.** Nada que valga para un único proyecto va a una nota `core` ni a `core-index`: ni su estado (frentes, versiones, qué está congelado), ni sus capítulos, ni su doctrina local. Caduca, y el core se inyecta o se lee primero. Va al canon del proyecto o al backlog.
+
 ## Rúbrica de reglas duras (sección llena)
 
 Se ordena la sección entera más la nueva con estas claves, en este orden, y sale la última. Sustituye a «posición de prioridad».
@@ -37,7 +39,7 @@ Se ordena la sección entera más la nueva con estas claves, en este orden, y sa
 ## Frontmatter
 
 Toda nota escrita o editada lleva `tags` (temas/proyecto) y `tier`:
-`core` = doctrina estable y muy consultada; `stable` = canon de un
+`core` = lo general: identidad del dueño, doctrina transversal y punteros, nunca estado de un proyecto; `stable` = canon de un
 proyecto vivo; `log` = bitácora append-only. El tier de una nota nueva se
 decide por su función en la tabla de arriba, no por adivinanza.
 
