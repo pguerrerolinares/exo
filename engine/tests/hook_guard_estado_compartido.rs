@@ -49,6 +49,9 @@ fn pide_confirmacion_ante_lo_que_muta_estado_compartido() {
         "git stash push -u -m wip",
         "git stash drop",
         "git stash clear",
+        "git stash apply",
+        "git stash store abc123",
+        "git stash create && git stash pop",
         "git -C /r stash push -m x",
         "git checkout -- a.txt",
         "git checkout HEAD~1 -- a.txt",
@@ -102,6 +105,9 @@ fn deja_pasar_lo_que_solo_lee_o_no_toca_el_arbol() {
     for cmd in [
         "git stash list",
         "git stash show -p",
+        // Escribe un commit suelto: ni la pila ni el árbol cambian.
+        "git stash create",
+        "C=$(git stash create); git merge-tree --write-tree $C rama",
         "git restore --staged a.txt",
         "git restore -S a.txt",
         "git checkout main",
