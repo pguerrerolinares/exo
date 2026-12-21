@@ -54,7 +54,7 @@ decisión, su motivo y lo que costaría equivocarse. Si queda algo por
 preguntar, lo plantea una sola vez y lo apunta en el ledger. Responder «espero»
 a un ejecutor ocioso es dejarlo bloqueado, no pausar.
 
-En modo libre (`exo:fabrica`, cuando el humano lo pide) los gates fijados de
+En modo libre (`exo:factory`, cuando el humano lo pide) los gates fijados de
 antemano y las decisiones de gusto dejan de parar: las de gusto se resuelven
 buscando una preferencia ya escrita y citándola, o con lo mínimo y reversible.
 Queda la línea roja.

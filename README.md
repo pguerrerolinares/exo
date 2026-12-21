@@ -82,7 +82,7 @@ con la consulta: una lista corta para que el agente decida qué nota abre.
 flowchart TB
     subgraph host["Claude Code (host)"]
         direction TB
-        skills["skills/<br/>exo:brainstorm · fabrica · plan · orchestrate · tdd<br/>debug · verify · document · distill"]
+        skills["skills/<br/>exo:brainstorm · factory · plan · orchestrate · tdd<br/>debug · verify · document · distill · sections"]
         agent["agents/<br/>exo:executor · exo:consultor"]
         hooks["hooks/ + mod register.ts<br/>SessionStart · SubagentStart · SubagentStop<br/>Stop · PreToolUse · prompt.submit/compose"]
     end
@@ -119,8 +119,8 @@ promesa**: nadie ha medido el retrieval de exo en otra lengua.
 
 ## Capa thin: el plugin `exo`
 
-`plugins/exo/` reúne nueve skills de proceso (brainstorm · fabrica · plan · orchestrate ·
-tdd · debug · verify · document · distill), dos agentes (`exo:executor`, que
+`plugins/exo/` reúne diez skills de proceso (brainstorm · factory · plan · orchestrate ·
+tdd · debug · verify · document · distill · sections), dos agentes (`exo:executor`, que
 implementa tareas acotadas, y `exo:consultor`, de solo lectura, para decisiones
 de diseño) y una capa de reflejos: trece hooks (ocho scripts de shell y cinco
 cableados de `exo hook`, el comando del engine) más un mod

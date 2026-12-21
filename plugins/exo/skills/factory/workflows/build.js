@@ -1,7 +1,7 @@
 export const meta = {
   name: 'fabrica-build',
   description: 'Fábrica: construye una versión por olas y la evalúa y arregla en bucle hasta un commit evaluado',
-  whenToUse: 'Fase de construcción del skill exo:fabrica. args: {plan, escenarios, ids, guiones, rama, tareas?, congelados?, verificacion?, base?, skill?, notas?, continuar?, rondas?, replay?, ejecutor?, visual?}. Sin tareas corre solo el bucle evaluar → arreglar.',
+  whenToUse: 'Fase de construcción del skill exo:factory. args: {plan, escenarios, ids, guiones, rama, tareas?, congelados?, verificacion?, base?, skill?, notas?, continuar?, rondas?, replay?, ejecutor?, visual?}. Sin tareas corre solo el bucle evaluar → arreglar.',
   phases: [
     { title: 'Construir', detail: 'una tarea por ejecutor; olas de varias tareas en worktrees aislados' },
     { title: 'Integrar', detail: 'une las ramas de la ola, corre la suite y borra las ramas unidas' },
