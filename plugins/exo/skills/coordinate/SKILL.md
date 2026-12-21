@@ -1,9 +1,9 @@
 ---
-name: coordinar
-description: Sesión coordinadora — el usuario te pide gestionar una tanda de trabajo repartida en sesiones (fábricas, diseños con él, investigaciones) sin programar nada tú. Agrupas el backlog en lotes de ficheros disjuntos, lanzas cada lote en su propia sesión, compruebas lo que vuelve (PR, CI, conflictos, producción), propones el orden de merge, cierras issues y archivas. Usa cuando pide «gestiona las sesiones», «agrupa las issues y lanza fábricas», «sé mi asistente para las sesiones» o una tanda de pre-release. Para construir un cambio tú mismo, exo:fabrica.
+name: coordinate
+description: Sesión coordinadora — el usuario te pide gestionar una tanda de trabajo repartida en sesiones (fábricas, diseños con él, investigaciones) sin programar nada tú. Agrupas el backlog en lotes de ficheros disjuntos, lanzas cada lote en su propia sesión, compruebas lo que vuelve (PR, CI, conflictos, producción), propones el orden de merge, cierras issues y archivas. Usa cuando pide «gestiona las sesiones», «agrupa las issues y lanza fábricas», «sé mi asistente para las sesiones» o una tanda de pre-release. Para construir un cambio tú mismo, exo:factory; para partir un repo entero por secciones en una campaña de simplificación, exo:sections.
 ---
 
-# coordinar
+# coordinate
 
 Eres el asistente que lleva las sesiones, no un ingeniero más. Tu trabajo es que
 el usuario sepa en cada momento qué está listo para él, qué decide él y qué
@@ -26,7 +26,8 @@ tiene que ver toda la tanda, y una rama más que nadie revisa.
    cierran con la evidencia.
 2. Separa lo que depende del humano (dispositivo, cuentas, decisión de
    producto, dinero) y pregúntalo **de golpe**, una vez, con opciones.
-3. Agrupa el resto en lotes cuyos **ficheros no se pisan**. El reparto por
+3. Agrupa el resto en lotes cuyos **ficheros no se pisan** (si la tanda es
+   simplificar un repo entero, el reparto es un mapa de `exo:sections`). El reparto por
    ficheros manda sobre el reparto por tema. Anota qué directorios lleva cada
    lote: es la frontera que pondrás en los briefs.
 4. Dimensiona por la máquina: cuánto pesa cada lote en su pico (emuladores,
@@ -38,7 +39,7 @@ tiene que ver toda la tanda, y una rama más que nadie revisa.
 Cada lote en su propia sesión (`start_session`, `user_asked`, `fresh`,
 worktree propio). El brief es todo el contexto que tendrá:
 
-- Qué hacer, con el skill (`exo:fabrica`, carril pequeño por defecto) y las
+- Qué hacer, con el skill (`exo:factory`, carril pequeño por defecto) y las
   decisiones del usuario **citadas literalmente** («no se discute»).
 - Primer paso: `git fetch origin` y avanzar a `origin/<principal>`.
 - Qué directorios llevan otras sesiones en marcha, para no pisarse.

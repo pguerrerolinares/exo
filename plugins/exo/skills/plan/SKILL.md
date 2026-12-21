@@ -84,8 +84,8 @@ produce la otra. `orchestrate` ejecuta ola a ola.
 
 ## Modo libre
 
-Cuando el plan nace de `exo:fabrica` sin Workflow (su «Carril grande sin
-Workflow»), el header lleva `**Modo:** libre`: es el plan de `exo:fabrica`
+Cuando el plan nace de `exo:factory` sin Workflow (su «Carril grande sin
+Workflow»), el header lleva `**Modo:** libre`: es el plan de `exo:factory`
 cuando no se usa Workflow. Cambia esto (lo demás del contrato es igual):
 
 - `**Spec:**` es opcional: la fuente es la petición del usuario más las tres
@@ -112,10 +112,10 @@ cuando no se usa Workflow. Cambia esto (lo demás del contrato es igual):
 - `Consumes: <firma> @Task M` con la firma exacta: es lo que permite
   construir la tarea en paralelo con la que consume (`task-brief
   --adelanta`).
-- Lo que exige aprobación (`exo:fabrica` § «Pide aprobación antes de») va en
+- Lo que exige aprobación (`exo:factory` § «Pide aprobación antes de») va en
   `## Pendiente humano`, fuera de las tareas.
 - Sin self-review ni confirmación del usuario: los sustituyen `task-dag
-  --lint` en exit 0 y el ataque del deductivo (`../fabrica/agentes.md`), cuyos
+  --lint` en exit 0 y el ataque del deductivo (`../factory/agentes.md`), cuyos
   cambios con evidencia aplicas al plan. Después, handoff directo a
   `exo:orchestrate`. Tampoco se añade la línea `Plan: <min> min…`.
 

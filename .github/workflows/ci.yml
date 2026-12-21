@@ -165,7 +165,7 @@ jobs:
         if: always()
         run: python3 -m unittest discover -s evals/rubrica-reglas -p "test_*.py"
 
-      # Puntuador del eval del reviewer de exo:fabrica. Stdlib pura y offline.
+      # Puntuador del eval del reviewer de exo:factory. Stdlib pura y offline.
       - name: Eval del reviewer de fabrica (suite Python, offline)
         if: always()
         run: python3 -m unittest discover -s evals/libre-reviewer -p "test_*.py"
