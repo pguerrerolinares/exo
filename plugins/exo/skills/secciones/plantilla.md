@@ -74,9 +74,12 @@ El ejemplo falla (exit 1 o 2) mientras queden placeholders `<…>` o falte un
   su carpeta». Con `:(glob)` no cruza directorios.
 - `:(exclude)` (o `:!`, `:^`) quita de lo positivo; un bloque necesita al
   menos una línea positiva, si no el script sale 2.
-- El id es lo que va tras `### ` hasta ` — `.
-- Cada línea positiva tiene que casar algo: una muerta junto a otra viva
-  pasaría en silencio, así que el script la marca (`muerta:`).
+- El id es lo que va tras `### ` hasta ` — ` (raya con espacios). Formato
+  `^[A-Za-z0-9][A-Za-z0-9_-]*$` (sin espacios ni `/`): va tal cual, con su
+  mayúscula, en el nombre de la rama. Si no casa, el script sale 2.
+- Cada línea positiva de una sección tiene que casar algo: una muerta junto
+  a otra viva pasaría en silencio, así que el script la marca (`muerta:`).
+  En `fuera` no se comprueba, porque el propio mapa aún no está en origin.
 - El propio mapa es un fichero del repo. Ponlo en `fuera` (como arriba) o
   en una sección; si no, sale `huerfano:`.
 - `Medido: <sha7> <fecha>` es obligatorio; el `sha7` entra en el nombre de

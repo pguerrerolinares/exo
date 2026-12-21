@@ -4,7 +4,9 @@ Lanza una sesión de `exo:fabrica` por sección de la ola actual. No guarda
 estado propio: el estado es `gh pr list`. Re-entrante: volver a invocarlo
 relanza solo lo que no tiene PR.
 
-1. `git fetch`. Lee el mapa y su `Medido: <sha7>`. Por sección:
+1. `git fetch`. Lee el mapa de la base remota, no del checkout local, que
+   puede ir por detrás: `git show origin/<principal>:<mapa>`. Anota su
+   `Medido: <sha7>`. Por sección:
    `gh pr list --state all --head fabrica/simplifica-<id>-<sha7>` (casa la
    rama exacta): abierto, mergeado o sin PR. Sin `gh`, no puedes saber el
    estado: dilo y salta al host 4 (imprimir prompts).
@@ -12,12 +14,16 @@ relanza solo lo que no tiene PR.
    tiene un PR sin mergear, la ola 2 no se lanza: dilo y para.
 3. Lanza solo las secciones de la ola actual **sin PR** (abierto o
    mergeado cuenta como lanzado).
-4. **Primera pasada de un mapa: piloto.** Dos secciones sin recursos
+4. **Primera pasada de un mapa: piloto.** Es la primera si ninguna rama
+   `fabrica/simplifica-*-<sha7>` de este mapa tiene PR
+   (`gh pr list --state all`). Dos secciones sin recursos
    compartidos (campo `Recursos`). Las demás, en la pasada siguiente, tras
    ver los dos PRs con transcripts de reviewer y evaluador.
 5. **Host**, el primero disponible:
    1. `start_session` (app de escritorio): una sesión por sección, worktree
-      propio.
+      propio. No se sabe de qué base parte: el prompt hace que la sesión lo
+      compruebe (`git merge-base --is-ancestor origin/<principal> HEAD`) y,
+      si no, rebase sobre `origin/<principal>` antes de empezar.
    2. En background, una por sección:
       `claude -p -w fabrica-simplifica-<id> --permission-mode auto "<prompt>"`
       El worktree sale de `origin/<principal>` en `.claude/worktrees/<n>`
@@ -28,9 +34,11 @@ relanza solo lo que no tiene PR.
 6. **Prompt por sección**, en lenguaje natural, nunca un slash (no está
    verificado que se expanda en `-p`):
 
-   > Usa el skill exo:fabrica para la sección `<ID>` de `<mapa>`. Rama
-   > `fabrica/simplifica-<id>-<sha7>`; si naciste en otra, renómbrala con
-   > `git branch -m`. Recursos compartidos: `<…>`.
+   > Usa el skill exo:fabrica para la sección `<id>` de `<mapa>`. Tu
+   > rama parte de `origin/<principal>` (tras `git fetch`; si el mapa no está
+   > en tu checkout, `git switch -C <rama> origin/<principal>` antes de tocar
+   > nada). Rama `fabrica/simplifica-<id>-<sha7>`; si naciste en otra,
+   > renómbrala con `git branch -m`. Recursos compartidos: `<…>`.
    > Antes de abrir el PR, corre `"<ruta absoluta del script secciones-check>"
    > <mapa> --rama <id>`; tiene que salir 0. Si esa ruta no existe, para
    > antes del PR y avisa; no abras el PR sin el check.

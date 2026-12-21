@@ -125,6 +125,13 @@ esperar "ilegible solo exclude" 2 - "$CHECK" m.md
 esperar "ilegible espacio final" 2 - "$CHECK" m.md
 { sec A <<<$'src/x/\r'; sec B <<<$'src/y/'; } | mapa m.md
 esperar "ilegible CR final" 2 - "$CHECK" m.md
+{ sec A <<<$'src/x/\t'; sec B <<<$'src/y/'; } | mapa m.md
+esperar "ilegible tab final" 2 - "$CHECK" m.md
+for bad in 'Fuentes web' 'A - x' 'A/1' 'A&B'; do
+  { sec "$bad" <<<$'src/x/'; sec B <<<$'src/y/'; } | mapa m.md
+  esperar "ilegible id invalido ($bad)" 2 - "$CHECK" m.md
+  case "$("$CHECK" m.md 2>&1 >/dev/null)" in *"$bad"*) pass "id invalido nombra el id ($bad)" ;; *) fail "id invalido nombra el id ($bad)" "stderr sin el id" ;; esac
+done
 ok > m.md
 esperar "ilegible sin Medido" 2 - "$CHECK" m.md
 { sec A <<<$'src/x/'; sec A <<<$'src/y/'; } | mapa m.md

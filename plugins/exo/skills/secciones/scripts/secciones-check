@@ -52,6 +52,7 @@ while IFS= read -r line || [ -n "$line" ]; do
       '```pathspec fuera') EN=fuera; : > "$T/blk" ;;
       '```pathspec')
         [ -n "$CUR" ] || die "línea $LN: bloque pathspec sin sección (### <id> — ...)"
+        [[ "$CUR" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || die "línea $LN: id inválido: $CUR (letras, dígitos, - y _; separador ' — ')"
         EN=sec; : > "$T/blk" ;;
     esac
     continue
@@ -68,7 +69,7 @@ while IFS= read -r line || [ -n "$line" ]; do
     EN=""
     continue
   fi
-  case "$line" in *$'\r') die "línea $LN: CR final" ;; *" ") die "línea $LN: espacio final" ;; esac
+  case "$line" in *$'\r') die "línea $LN: CR final" ;; *" "|*$'\t') die "línea $LN: espacio o tab final" ;; esac
   case "$line" in ""|"#"*) continue ;; esac
   printf '%s\n' "$line" >> "$T/blk"
 done < "$MAPA"

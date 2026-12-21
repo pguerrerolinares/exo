@@ -36,5 +36,5 @@ git falló). Sin `--base`, mide sobre `origin/HEAD`, `origin/main` u
 - **`lanzar`**: hay un mapa mergeado y se quiere la siguiente ola. Lee
   `lanzar.md`.
 
-Sin mapa en el repo, `lanzar` no existe: empieza por `mapa`. Dilo en una
-línea al elegir.
+Sin mapa en `origin/<principal>`, `lanzar` no existe: empieza por `mapa`.
+Dilo en una línea al elegir.
