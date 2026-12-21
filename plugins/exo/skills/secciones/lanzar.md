@@ -31,7 +31,7 @@ relanza solo lo que no tiene PR.
    > Usa el skill exo:fabrica para la sección `<ID>` de `<mapa>`. Rama
    > `fabrica/simplifica-<id>-<sha7>`; si naciste en otra, renómbrala con
    > `git branch -m`. Recursos compartidos: `<…>`.
-   > Antes de abrir el PR, corre `"<ruta absoluta>/secciones-check"
+   > Antes de abrir el PR, corre `"<ruta absoluta del script secciones-check>"
    > <mapa> --rama <id>`; tiene que salir 0. Si esa ruta no existe, para
    > antes del PR y avisa; no abras el PR sin el check.
 
