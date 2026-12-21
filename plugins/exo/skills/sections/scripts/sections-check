@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# secciones-check <mapa> [--base <ref>]
-# secciones-check <mapa> --rama <id> [--base <ref>]
+# sections-check <mapa> [--base <ref>]
+# sections-check <mapa> --rama <id> [--base <ref>]
 # Valida un mapa de secciones (pathspecs de git) o el diff de una rama contra
 # una sección. Exit 0 limpio, 1 incumplimiento, 2 no puede leer.
 set -uo pipefail
 
-die() { printf 'secciones-check: %s\n' "$1" >&2; exit 2; }
+die() { printf 'sections-check: %s\n' "$1" >&2; exit 2; }
 
 MAPA=""; BASE=""; RAMA=""
 while [ $# -gt 0 ]; do
@@ -16,7 +16,7 @@ while [ $# -gt 0 ]; do
     *) [ -z "$MAPA" ] || die "mapa repetido: $1"; MAPA="$1"; shift ;;
   esac
 done
-[ -n "$MAPA" ] || die "uso: secciones-check <mapa> [--rama <id>] [--base <ref>]"
+[ -n "$MAPA" ] || die "uso: sections-check <mapa> [--rama <id>] [--base <ref>]"
 [ -r "$MAPA" ] || die "no puedo leer el mapa: $MAPA"
 MAPA="$(cd "$(dirname "$MAPA")" && pwd)/$(basename "$MAPA")"
 

@@ -1,6 +1,6 @@
 # Movimiento `mapa`
 
-Dejar en el repo un mapa de secciones que `secciones-check` da por limpio.
+Dejar en el repo un mapa de secciones que `sections-check` da por limpio.
 Formato en `plantilla.md`. Decide tú los cortes y dilo; esto no pide firma
 por sección.
 
@@ -29,7 +29,7 @@ por sección.
 9. **Escribir, verificar, PR.** Las fábricas parten de `origin/<principal>`
    y no ven un mapa sin mergear, así que el mapa va por PR antes de lanzar.
    - Escribe el mapa (el propio fichero en `fuera`).
-   - Corre `"$P"/scripts/secciones-check <mapa>`. Mide sobre origin, donde
+   - Corre `"$P"/scripts/sections-check <mapa>`. Mide sobre origin, donde
      aún no está el mapa: es lo que verán las fábricas.
    - Rojo, `duplicado:`, `huerfano:` o `muerta:`: arregla los pathspecs
      y repite. Lo que queda fuera a propósito va al bloque `fuera`. Con el

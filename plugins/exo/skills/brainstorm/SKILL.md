@@ -9,7 +9,7 @@ Explora intención, requisitos y diseño en diálogo colaborativo antes de
 implementar. Termina invocando `exo:plan` — nunca código.
 
 Si el usuario pidió trabajar en modo libre (sin firmar diseño ni spec), el
-skill es `exo:fabrica`, no este.
+skill es `exo:factory`, no este.
 
 Entendimiento compartido y gate por etapa destilados de `brainstorming/SKILL.md`
 (superpowers 7.0.2, MIT © 2025 Jesse Vincent).

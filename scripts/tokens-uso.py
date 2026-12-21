@@ -13,7 +13,7 @@ Ejes (--por, repetible):
   dia        por día local
   proyecto   por cwd de la sesión; worktrees y subcarpetas se suman a su repo
   modelo     por modelo
-  fabrica    sesiones con exo:fabrica (skill o Workflow fabrica-*) frente al resto
+  fabrica    sesiones con exo:factory (skill o Workflow fabrica-*) frente al resto
   sesiones   las sesiones más caras
   rol        agentes de Workflow por rol (prefijo de la etiqueta hasta ':')
   rol-modelo agentes de Workflow por rol y modelo
@@ -78,11 +78,11 @@ def usa_fabrica(d):
     c = m.get('content') if isinstance(m, dict) else None
     textos = [c] if isinstance(c, str) else []
     for b in c if isinstance(c, list) else []:
-        if b.get('type') == 'tool_use' and b.get('name') == 'Skill' and 'fabrica' in str((b.get('input') or {}).get('skill', '')):
+        if b.get('type') == 'tool_use' and b.get('name') == 'Skill' and any(n in str((b.get('input') or {}).get('skill', '')) for n in ('fabrica', 'factory')):
             return True
         if b.get('type') == 'text':
             textos.append(b.get('text', ''))
-    return any('<command-name>' in t and 'fabrica' in t for t in textos)
+    return any('<command-name>' in t and ('fabrica' in t or 'factory' in t) for t in textos)
 
 
 def repo_de(cwd, home):

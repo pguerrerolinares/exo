@@ -1,13 +1,13 @@
 ---
-name: secciones
-description: Parte un repo en secciones disjuntas (mapa de pathspecs de git, verificado por script) para correr varias sesiones de exo:fabrica en paralelo sin que se pisen ficheros, y lanza la ola siguiente de ese mapa. Usa cuando el usuario pide agrupar el código por secciones, repartir un repo entre fábricas, simplificar u optimizar un repo entero en paralelo, o lanzar la siguiente ola de un mapa de secciones.
+name: sections
+description: Parte un repo en secciones disjuntas (mapa de pathspecs de git, verificado por script) para correr varias sesiones de exo:factory en paralelo sin que se pisen ficheros, y lanza la ola siguiente de ese mapa. Usa cuando el usuario pide agrupar el código por secciones, repartir un repo entre fábricas, simplificar u optimizar un repo entero en paralelo, o lanzar la siguiente ola de un mapa de secciones.
 ---
 
-# secciones
+# sections
 
 Para simplificar u optimizar un repo con varias fábricas a la vez. El
-reparto vive en un fichero del repo (`docs/fabrica/secciones.md` por
-defecto) con pathspecs de git por sección; `secciones-check` lo verifica
+reparto vive en un fichero del repo (`docs/sections.md` por
+defecto) con pathspecs de git por sección; `sections-check` lo verifica
 (sin ficheros en dos secciones, sin huérfanos) y cada fábrica lo vuelve a
 correr antes de abrir su PR: el diff no sale de su sección.
 
@@ -20,8 +20,8 @@ arreglos que cruzan secciones (van a issue), quedan fuera.
 no lo saques de un `ls` sobre la caché de plugins).
 
 ```
-"$P"/scripts/secciones-check <mapa> [--base <ref>]
-"$P"/scripts/secciones-check <mapa> --rama <id> [--base <ref>]
+"$P"/scripts/sections-check <mapa> [--base <ref>]
+"$P"/scripts/sections-check <mapa> --rama <id> [--base <ref>]
 ```
 
 Exit 0 limpio, 1 incumplimiento, 2 no puede leer (mapa ilegible, sin base,

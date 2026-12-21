@@ -43,11 +43,11 @@ compacta" importa: a cada subagente solo le llegan sus primeros 550 B.
 
 ## Routing de proceso (plugin exo)
 
-`exo:brainstorm` (diseño antes de código) · `exo:fabrica` (modo libre: de la
+`exo:brainstorm` (diseño antes de código) · `exo:factory` (modo libre: de la
 idea al plan sin aprobaciones, si el usuario lo pide) · `exo:plan` (spec → plan) ·
 `exo:orchestrate` (ejecutar un plan multi-tarea) · `exo:tdd` (test primero) ·
 `exo:debug` (bug, atasco o terreno desconocido) · `exo:verify` (antes de declarar hecho) ·
-`exo:document` (cierre de sesión) · `exo:distill` (consolidación) · `exo:secciones` (repartir un repo en secciones para fábricas en paralelo). Si la
+`exo:document` (cierre de sesión) · `exo:distill` (consolidación) · `exo:sections` (repartir un repo en secciones para fábricas en paralelo). Si la
 tarea encaja con una, invócala antes de actuar. Un subagente que ejecuta una
 tarea concreta está exento.
 

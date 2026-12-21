@@ -1,6 +1,6 @@
 # Campaña con Workflow
 
-Recorrido de `exo:fabrica` para producto nuevo y grande, o cuando el usuario
+Recorrido de `exo:factory` para producto nuevo y grande, o cuando el usuario
 pide campaña. Entrega versiones que funcionan cuando alguien las usa:
 ambición en la apuesta, la construcción mínima que la prueba; decide rápido,
 y si una versión no sirve, tírala y reconstrúyela desde el plan. El código es desechable; lo

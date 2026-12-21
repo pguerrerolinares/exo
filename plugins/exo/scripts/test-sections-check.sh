@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Test de secciones-check. Repos git reales en mktemp -d con un origin falso
+# Test de sections-check. Repos git reales en mktemp -d con un origin falso
 # (refs/remotes/origin/*, sin HEAD): el script mide sobre la base, no sobre el
 # índice local.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-CHECK="${SCRIPT_DIR}/../skills/secciones/scripts/secciones-check"
+CHECK="${SCRIPT_DIR}/../skills/sections/scripts/sections-check"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -45,7 +45,7 @@ esperar() {
     *) case "$out" in *"$frag"*) ;; *) fail "$nombre" "falta [$frag] en [$out]"; return ;; esac ;;
   esac
   if [ "$rc_e" -eq 2 ]; then
-    case "$err" in "secciones-check: "*) ;; *) fail "$nombre" "stderr sin prefijo: [$err]"; return ;; esac
+    case "$err" in "sections-check: "*) ;; *) fail "$nombre" "stderr sin prefijo: [$err]"; return ;; esac
   fi
   pass "$nombre"
 }

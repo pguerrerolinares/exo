@@ -1,9 +1,9 @@
 ---
-name: fabrica
+name: factory
 description: Fábrica autónoma (modo startup) — de una idea a un cambio construido y evaluado sin pedirle firmas al usuario. Tres recorridos según tamaño - carril pequeño (por defecto; aceptación, implementa el agente principal, reviewer y evaluador frescos), carril grande sin Workflow (prior art, plan parseable, orchestrate en paralelo) y campaña con Workflow (versiones planificadas, construidas y evaluadas por scripts). Usa cuando el usuario pide construir algo de principio a fin sin firmar, «modo libre», «como una startup» o fábrica. Sin esa petición el flujo es exo:brainstorm.
 ---
 
-# fabrica
+# factory
 
 El usuario da la idea y no firma nada por el camino. Tú entregas una rama
 que funciona cuando alguien la usa, con las decisiones que tomaste a la
@@ -58,13 +58,13 @@ mover.
 
 Ante la duda, código existente.
 
-### Si te lanza `exo:secciones`
+### Si te lanza `exo:sections`
 
-El prompt trae una sección de un mapa (`exo:secciones`, `lanzar.md`). El
+El prompt trae una sección de un mapa (`exo:sections`, `lanzar.md`). El
 terreno es código existente. El alcance son las pathspecs de la sección y las
-reglas del mapa; nada fuera. La rama es `fabrica/simplifica-<id>-<sha7>`: si
+reglas del mapa; nada fuera. La rama es `factory/simplify-<id>-<sha7>`: si
 naciste como `worktree-<n>`, renómbrala con `git branch -m`. Antes del PR
-corre `secciones-check <mapa> --rama <id>`, con la ruta absoluta que trae el
+corre `sections-check <mapa> --rama <id>`, con la ruta absoluta que trae el
 prompt, y tiene que salir 0. Si esa ruta no existe, para antes del PR y avisa.
 
 ## Qué decides tú

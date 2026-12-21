@@ -1,6 +1,6 @@
 # Plantilla del mapa
 
-Fichero por defecto: `docs/fabrica/secciones.md`. Sustituye lo que va entre
+Fichero por defecto: `docs/sections.md`. Sustituye lo que va entre
 `<>`. Todo lo que no sea un bloque ` ```pathspec ` o la línea `Medido:` es
 para humanos; el script solo lee esos dos.
 
@@ -43,7 +43,7 @@ Ola: 2 · Recursos: <…>
 ## Fuera de toda sección, a propósito
 
 ```pathspec fuera
-docs/fabrica/secciones.md
+docs/sections.md
 <lockfiles, binarios, generados>
 ```
 
@@ -56,8 +56,8 @@ docs/fabrica/secciones.md
 3. Mismo comportamiento: goldens y snapshots no cambian.
 4. Bugs fuera de alcance: issue de GitHub (busca duplicadas), enlazada.
 5. Commit: declara qué no viste correr.
-6. Rama `fabrica/simplifica-<id>-<sha7>`; antes del PR,
-   `secciones-check <mapa> --rama <id>` sale 0, con la ruta absoluta que
+6. Rama `factory/simplify-<id>-<sha7>`; antes del PR,
+   `sections-check <mapa> --rama <id>` sale 0, con la ruta absoluta que
    trae el prompt de la sección.
 7. Optimizar se mide: sin cifra de antes y después es simplificación.
 `````

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Test de los Workflows de exo:fabrica (plan.js, build.js) en el sandbox: sin agentes, captura cada prompt.
+# Test de los Workflows de exo:factory (plan.js, build.js) en el sandbox: sin agentes, captura cada prompt.
 # Sin node: SKIP (exit 0); EXO_REQUIRE_NODE=1 lo convierte en fallo.
 # FABRICA_WORKFLOWS_DIR apunta el test a otra copia de los .js.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$SCRIPT_DIR/../../.." && pwd)"
-WF="${FABRICA_WORKFLOWS_DIR:-$REPO/plugins/exo/skills/fabrica/workflows}"
+WF="${FABRICA_WORKFLOWS_DIR:-$REPO/plugins/exo/skills/factory/workflows}"
 DATA="$SCRIPT_DIR/testdata/fabrica"
 SANDBOX="$DATA/sandbox.mjs"
 

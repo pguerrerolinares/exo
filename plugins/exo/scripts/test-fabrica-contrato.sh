@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Contrato de exo:fabrica recorrido como lo recorre quien lo instala: los Workflows copiados fuera del
+# Contrato de exo:factory recorrido como lo recorre quien lo instala: los Workflows copiados fuera del
 # plugin (como manda campana.md), plan → build encadenados con el jq del documento, Límites y evaluador
 # idénticos en agentes.md y en los prompts capturados, hook sin doctrina de ejecutor y documento sin
 # referencias rotas. Cada comprobación se demuestra con un mutante que debe ponerla en rojo.
@@ -9,7 +9,7 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$SCRIPT_DIR/../../.." && pwd)"
-SKILL="${FABRICA_SKILL_DIR:-$REPO/plugins/exo/skills/fabrica}"
+SKILL="${FABRICA_SKILL_DIR:-$REPO/plugins/exo/skills/factory}"
 PROFILES="${REFLEX_INJECT_PROFILES:-$SCRIPT_DIR/inject-profiles.json}"
 DATA="$SCRIPT_DIR/testdata/fabrica"
 SANDBOX="$DATA/sandbox.mjs"
@@ -210,8 +210,8 @@ chk_documento() { # skill-dir
     grep -qxF "$h" "$sk/SKILL.md" || { echo "SKILL.md perdió el encabezado «$h»"; malo=1; }
   done
   for f in plan orchestrate; do
-    grep -qF '../fabrica/agentes.md' "$skills/$f/SKILL.md" 2>/dev/null || { echo "$f/SKILL.md no cita ../fabrica/agentes.md"; malo=1; }
-    [ -f "$skills/$f/../fabrica/agentes.md" ] || { echo "$f/SKILL.md: ../fabrica/agentes.md no existe"; malo=1; }
+    grep -qF '../factory/agentes.md' "$skills/$f/SKILL.md" 2>/dev/null || { echo "$f/SKILL.md no cita ../factory/agentes.md"; malo=1; }
+    [ -f "$skills/$f/../factory/agentes.md" ] || { echo "$f/SKILL.md: ../factory/agentes.md no existe"; malo=1; }
   done
   [ "$malo" = 0 ]
 }
@@ -258,7 +258,7 @@ mutante() { # nombre función arg esperado-en-la-salida
     esac
   fi
 }
-copia_skill() { local d; d="$(nuevo_dir)/fabrica"; cp -r "$SKILL" "$d"; printf '%s' "$d"; }
+copia_skill() { local d; d="$(nuevo_dir)/factory"; cp -r "$SKILL" "$d"; printf '%s' "$d"; }
 
 M="$(copia_skill)"
 # La última interpolación de LIMITES de plan.js es la del prompt del deductivo.
