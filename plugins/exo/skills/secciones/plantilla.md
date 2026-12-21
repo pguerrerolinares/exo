@@ -61,12 +61,15 @@ docs/fabrica/secciones.md
 7. Optimizar se mide: sin cifra de antes y después es simplificación.
 `````
 
+El ejemplo falla (exit 1 o 2) mientras queden placeholders `<…>` o falte un
+`Medido:` real.
+
 ## Semántica de los pathspecs (medida con git 2.43)
 
 - Una pathspec de git por línea; `#` comenta; línea vacía se ignora. Sin
   espacios ni CR al final: casaría cero ficheros y el script sale 2.
-- Sin `:(glob)`, `*` casa también `/`: `src/x/instagram*` casa
-  `src/x/instagram.py` y `src/x/instagram_dir/…`. Sirve para «el módulo y
+- Sin `:(glob)`, `*` casa también `/`: `src/x/modulo*` casa
+  `src/x/modulo.py` y `src/x/modulo_dir/…`. Sirve para «el módulo y
   su carpeta». Con `:(glob)` no cruza directorios.
 - `:(exclude)` (o `:!`, `:^`) quita de lo positivo; un bloque necesita al
   menos una línea positiva, si no el script sale 2.

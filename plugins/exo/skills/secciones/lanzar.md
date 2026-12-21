@@ -30,8 +30,13 @@ relanza solo lo que no tiene PR.
 
    > Usa el skill exo:fabrica para la sección `<ID>` de `<mapa>`. Rama
    > `fabrica/simplifica-<id>-<sha7>`; si naciste en otra, renómbrala con
-   > `git branch -m`. Recursos compartidos: `<…>`. Antes de abrir el PR,
-   > `secciones-check <mapa> --rama <id>` tiene que salir 0.
+   > `git branch -m`. Recursos compartidos: `<…>`.
+   > Antes de abrir el PR, corre `<ruta absoluta de secciones-check>
+   > <mapa> --rama <id>`; tiene que salir 0.
+
+   Resuelve `"$P"/scripts/secciones-check` a ruta absoluta y escríbela
+   literal en el prompt: la sesión headless no tiene `P` ni el script en
+   el `PATH`, solo el prompt.
 
 7. Al terminar, lista los worktrees que `claude -w` deja `locked`
    (`git worktree list`); no los borres.
