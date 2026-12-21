@@ -69,14 +69,19 @@ ninguno (los tests crean repos en `mktemp -d`).
 - `base_master`: remoto solo con `master` → exit 0 sin `--base`. Falla si el fallback no llega a `origin/master` (bizkaia-now).
 - `solo_en_origin`: fichero en `origin/main` y no en local → `huerfano: <f>`. Falla si se mide el índice local (el caso de los 150 commits).
 - `en_seccion_y_fuera`: fichero en A y en `pathspec fuera` → exit 1 `duplicado: <f> en A y fuera`.
-- `linea_muerta`: bloque con `nope/` y `src/x/` → exit 1 y `muerta: A: nope/`. Falla si una pathspec muerta pasa en silencio.
+- `linea_muerta`: bloque con `nope/` y `src/x/` → exit 1, la línea exacta `muerta: A: nope/` y ninguna `muerta:` para `src/x/`. Falla si una pathspec muerta pasa en silencio.
 - `huerfano` / `huerfano_en_fuera`: fichero sin sección → exit 1 `huerfano: <f>`; el mismo listado en `pathspec fuera` → exit 0.
-- `solo_indice_local`: fichero commiteado en local y no en `origin/main` → no aparece como huérfano. Falla si se mide el índice local.
-- `ilegible`: sin bloques; bloque solo con exclude; línea con espacio final; línea con CR final; sin `Medido:`; id duplicado → exit 2 cada uno.
+- `solo_indice_local`: fichero commiteado en local y no en `origin/main`, que ninguna sección cubre → exit 0 y stdout vacío. Falla si se mide el índice local.
+- `base_explicita`: `--base <sha>` de un commit donde falta un fichero que `origin/main` sí tiene → ese fichero no sale como huérfano. Falla si se ignora `--base`.
+- `ilegible`: sin bloques; bloque solo con exclude; línea con espacio final; línea con CR final; sin `Medido:`; id duplicado → exit 2 cada uno, con stderr que empieza por `secciones-check: ` y el resto del mapa válido (un defecto por caso).
+- `espacio_interno`: pathspec `src/x/con espacio.py` en una sección → exit 0, sin huérfano. Falla si se rechaza toda línea con espacio en vez de solo el espacio final.
 - `sin_base`: remoto sin `HEAD`, `main` ni `master` y sin `--base` → exit 2.
-- `rama_sin_merge_base`: rama huérfana → exit 2. Falla si el fatal de git se traga en un pipe (0 líneas = verde falso).
+- `rama_sin_merge_base`: rama huérfana con un commit propio → exit 2. Falla si el fatal de git se traga en un pipe (0 líneas = verde falso).
 - `rama_id_desconocido`: `--rama Z` con Z fuera del mapa → exit 2. Falla si un `--` sin pathspecs deja la resta vacía y sale 0.
-- `rama_dentro` / `rama_fuera` / `rama_mv` / `rama_fabrica`: rama que toca solo A → 0; que toca un fichero de B → 1 `fuera: <f>`; `git mv` de un fichero de B a A → 1; que toca A y `.fabrica/notas.md` → 0. Falla si renombres o el ledger se tratan mal.
+- `rama_dentro`: rama que toca solo A, y `origin/main` avanza después con un commit sobre un fichero de B → 0. Falla si se usa `base..HEAD` en vez de `base...HEAD`.
+- `rama_fuera` / `rama_mv`: rama que toca un fichero de B → 1 `fuera: <f>`; `git mv` puro (contenido idéntico) de un fichero de B a A → 1. Falla si no se usa `--no-renames`.
+- `rama_fabrica`: toca A y `.fabrica/notas.md` → 0; toca `.github/x.yml` o `src/.fabrica/x` → 1 con `fuera:`. Falla si se permite más que `.fabrica/` en la raíz.
+- `rama_sin_commitear`: cambio sin commitear en un fichero de B → 0. Fija que lo no commiteado no cuenta.
 
 **Verificación:** `bash plugins/exo/scripts/test-secciones-check.sh` → todos PASS, `0 fail`; `git ls-files -s plugins/exo/skills/secciones/scripts/secciones-check` → modo `100755` (también `plugins/exo/scripts/test-secciones-check.sh`: `test-plugin.sh` lo invoca como `./$t`); `bash scripts/test-versiones.sh` → `1.48.0` coherente
 
