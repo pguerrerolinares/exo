@@ -119,8 +119,8 @@ promesa**: nadie ha medido el retrieval de exo en otra lengua.
 
 ## Capa thin: el plugin `exo`
 
-`plugins/exo/` reúne nueve skills de proceso (brainstorm · fabrica · plan · orchestrate ·
-tdd · debug · verify · document · distill), dos agentes (`exo:executor`, que
+`plugins/exo/` reúne diez skills de proceso (brainstorm · fabrica · coordinar · plan ·
+orchestrate · tdd · debug · verify · document · distill), dos agentes (`exo:executor`, que
 implementa tareas acotadas, y `exo:consultor`, de solo lectura, para decisiones
 de diseño) y una capa de reflejos: trece hooks (ocho scripts de shell y cinco
 cableados de `exo hook`, el comando del engine) más un mod
