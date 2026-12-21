@@ -149,7 +149,7 @@ mkrepo reg Cargo.toml src/lib.rs; r=$REPO
 corre "$r" "$(stubs_para reg cargo-mutants)" EXO_MUTATION=0
 esperado=$(
   echo "# Review package: ${BASE}..${HEAD}"; echo; echo "## Commits"
-  git -C "$r" log --oneline "${BASE}..${HEAD}"; echo; echo "## Files changed"
+  git -C "$r" log --format=medium "${BASE}..${HEAD}"; echo; echo "## Files changed"
   git -C "$r" diff --stat "${BASE}..${HEAD}"; echo; echo "## Diff"
   git -C "$r" diff -U10 "${BASE}..${HEAD}"
 )
