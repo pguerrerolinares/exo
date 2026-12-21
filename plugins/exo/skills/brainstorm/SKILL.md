@@ -12,7 +12,7 @@ Si el usuario pidió trabajar en modo libre (sin firmar diseño ni spec), el
 skill es `exo:fabrica`, no este.
 
 Entendimiento compartido y gate por etapa destilados de `brainstorming/SKILL.md`
-(superpowers 7.0.2, MIT © 2025 Jesse Vincent).
+(superpowers 7.1.0, MIT © 2025 Jesse Vincent).
 
 ## Entendimiento compartido
 
@@ -22,6 +22,8 @@ anclado en lo que quiere lograr.
 1. **Descubre la intención:** resultado buscado, para quién, cómo se ve el
    éxito. Si falta, UNA pregunta sobre propósito o uso antes de proponer
    features o enfoque: conocer el género de la app no dice por qué la quiere.
+   Si la petición y el proyecto lo dejan claro, dilo tú en una línea que
+   empiece por «Creo que» (lectura tuya que puede corregir) en vez de preguntar.
 2. **Devuélvelo por tramos:** cuando una parte quede clara (para qué y para
    quién; cómo se comporta una pieza), devuélvela en unas líneas antes de
    seguir preguntando, y alterna así hasta el final. Separa lo que dijo de
@@ -47,7 +49,13 @@ repreguntar. Cada tramo es breve; importa que sea exacta y corregible.
   mensaje (~200 palabras) devuelve su petición con tus palabras (qué, para
   quién y por qué, hasta donde lo dijo) y añade lo que hallaste: cómo
   funciona hoy y qué tocaría el cambio; si algo que quizá no vio cambia lo
-  pedido (restricción, conflicto, camino más barato), dilo claro. Cierra con
+  pedido (restricción, conflicto, camino más barato), dilo claro: si implica que
+  su petición no puede lograr aquello para lo que la quiere, es tu pregunta; si
+  es un límite de lo pedido o una forma de ir más allá, es una nota de una
+  línea y su alcance manda. Da cada hallazgo por lo que significa para lo que
+  pidió y nombra cada pieza como su mensaje; si usó términos del código
+  (fichero, función, comando, ticket), de dónde sale el hallazgo va después
+  entre paréntesis; si no, nómbrala como la vería él, sin nombres de código. Cierra con
   una línea que invita a corregir y UNA pregunta: lo que su petición deja
   abierto y más cambiaría lo construido; si sus opciones se pueden nombrar,
   esboza cada una con lo que sacrifica y cuál elegirías. Una spec suele estar incompleta:
