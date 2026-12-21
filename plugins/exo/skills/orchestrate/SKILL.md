@@ -52,7 +52,7 @@ adivinar.
 ## Modo libre
 
 Si el header del plan lleva `**Modo:** libre` (carril grande sin Workflow de
-`exo:fabrica`), nadie firma hasta el PR y cambia esto; lo demás vale igual:
+`exo:factory`), nadie firma hasta el PR y cambia esto; lo demás vale igual:
 
 - **Pre-flight:** `task-dag --lint`, `task-dag` y un Ruling por cada `DAG:
   error` y por cada recurso compartido entre tareas de una misma ola. Sin
@@ -79,13 +79,13 @@ Si el header del plan lleva `**Modo:** libre` (carril grande sin Workflow de
 - **Plan-mandated:** Ruling y sigues, sin `PR-pendiente`. Sin `Métricas
   manuales:`. La mutación va apagada por defecto
   (`olas.md` § Mutación); sin `## Mutación` en el plan no se pide tabla manual.
-- **Paradas:** solo las de `exo:fabrica` § «Pide aprobación antes de». Lo que
+- **Paradas:** solo las de `exo:factory` § «Pide aprobación antes de». Lo que
   bloqueen queda en `Pendiente humano:` y el resto sigue. Los checkpoints
   humanos del final de este skill no aplican.
 - **Cierre:** la review final whole-branch y el evaluador (abajo) se
   despachan a la vez. Sus findings y fallos van juntos al único fix
   dispatch. «Rulings I made» incluye los `Ruling:` de `## Decisiones` del
-  plan. Rama: PR, o merge según `exo:fabrica`; sin PR, `close --no-ci
+  plan. Rama: PR, o merge según `exo:factory`; sin PR, `close --no-ci
   "<motivo>"`. La red line de main/master de abajo cede solo en ese caso
   (repo personal del usuario o merge pedido por él); en cualquier otro repo
   sigue entera.
@@ -93,7 +93,7 @@ Si el header del plan lleva `**Modo:** libre` (carril grande sin Workflow de
 ## Evaluador (con `## Aceptación` en el plan, en cualquier modo)
 
 Un plan que trae `## Aceptación` se cierra con un evaluador que no construyó
-nada (`../fabrica/agentes.md` § Evaluador): arranca el producto y recorre los
+nada (`../factory/agentes.md` § Evaluador): arranca el producto y recorre los
 escenarios. Va tras la review final (en modo libre, a la vez). Los escenarios
 que fallan son findings del final: entran en su único fix dispatch y el
 evaluador repasa después solo esos. Su `pasan/total` va en el mensaje final

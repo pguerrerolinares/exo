@@ -1,7 +1,7 @@
-# Agentes de exo:fabrica
+# Agentes de exo:factory
 
 **Cuándo usar:** al despachar los scouts, el divergente, el deductivo, el
-reviewer del carril pequeño y el evaluador de `exo:fabrica`. Cada uno recibe
+reviewer del carril pequeño y el evaluador de `exo:factory`. Cada uno recibe
 información distinta y devuelve un formato fijo: eso es lo que los hace independientes. Ninguno contesta a otro.
 
 `[CONTEXTO]` en scouts y divergente: la idea en palabras del usuario, un

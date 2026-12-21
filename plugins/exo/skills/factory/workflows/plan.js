@@ -1,7 +1,7 @@
 export const meta = {
   name: 'fabrica-plan',
   description: 'Fábrica: de una idea a un plan de versión ya cerrado (prior art, divergencia, plan, ataque de premisas y cierre)',
-  whenToUse: 'Fase de planificación del skill exo:fabrica. args: {idea, estado?, notas?, caro?, skill?}',
+  whenToUse: 'Fase de planificación del skill exo:factory. args: {idea, estado?, notas?, caro?, skill?}',
   phases: [
     { title: 'Prior art', detail: 'dos scouts en paralelo: el propio repo y lo que existe fuera' },
     { title: 'Divergir', detail: 'lo obvio y las ideas que lo contradicen' },
