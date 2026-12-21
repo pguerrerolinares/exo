@@ -143,7 +143,8 @@ exploración de solo lectura del proyecto sigue permitida.
 - Escribe la spec validada a
   `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` (la preferencia del
   usuario sobre ubicación gana; sin ella, elige un sitio sensato y di dónde) y
-  commitéala.
+  commitéala por ruta, para que nada ya en el índice entre con ella:
+  `git add -- "<ruta>" && git commit -m "<mensaje>" -- "<ruta>"`.
 - Builder check en lugar de self-review: despacha un subagente fresco que lea
   la spec como un builder competente del dominio que no puede hablar con el
   usuario y devuelva solo las preguntas que aún necesitaría para planificar
