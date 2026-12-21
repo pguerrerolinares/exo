@@ -32,7 +32,8 @@
 # `close` cierra la orquestación del plan: archiva progress.md/final-review.md fuera
 # del repo, limpia los worktrees y ramas de tarea ya integrados en HEAD y borra el
 # workspace de ESTE plan (nunca .superpowers/sdd/ entero ni sus hermanos). Sin --force:
-# lo sucio o sin integrar se queda y el exit es 1.
+# lo sucio o sin integrar se queda y el exit es 1; si un worktree de tarea sigue vivo
+# dentro del workspace (<workspace>/worktrees/, ver olas.md), el workspace se conserva.
 # Antes de tocar nada exige el CI del PR de la rama actual en verde (`gh pr checks`): un
 # CI que falla tras el close ya no tiene ledger donde registrar el fix y su Ruling. Sin PR,
 # sin gh, pendiente o rojo => exit 1; `--no-ci MOTIVO` lo salta y lo deja en el ledger.
@@ -316,7 +317,16 @@ if [ "$close" = 1 ]; then
   done < <(git for-each-ref --format='%(refname:short)' "refs/heads/${prefix}*")
   git worktree prune
 
-  if [ "$archived_ok" = 1 ]; then
+  # Los worktrees de tarea viven dentro del workspace (olas.md); uno que siga registrado
+  # ahí (sin integrar o sucio) se perdería con el rm -rf.
+  vivos=0
+  while IFS= read -r l; do
+    case "$l" in "worktree $dir/"*) vivos=1 ;; esac
+  done < <(git worktree list --porcelain)
+
+  if [ "$vivos" = 1 ]; then
+    echo "workspace conservado (worktrees vivos dentro): $dir"; pending=1
+  elif [ "$archived_ok" = 1 ]; then
     rm -rf -- "$dir"
     echo "workspace borrado: $dir"
   else
