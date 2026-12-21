@@ -35,9 +35,9 @@ relanza solo lo que no tiene PR.
    verificado que se expanda en `-p`):
 
    > Usa el skill exo:fabrica para la sección `<id>` de `<mapa>`. Tu
-   > rama parte de `origin/<principal>` (tras `git fetch`; si el mapa no está
-   > en tu checkout, `git switch -C <rama> origin/<principal>` antes de tocar
-   > nada). Rama `fabrica/simplifica-<id>-<sha7>`; si naciste en otra,
+   > rama parte de `origin/<principal>`: tras `git fetch`, si
+   > `git merge-base --is-ancestor origin/<principal> HEAD` falla, haz
+   > `git rebase origin/<principal>` antes de tocar nada. Rama `fabrica/simplifica-<id>-<sha7>`; si naciste en otra,
    > renómbrala con `git branch -m`. Recursos compartidos: `<…>`.
    > Antes de abrir el PR, corre `"<ruta absoluta del script secciones-check>"
    > <mapa> --rama <id>`; tiene que salir 0. Si esa ruta no existe, para
