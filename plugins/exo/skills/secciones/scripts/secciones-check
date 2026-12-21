@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# secciones-check <mapa> [--base <ref>]
+# secciones-check <mapa> --rama <id> [--base <ref>]
+# Valida un mapa de secciones (pathspecs de git) o el diff de una rama contra
+# una sección. Exit 0 limpio, 1 incumplimiento, 2 no puede leer.
+set -uo pipefail
+
+die() { printf 'secciones-check: %s\n' "$1" >&2; exit 2; }
+
+MAPA=""; BASE=""; RAMA=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --base) [ $# -ge 2 ] || die "--base pide un valor"; BASE="$2"; shift 2 ;;
+    --rama) [ $# -ge 2 ] || die "--rama pide un valor"; RAMA="$2"; shift 2 ;;
+    -*) die "opción desconocida: $1" ;;
+    *) [ -z "$MAPA" ] || die "mapa repetido: $1"; MAPA="$1"; shift ;;
+  esac
+done
+[ -n "$MAPA" ] || die "uso: secciones-check <mapa> [--rama <id>] [--base <ref>]"
+[ -r "$MAPA" ] || die "no puedo leer el mapa: $MAPA"
+MAPA="$(cd "$(dirname "$MAPA")" && pwd)/$(basename "$MAPA")"
+
+TOP="$(git rev-parse --show-toplevel 2>/dev/null)" || die "fuera de un repo git"
+cd "$TOP" || die "no puedo entrar en $TOP"
+
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+g() { git -c core.quotePath=false "$@"; }
+
+# Base: --base o el primero que exista de origin/HEAD, origin/main, origin/master.
+if [ -n "$BASE" ]; then
+  g rev-parse --verify -q "$BASE^{commit}" >/dev/null || die "base inexistente: $BASE"
+else
+  for r in origin/HEAD origin/main origin/master; do
+    if g rev-parse --verify -q "$r^{commit}" >/dev/null; then BASE="$r"; break; fi
+  done
+  [ -n "$BASE" ] || die "sin base: ni origin/HEAD, origin/main ni origin/master (usa --base)"
+fi
+EMPTY="$(g hash-object -t tree /dev/null)" || die "no puedo calcular el árbol vacío"
+
+grep -qE '^Medido: [0-9a-f]{7,} [0-9]{4}-[0-9]{2}-[0-9]{2}' "$MAPA" || die "el mapa no tiene 'Medido: <sha7> <AAAA-MM-DD>'"
+
+# Parseo: T/ids (un id por línea, en orden), T/ps.<n> con las pathspecs de la
+# sección n, T/ps.fuera con las del bloque fuera.
+NSEC=0; CUR=""; EN=""; LN=0
+: > "$T/ids"; : > "$T/ps.fuera"
+while IFS= read -r line || [ -n "$line" ]; do
+  LN=$((LN+1))
+  if [ -z "$EN" ]; then
+    case "$line" in
+      "### "*) CUR="${line#\#\#\# }"; CUR="${CUR%% — *}"; CUR="${CUR%$'\r'}"; ;;
+      '```pathspec fuera') EN=fuera; : > "$T/blk" ;;
+      '```pathspec')
+        [ -n "$CUR" ] || die "línea $LN: bloque pathspec sin sección (### <id> — ...)"
+        EN=sec; : > "$T/blk" ;;
+    esac
+    continue
+  fi
+  if [ "$line" = '```' ]; then
+    if [ "$EN" = sec ]; then
+      grep -qxF "$CUR" "$T/ids" 2>/dev/null && die "id duplicado: $CUR"
+      NSEC=$((NSEC+1)); printf '%s\n' "$CUR" >> "$T/ids"; cp "$T/blk" "$T/ps.$NSEC"
+      label="$CUR"
+    else
+      cat "$T/blk" >> "$T/ps.fuera"; label=fuera
+    fi
+    grep -qvE '^(:\(exclude\)|:!|:\^)' "$T/blk" || die "bloque de $label sin línea positiva"
+    EN=""
+    continue
+  fi
+  case "$line" in *$'\r') die "línea $LN: CR final" ;; *" ") die "línea $LN: espacio final" ;; esac
+  case "$line" in ""|"#"*) continue ;; esac
+  printf '%s\n' "$line" >> "$T/blk"
+done < "$MAPA"
+[ -z "$EN" ] || die "bloque pathspec sin cerrar"
+[ "$NSEC" -gt 0 ] || die "el mapa no tiene bloques pathspec"
+
+# lista <archivo-pathspecs> [diff args antes de --]: ficheros ordenados; exit 2 si git falla.
+ficheros() { # $1 = archivo de pathspecs; resto = args de git diff antes de `--`
+  local f="$1"; shift
+  local -a specs=()
+  mapfile -t specs < "$f"
+  local out
+  out="$(g diff "$@" -- "${specs[@]}")" || die "git diff falló ($*)"
+  printf '%s\n' "$out" | sed '/^$/d' | LC_ALL=C sort -u
+}
+
+idx_de() { # id -> n
+  local n=0 i
+  while IFS= read -r i; do n=$((n+1)); [ "$i" = "$1" ] && { echo "$n"; return 0; }; done < "$T/ids"
+  return 1
+}
+
+if [ -n "$RAMA" ]; then
+  n="$(idx_de "$RAMA")" || die "id desconocido en el mapa: $RAMA"
+  g merge-base "$BASE" HEAD >/dev/null 2>&1 || die "sin merge-base entre $BASE y HEAD"
+  todo="$(g diff --no-renames --name-only "$BASE...HEAD" --)" || die "git diff falló ($BASE...HEAD)"
+  printf '%s\n' "$todo" | sed '/^$/d' | LC_ALL=C sort -u > "$T/todo"
+  ficheros "$T/ps.$n" --no-renames --name-only "$BASE...HEAD" > "$T/dentro" || exit 2
+  fuera_f="$(LC_ALL=C comm -23 "$T/todo" "$T/dentro" | grep -v '^\.fabrica/')"
+  if [ -n "$fuera_f" ]; then printf '%s\n' "$fuera_f" | sed 's/^/fuera: /'; exit 1; fi
+  exit 0
+fi
+
+RC=0
+g diff --name-only "$EMPTY" "$BASE" -- > "$T/all.raw" || die "git diff falló ($BASE)"
+sed '/^$/d' "$T/all.raw" | LC_ALL=C sort -u > "$T/all"
+
+: > "$T/pares"
+n=0
+while IFS= read -r id; do
+  n=$((n+1))
+  ficheros "$T/ps.$n" --name-only "$EMPTY" "$BASE" > "$T/f.$n" || exit 2
+  sed "s/\$/\t$id/" "$T/f.$n" >> "$T/pares"
+  while IFS= read -r p; do
+    case "$p" in ":(exclude)"*|":!"*|":^"*) continue ;; esac
+    printf '%s\n' "$p" > "$T/una"
+    if [ -z "$(ficheros "$T/una" --name-only "$EMPTY" "$BASE"; [ "${PIPESTATUS[0]}" -eq 0 ] || echo X)" ]; then
+      printf 'muerta: %s: %s\n' "$id" "$p"; RC=1
+    fi
+  done < "$T/ps.$n"
+done < "$T/ids"
+if [ -s "$T/ps.fuera" ]; then
+  ficheros "$T/ps.fuera" --name-only "$EMPTY" "$BASE" > "$T/f.fuera" || exit 2
+  sed "s/\$/\tfuera/" "$T/f.fuera" >> "$T/pares"
+else : > "$T/f.fuera"; fi
+
+# Un fichero en dos o más secciones.
+LC_ALL=C sort -t $'\t' -k1,1 -k2,2 "$T/pares" | awk -F'\t' '
+  function flush() { if (n > 1) { printf "duplicado: %s en %s\n", f, ids; bad = 1 } }
+  $1 != f { flush(); f = $1; n = 0; ids = "" }
+  { n++; ids = (ids == "" ? $2 : ids " y " $2) }
+  END { flush(); exit bad }' > "$T/dups"
+[ -s "$T/dups" ] && { cat "$T/dups"; RC=1; }
+
+cut -f1 "$T/pares" | LC_ALL=C sort -u > "$T/cubiertos"
+huerf="$(LC_ALL=C comm -23 "$T/all" "$T/cubiertos")"
+if [ -n "$huerf" ]; then printf '%s\n' "$huerf" | sed 's/^/huerfano: /'; RC=1; fi
+exit "$RC"
