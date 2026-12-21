@@ -58,6 +58,15 @@ mover.
 
 Ante la duda, código existente.
 
+### Si te lanza `exo:secciones`
+
+El prompt trae una sección de un mapa (`exo:secciones`, `lanzar.md`). El
+terreno es código existente. El alcance son las pathspecs de la sección y las
+reglas del mapa; nada fuera. La rama es `fabrica/simplifica-<id>-<sha7>`: si
+naciste como `worktree-<n>`, renómbrala con `git branch -m`. Antes del PR
+corre `secciones-check <mapa> --rama <id>`, con la ruta absoluta que trae el
+prompt, y tiene que salir 0. Si esa ruta no existe, para antes del PR y avisa.
+
 ## Qué decides tú
 
 Todo lo que no esté en «Pide aprobación antes de»: alcance, stack, diseño,

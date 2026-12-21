@@ -50,7 +50,7 @@ flowchart LR
     subgraph agente["Sesión de Claude Code"]
         EV["Eventos de hook<br/>SessionStart · SubagentStart · SubagentStop<br/>PreToolUse · Stop"]
         MODEV["Eventos del mod<br/>session.start · prompt.compose<br/>prompt.submit · turn.complete"]
-        SKILLS["Skills /brainstorm … /distill<br/>+ agentes executor y consultor"]
+        SKILLS["Skills /brainstorm … /secciones<br/>+ agentes executor y consultor"]
     end
     subgraph thin["plugins/exo (capa thin)"]
         SH["scripts/*.sh<br/>estilo-directo · subagent-inject<br/>document-remind · guards"]
@@ -709,7 +709,7 @@ ejecutarse y dejar el golden sin `PreCompact` ni `SessionStart` con
 
 **Skills.** Cada una es un `SKILL.md` router con reference files:
 `brainstorm`, `fabrica`, `plan`, `orchestrate`, `tdd`, `debug`, `verify`,
-`document`, `distill`. Cubren el ciclo completo de trabajo. Hay dos formas de
+`document`, `distill`, `secciones`. Cubren el ciclo completo de trabajo. Hay dos formas de
 llegar a un plan: el flujo guiado (`brainstorm`: diálogo, spec y aprobación
 del usuario) y la fábrica autónoma (`fabrica`, opt-in: prior art, divergente, plan con
 `**Modo:** libre`, deductivo y evaluador, sin aprobaciones salvo borrar o
@@ -720,7 +720,8 @@ la herramienta Workflow); `plan` y `orchestrate` leen esa marca. `document` y `d
 escriben en la KB (vía `exo write`). El catálogo destila
 [`obra/superpowers`](https://github.com/obra/superpowers) (MIT) más doctrina
 propia; el reparto exacto está en `plugins/exo/README.md`. La lista de skills
-es la de `ls plugins/exo/skills`.
+es la de `ls plugins/exo/skills`. `secciones` parte un repo en secciones disjuntas y lanza
+una fábrica por sección en paralelo.
 
 **Agentes** (`plugins/exo/agents/`):
 

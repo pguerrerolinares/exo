@@ -14,7 +14,7 @@ Gold de paridad de movimientos: `evals/prep-m3/gold/`. El detalle de cada
 script vive en su cabecera, que es lo que se mantiene al día; este README
 solo da el mapa.
 
-## Skills (9)
+## Skills (10)
 
 | Skill | Qué hace |
 |---|---|
@@ -27,6 +27,7 @@ solo da el mapa.
 | verify | Evidencia fresca del comando antes de cualquier claim de «completo» o «arreglado», antes de commitear o aceptar el trabajo de un subagente. |
 | document | Extrae decisiones, aprendizajes y patrones de la sesión y los guarda en la KB según el contrato de routing; commit scoped al cerrar. Si el gate de presupuesto muerde, lanza el subagente de `auto-distill.md`. |
 | distill | Consolidación offline de la KB (sleep-time compute manual): colapsa bitácoras en destilados, chequea presupuestos, promueve doctrina a core. |
+| secciones | Parte un repo en secciones disjuntas (mapa de pathspecs de git en `docs/fabrica/secciones.md`, verificado por `secciones-check`) y lanza una sesión de `exo:fabrica` por sección y por ola, en paralelo y sin pisarse ficheros. Re-entrante: el estado es `gh pr list`. Movimientos `mapa` y `lanzar`, con `plantilla.md`. Script en `skills/secciones/scripts/`: `secciones-check`. |
 
 Solo `document` y `distill` escriben en la KB; el resto no la tocan.
 
@@ -216,7 +217,7 @@ Vincent — copia literal del LICENSE en `LICENSES/superpowers.LICENSE`) más
 doctrina propia. brainstorm, plan, orchestrate, tdd, debug y verify son obras
 derivadas por destilación de sus fuentes superpowers 6.1.1 + portes de
 6.2.0–6.4.2 (writing-plans, writing-good-tests, Review Focus, Rulings);
-fabrica, document, distill y la capa de reflejos son fuente propia (los workflows de `fabrica` se portan de la fábrica del usuario).
+fabrica, document, distill, secciones y la capa de reflejos son fuente propia (los workflows de `fabrica` se portan de la fábrica del usuario).
 
 La escalera anti over-engineering del executor y el pase de over-engineering
 del review (tags `delete|stdlib|native|yagni|shrink`) derivan de
@@ -234,3 +235,4 @@ DietrichGebert — copia literal en `LICENSES/ponytail.LICENSE`).
 | verify | verification-before-completion | gate de validación del padre de `orchestrate-personal` |
 | document | — | propio |
 | distill | — | sleep-time compute manual, propio |
+| secciones | — | propio |
