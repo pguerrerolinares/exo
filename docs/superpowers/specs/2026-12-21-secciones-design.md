@@ -51,9 +51,12 @@ escribir el mapa y cada fábrica antes de su PR.
   alguna cierra sin transcripts de reviewer y evaluador.
 - **Pasar a B:** una sonda demuestra que un subagente `general-purpose` tiene
   `Agent` y su hijo recibe `## Reglas duras`.
-- **El formato del mapa no basta:** algún
-  `git diff --name-only origin/<principal>...fabrica/simplifica-<id>` tiene
-  ficheros fuera de los pathspecs de su sección.
+- **El formato del mapa no basta:** algún PR de sección mergeado tiene en
+  `git diff --no-renames --name-only <base>...<rama>` ficheros fuera de los
+  pathspecs de su sección (lo que `secciones-check --rama` debió parar).
+- **Host 2 de `lanzar` cae:** en el piloto, una sesión de `claude -p` no
+  carga el skill de fábrica (stream-json sin la invocación); quedan
+  `start_session` o imprimir prompts.
 
 ## Diseño
 
@@ -114,32 +117,62 @@ tests/extractors/
 
 Los bloques ` ```pathspec ` son los datos: una pathspec de git por línea,
 `#` comenta. Un bloque ` ```pathspec fuera ` lista lo excluido a propósito
-de toda sección. El id es lo que va tras `### ` hasta ` — `.
+de toda sección. El id es lo que va tras `### ` hasta ` — `. La cabecera
+lleva `Medido: <sha7> <AAAA-MM-DD>`: el `sha7` identifica el mapa.
+
+Semántica que la plantilla dice en claro (medida con git 2.43): sin
+`:(glob)`, `*` casa también `/` (`src/x/instagram*` casa
+`src/x/instagram_dir/…`), que sirve para «el módulo y su carpeta»; con
+`:(glob)` no cruza directorios. Un exclude necesita al menos una línea
+positiva en el bloque.
 
 ### `secciones-check`
 
-- `secciones-check <mapa>`: por sección, `git ls-files -- <pathspecs>`;
-  sale 1 si un fichero cae en dos secciones (los lista con ambas), o si una
-  sección no casa ningún fichero; imprime los huérfanos (en `git ls-files`
-  y en ninguna sección ni en `fuera`) y sale 1 si hay alguno.
-- `secciones-check <mapa> --rama <id> [--base <ref>]`: sale 1 si
-  `git diff --name-only <base>...HEAD` tiene ficheros fuera de los pathspecs
-  de `<id>`. `--base` por defecto `origin/HEAD`.
-- Sin dependencias más allá de bash, git y coreutils. Ante un mapa ilegible
-  (sin bloques, id duplicado) sale 2 con el motivo: un check que no puede
-  leer no dice verde.
+Comunes: hace `cd` al toplevel (las pathspecs son relativas al cwd), corre
+git con `-c core.quotePath=false` (los nombres no ASCII salen entrecomillados
+y rompen la comparación) y compara con `LC_ALL=C sort`/`comm`. Resuelve la
+**base** con `--base <ref>` o, si no, el primero que exista de `origin/HEAD`,
+`origin/main`, `origin/master` (en bizkaia-now y exo no existe
+`origin/HEAD`); ninguno ⇒ exit 2.
+
+- `secciones-check <mapa> [--base <ref>]`: mide sobre la base, no sobre el
+  índice local (`ls-files` lee el índice y `ls-tree` rechaza `:(exclude)`):
+  ficheros de una sección = `git diff --name-only <árbol vacío> <base> --
+  <pathspecs>`, con el árbol vacío de `git hash-object -t tree /dev/null`.
+  Sale 1 si un fichero cae en dos secciones (lo lista con ambas), si una
+  línea positiva no casa ningún fichero (una pathspec muerta junto a otra
+  viva pasa en silencio si no), o si hay huérfanos (en la base y en ninguna
+  sección ni en `fuera`; los imprime).
+- `secciones-check <mapa> --rama <id> [--base <ref>]`: diferencia de
+  conjuntos `comm -23` entre `git diff --no-renames --name-only
+  <base>...HEAD` y lo mismo restringido a las pathspecs de `<id>` (no se
+  invierten pathspecs: un exclude no se niega). Sale 1 si queda algo fuera
+  de la sección, salvo `.fabrica/` (ledger de fábrica, permitido).
+  `--no-renames` porque con renombres `--name-only` solo da el destino y un
+  `git mv` a otra sección pasaría limpio. Lo no commiteado no cuenta.
+- Mapa ilegible ⇒ exit 2 con motivo: sin bloques, id duplicado, bloque sin
+  línea positiva, línea con espacio o CR final (casa 0 ficheros), sin
+  `Medido:`. Un fatal de git (sin merge-base, ref inexistente) ⇒ exit 2. Un
+  check que no puede leer no dice verde.
+- Sin dependencias más allá de bash, git y coreutils. Entra al índice como
+  100755 (`test-exec-bit.sh`).
 
 ### Cambio en `fabrica`
 
-Una sección corta en `fabrica/SKILL.md`: si la petición nombra «sección
-<ID> de <mapa>», el alcance son esos pathspecs y las reglas del mapa, el
-terreno es código existente, la rama es `fabrica/simplifica-<id>` y, antes
-de abrir el PR, `secciones-check <mapa> --rama <id>` tiene que salir 0.
+Una sección corta en `fabrica/SKILL.md` (sin tocar los seis encabezados
+que exige `test-fabrica-contrato.sh`): si la petición nombra «sección <ID>
+de <mapa>», el alcance son esos pathspecs y las reglas del mapa, el terreno
+es código existente, la rama es `fabrica/simplifica-<id>-<sha7>` (el `sha7`
+del mapa; si la sesión nació en otra rama, p. ej. `worktree-<n>` de
+`claude -w`, la renombra con `git branch -m`) y, antes de abrir el PR,
+`secciones-check <mapa> --rama <id>` tiene que salir 0. El `sha7` en la rama
+evita que el PR mergeado de una campaña anterior dé la sección por hecha.
 
 ### Movimiento `lanzar`
 
-1. Leer el mapa y `gh pr list --state all --head fabrica/simplifica-<id>`
-   por sección: abierta, mergeada o sin PR.
+1. `git fetch`. Leer el mapa y, por sección,
+   `gh pr list --state all --head fabrica/simplifica-<id>-<sha7>` (casa la
+   rama exacta, medido): abierta, mergeada o sin PR.
 2. Ola actual = la menor con secciones sin PR mergeado. La ola 2 no se lanza
    mientras quede un PR de ola 1 sin mergear (lo dice y para).
 3. Lanzar solo las secciones de la ola actual sin PR (re-entrante).
@@ -149,11 +182,18 @@ de abrir el PR, `secciones-check <mapa> --rama <id>` tiene que salir 0.
 5. Host, el primero disponible:
    1. `start_session` (app de escritorio): una sesión por sección, worktree propio.
    2. `claude -p -w fabrica-simplifica-<id> --permission-mode auto "<prompt>"`
-      en background.
-   3. `codex exec "<prompt>"` en un worktree creado antes.
+      en background (medido: los tres flags coexisten, `-p` carga los
+      plugins instalados, el worktree sale de `origin/main` en
+      `.claude/worktrees/<n>` con rama `worktree-<n>`).
+   3. `codex exec -C <worktree> -s workspace-write "<prompt>"` en un
+      worktree creado antes desde la base.
    4. Ninguno: imprime los prompts.
-6. Prompt por sección: `/exo:fabrica` + sección `<ID>` de `<mapa>` + rama.
-   Los recursos compartidos se dicen en el prompt.
+6. Prompt por sección en lenguaje natural, sin depender de que un slash se
+   expanda en `-p` (no verificado): «Usa el skill exo:fabrica para la
+   sección `<ID>` de `<mapa>`; rama `fabrica/simplifica-<id>-<sha7>`;
+   recursos compartidos: …».
+7. Al terminar, `lanzar` lista los worktrees que `claude -w` deja `locked`;
+   no los borra.
 
 Ruling (orquestador, 2026-12-21): `--permission-mode auto` en headless —
 mantiene clasificador y guards sin parar la sesión; `acceptEdits` se para
@@ -172,24 +212,46 @@ flag.
 ## Tests
 
 - `plugins/exo/scripts/test-secciones-check.sh` (patrón de los `test-*.sh`
-  del plugin): repo git temporal con fixtures que cubren disjunción limpia,
-  fichero en dos secciones, `:(exclude)`, huérfano, huérfano en `fuera`,
-  sección vacía, mapa ilegible (exit 2), `--rama` dentro (0) y fuera (1).
-- `scripts/check-skill-refs.sh` y `check-prosa-cli.sh` verdes con el skill
-  nuevo.
+  del plugin): repo git temporal con remoto falso (sin `origin/HEAD`, con
+  `origin/main`) y fixtures: disjunción limpia, fichero en dos secciones,
+  `:(exclude)`, `*` que cruza `/`, nombre no ASCII, línea muerta junto a una
+  viva, huérfano, huérfano en `fuera`, fichero solo en el índice local (no
+  cuenta), mapa ilegible (sin bloques, bloque solo exclude, espacio final:
+  exit 2), sin base resoluble (exit 2), `--rama` dentro (0), fuera (1),
+  `git mv` a otra sección (1), solo `.fabrica/` fuera (0).
+- `scripts/check-skill-refs.sh` y `check-prosa-cli.sh` (con `EXO_BIN`)
+  verdes; `test-fabrica-contrato.sh`, `test-versiones.sh` y
+  `test-exec-bit.sh` verdes.
+- `lanzar` no tiene test automático (es prosa con llamadas al host): se
+  acepta en el piloto.
 - Aceptación real (fuera del PR de exo): reescribir el mapa de bizkaia-now
   en este formato y lanzar el piloto con B3 y B5.
 
 ## Cierre en exo
 
-- `plugin.json`: versión minor (gate `plugin-bump-gate.sh`) y descripción
-  («Diez skills», lista).
+- Versión minor (1.47.1 → 1.48.0, gate `plugin-bump-gate.sh`) igual en
+  `plugins/exo/.claude-plugin/plugin.json`,
+  `plugins/exo/.codex-plugin/plugin.json` y `.claude-plugin/marketplace.json`
+  (`test-versiones.sh`), con la descripción («diez skills», lista) en los
+  tres.
 - Listas de skills: `plugins/exo/README.md` (tabla, «Skills (10)»),
-  `README.md` raíz, `docs/arquitectura.md` §4.4.
-- Comprobar si el empaquetado de Codex enumera skills y añadirlo.
+  `README.md` raíz, `docs/arquitectura.md` §4.4. Codex no enumera skills
+  (medido): nada más que tocar ahí.
 
 ## Fuera
 
 - Reanudar sesiones muertas sin intervención (relanzar = volver a invocar).
 - Arreglos que cruzan secciones (van a issue).
 - Campañas que no sean de simplificación.
+
+## Decisiones del orquestador tras el builder check y el consultor
+
+- Bloque con solo excludes, o espacio/CR final ⇒ exit 2 (no `.` implícito).
+- Sección que no casa ningún fichero ⇒ exit 1, sin escape: las secciones se
+  hacen de ficheros que existen; un escape para «vacía a propósito» es un
+  caso que aún no apareció (simple primero).
+- `.fabrica/` es la única ruta permitida fuera de la sección en `--rama`.
+- Base por fallback `origin/HEAD` → `origin/main` → `origin/master`.
+- Rama con el `sha7` del mapa; prompt en lenguaje natural, no slash.
+- Coste: las sondas del consultor sobre `claude -p` gastaron cuenta real
+  (0,76 USD la primera); el piloto es la única sonda más prevista.
