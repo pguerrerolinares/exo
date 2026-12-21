@@ -14,7 +14,7 @@ con el ledger vivo, una línea. Una notificación que no cambia el estado
 el resto.
 
 Rule and continue destilado de `subagent-driven-development/SKILL.md`
-(superpowers 7.0.2, MIT © 2025 Jesse Vincent).
+(superpowers 7.1.0, MIT © 2025 Jesse Vincent).
 
 ## PARIDAD CRÍTICA — no negociable
 
@@ -169,7 +169,7 @@ estado completo necesario, debugging exploratorio ni estado compartido
 auto-aprobar inline. Review final limpia y sus fixes integrados ⇒ ANTES de borrar, junta TODA
 línea `Ruling:` del ledger en tu mensaje final bajo «Rulings I made» (orden
 cronológico, cada una con su coste si está mal): es lo único que lleva al
-humano las decisiones tomadas por él. Sácalas con `scripts/rulings-collect
+humano las decisiones tomadas por él. Igual con cada línea `minor (deferred)`, bajo «Deferred minors»: ni los Rulings ni los minors diferidos están en git, y `git clean -fdx` o `close` se llevan el workspace (de las tareas completas queda `git log`). Sácalas con `scripts/rulings-collect
 <workspace>/progress.md` (numeradas, `PR-pendiente` marcadas con ⚠) y pégalas
 también en el cuerpo del PR. Luego `scripts/sdd-workspace close PLAN` (se niega con exit 1 si la última ola no
 tiene `Ola K: cierre — verde` de `wave-close` (`olas.md`), y también si el CI del PR de la
