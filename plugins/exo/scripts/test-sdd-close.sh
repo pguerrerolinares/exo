@@ -244,5 +244,23 @@ close; M=$(metrica)
 if [ "$RC" = 0 ] && contains "$M" ' mutacion=? ' && contains "$M" 'olas=2 ' && [ ! -e "$WS" ]; then
   pass close_metricas_fallo_no_rompe_close; else fail close_metricas_fallo_no_rompe_close "rc=$RC M=$M $OUT"; fi
 
+# 14. worktrees de tarea DENTRO del workspace (olas.md, #347): el integrado se quita y el
+# workspace se borra; uno sin integrar conserva el workspace entero (rm -rf se llevaría su trabajo)
+mkrepo c14
+git -C "$REPO" worktree add -q -b task/1 "$WS/worktrees/task-1"
+echo x > "$WS/worktrees/task-1/f1.txt"; git -C "$WS/worktrees/task-1" add f1.txt; git -C "$WS/worktrees/task-1" commit -qm t1
+git -C "$REPO" merge -q --no-edit task/1
+close
+if [ "$RC" = 0 ] && [ ! -e "$WS" ] && contains "$OUT" "worktree eliminado: $WS/worktrees/task-1 (task/1)"; then
+  pass close_worktree_dentro_integrado; else fail close_worktree_dentro_integrado "rc=$RC $OUT"; fi
+mkrepo c14b
+git -C "$REPO" worktree add -q -b task/2 "$WS/worktrees/task-2"
+echo y > "$WS/worktrees/task-2/f2.txt"; git -C "$WS/worktrees/task-2" add f2.txt; git -C "$WS/worktrees/task-2" commit -qm t2
+echo sucio > "$WS/worktrees/task-2/sin-commit.txt"
+close
+if [ "$RC" = 1 ] && [ -f "$WS/worktrees/task-2/sin-commit.txt" ] && [ -f "$ARCH/plan-$(date +%F)-progress.md" ] \
+   && contains "$OUT" "workspace conservado (worktrees vivos dentro): $WS"; then
+  pass close_worktree_dentro_sin_integrar_conserva; else fail close_worktree_dentro_sin_integrar_conserva "rc=$RC $OUT"; fi
+
 printf '\n%d pass, %d fail\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

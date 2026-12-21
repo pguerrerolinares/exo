@@ -82,6 +82,9 @@ Subagent (exo:executor):
     tú. Toca solo los `Files` de tu tarea. Nunca cambies estado compartido
     entre worktrees: config git (`git config` sin `--worktree`, hooks),
     locks, puertos o BD de otros; si la tarea lo necesita, BLOCKED.
+    Un hook que te deniega una herramienta (p.ej. Write/Edit en un
+    worktree) es BLOCKED con su mensaje literal; nunca lo rodees con otra
+    herramienta (Bash, heredoc, `cp`).
 
     ## Cuando estás en apuros
 

@@ -157,7 +157,8 @@ UN fix subagent con la lista completa (una re-review, sin segunda ola).
 Antes del pre-flight corre `scripts/task-dag --lint PLAN`: exit 4 bloquea
 (el plan vuelve a `exo:plan`). Calcula con `scripts/task-dag PLAN` (a mano solo
 con exit 2); `avisos` ⇒
-ledger. Ola de ≥2 ⇒ un worktree por tarea, todos los dispatches en un
+ledger. Ola de ≥2 ⇒ un worktree por tarea en `<workspace>/worktrees/` (nunca
+bajo `.claude/worktrees/`), todos los dispatches en un
 mensaje; resto en `olas.md`. Ambiguo ⇒ secuencial. No paralelices ante fallos relacionados,
 estado completo necesario, debugging exploratorio ni estado compartido
 (salvo modo mismo-worktree con `Files` disjuntos).

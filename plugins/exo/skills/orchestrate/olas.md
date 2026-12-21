@@ -59,14 +59,22 @@ Cada hallazgo se resuelve con un Ruling ledgerizado, junto a su fila.
 
 - Ola de 1 tarea: flujo normal.
 - Ola de ≥2: un worktree por tarea (rama `task/<N>` desde el HEAD de la ola;
-  ese prefijo es el que limpia `sdd-workspace close`),
-  preparado con `## Setup del worktree` del plan si existe, y
+  ese prefijo es el que limpia `sdd-workspace close`), creado DENTRO del
+  workspace: `git worktree add -b task/<N> <workspace>/worktrees/task-<N>`.
+  Nunca bajo `.claude/worktrees/`: el host (Code tab) bloquea Write/Edit en
+  cualquier worktree de ahí que no sea el de la sesión, también a sus
+  subagentes (#347); el workspace cuelga siempre del worktree de la sesión y
+  su `.gitignore` lo saca de `git status`. Preparado con
+  `## Setup del worktree` del plan si existe, y
   todos los dispatches en UN mensaje. Cada executor commitea en su worktree.
   Pasa siempre rutas ABSOLUTAS del worktree principal para el brief y el
   report (el `Ruling:` va en el report; el orquestador lo copia al ledger).
 - Prompt paralelo: scope, self-contained, constraints, output esperado. Al
   volver: lee cada summary, verifica que no choquen, spot-check.
-- **Sin poder crear worktrees** (p.ej. sesión ya aislada en uno): paralelo en
+- **Sin poder crear worktrees o sin poder escribir en ellos** (p.ej. un
+  executor devuelve BLOCKED con el mensaje de un hook al escribir en el suyo):
+  la ola pasa a este modo con un Ruling, sin re-despachar al mismo worktree.
+  Paralelo en
   el MISMO worktree, `Files` disjuntos, y los executors **no commitean**
   (`[COMMIT_POLICY]` = no commitees). El orquestador:
   - commitea en serie con rutas explícitas (`git add <rutas de Files>`, nunca
@@ -84,7 +92,10 @@ Cada hallazgo se resuelve con un Ruling ledgerizado, junto a su fila.
 0. Merge solo de tareas con ambos verdictos ✅ (Critical/Important arreglados
    en su worktree, con re-review). Si una tarea sigue en review, la ola no
    cierra.
-1. Merge de las ramas de la ola (en el mismo worktree no hay merge).
+1. Merge de las ramas de la ola (en el mismo worktree no hay merge) y
+   `git worktree remove <workspace>/worktrees/task-<N>` de cada una (sin
+   `--force`; la rama la borra `close`): dentro del árbol, el runner de tests
+   de `wave-close` podría recoger sus copias de los tests.
 2. Suite completa = `scripts/sdd-workspace wave-close PLAN K`: ejecuta TODOS los
    comandos de `## Cierre de ola` del ledger (`bash -c` en la raíz, sin pipe) y
    escribe él las líneas `Ola K: cierre — <cmd>: exit=N (<última línea>)` y
