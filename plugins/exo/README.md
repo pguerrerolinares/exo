@@ -217,7 +217,7 @@ Vincent — copia literal del LICENSE en `LICENSES/superpowers.LICENSE`) más
 doctrina propia. brainstorm, plan, orchestrate, tdd, debug y verify son obras
 derivadas por destilación de sus fuentes superpowers 6.1.1 + portes de
 6.2.0–6.4.2 (writing-plans, writing-good-tests, Review Focus, Rulings);
-factory, document, distill, sections y la capa de reflejos son fuente propia (los workflows de `factory` se portan de la fábrica del usuario).
+factory, document, distill, sections, coordinate y la capa de reflejos son fuente propia (los workflows de `factory` se portan de la fábrica del usuario).
 
 La escalera anti over-engineering del executor y el pase de over-engineering
 del review (tags `delete|stdlib|native|yagni|shrink`) derivan de
@@ -236,3 +236,4 @@ DietrichGebert — copia literal en `LICENSES/ponytail.LICENSE`).
 | document | — | propio |
 | distill | — | sleep-time compute manual, propio |
 | sections | — | propio |
+| coordinate | — | propio |
