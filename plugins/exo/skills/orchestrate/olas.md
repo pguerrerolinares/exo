@@ -1,6 +1,6 @@
 # Olas: mecánica
 
-Pre-flight en tabla destilado de `subagent-driven-development/SKILL.md` (superpowers 7.0.0, MIT © 2025 Jesse Vincent).
+Pre-flight en tabla destilado de `subagent-driven-development/SKILL.md` (superpowers 7.1.0, MIT © 2025 Jesse Vincent).
 
 Regla: dos tareas comparten ola si sus `Files` son disjuntos y ninguna
 consume, directa o transitivamente, algo que produce la otra (`Interfaces`).
@@ -204,6 +204,12 @@ adjudica cada uno tú (tienes plan y contexto entre tareas):
 Adjudicar antes del tope es pre-juzgar con otro nombre. Toda adjudicación es
 entrada de ledger: el descarte silencioso está prohibido. Cierre:
 `Task N: complete (commits …, <K> parked)` tras un breaker.
+
+Antes del package de la review final, cierra las secciones del plan tras la última
+tarea: `task-brief` avisa por stderr dónde corta el brief de la última tarea, y
+de ese encabezado al final del plan nada llegó a ningún brief. Léelas, corre cada
+check que nombran comparando su `Expected:` (fix dispatch si falla); las notas
+del autor sobre cómo escribir o entregar el plan no son pasos.
 
 Review final: si devuelve findings, UN fix con `final-review.md` entero y exactamente
 una re-review acotada del rango del fix; los residuos se adjudican como en el

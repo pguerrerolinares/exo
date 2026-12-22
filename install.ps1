@@ -96,6 +96,22 @@ try {
     }
     Write-Host "install: sha256 verificado"
 
+    # Igual que el checksum: el binario se prueba ANTES de reemplazar. Un asset
+    # que no arranca en esta maquina no puede pisar el exo que ya funcionaba:
+    # los hooks y el gate de la KB dependen de el (#333, paridad con install.sh
+    # #274). Un proceso que sale != 0 no lanza y deja $LASTEXITCODE; un fichero
+    # que Windows no puede ejecutar lanza y no lo toca: hay que mirar los dos.
+    $motivo = $null
+    try {
+        & $binTmp --version | Out-Null
+        if ($LASTEXITCODE -ne 0) { $motivo = "exit $LASTEXITCODE" }
+    } catch {
+        $motivo = $_.Exception.Message
+    }
+    if ($motivo) {
+        throw "install: el binario descargado no arranca en esta maquina ($motivo). NO se ha instalado nada."
+    }
+
     # jq se baja y verifica ANTES de copiar nada, igual que exo: un fallo no
     # deja binarios a medias. Un alias de WindowsApps NO cuenta como jq.
     $jqAsset = 'jq-windows-amd64.exe'
