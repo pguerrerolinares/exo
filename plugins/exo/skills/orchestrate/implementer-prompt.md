@@ -15,8 +15,9 @@ Subagent (exo:executor):
 
     ## Task Description
 
-    Lee tu brief primero: [BRIEF_FILE] — contiene el texto completo de la
-    tarea del plan.
+    Lee tu brief primero: [BRIEF_FILE]. Abre con el header del plan, cuyas
+    Global Constraints te obligan; el resto del header es contexto. Tu tarea
+    es la sección Task tras la línea de guiones, con su texto completo.
 
     ## Context
 

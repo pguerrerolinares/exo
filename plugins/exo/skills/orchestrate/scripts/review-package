@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Derived from superpowers 7.0.2 (MIT © 2025 Jesse Vincent)
+# Derived from superpowers 7.1.0 (MIT © 2025 Jesse Vincent)
 #
 # Generate a review package: commit list, stat summary, and the net
 # diff with extended context, written to a file the reviewer reads in one
@@ -73,8 +73,8 @@ head=$3
 
 repo=$("$here/sdd-repo" --with-commit)
 
-git -C "$repo" rev-parse --verify --quiet "$base" >/dev/null || { echo "bad BASE: $base" >&2; exit 2; }
-git -C "$repo" rev-parse --verify --quiet "$head" >/dev/null || { echo "bad HEAD: $head" >&2; exit 2; }
+git -C "$repo" rev-parse --verify --quiet "${base}^{commit}" >/dev/null || { echo "bad BASE: $base" >&2; exit 2; }
+git -C "$repo" rev-parse --verify --quiet "${head}^{commit}" >/dev/null || { echo "bad HEAD: $head" >&2; exit 2; }
 
 # Guardas de rango (exit 3): un HEAD de otra rama da un rango vacío o que no
 # parte de BASE; ambos producirían un package falso sin avisar.
@@ -932,7 +932,7 @@ trap 'exit 130' INT
   [ -z "$EXCL_AVISO" ] || echo "[excluido aviso: ${EXCL_AVISO}]"
   echo
   echo "## Commits"
-  git -C "$repo" log --oneline "${base}..${head}"
+  git -C "$repo" log --format=medium "${base}..${head}"
   echo
   echo "## Files changed"
   git -C "$repo" diff --stat "${base}..${head}" ${EXCL_SPECS[@]+-- ":(top)" "${EXCL_SPECS[@]}"}

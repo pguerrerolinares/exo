@@ -2,7 +2,7 @@
 
 Estado versionado del bot que porta a exo lo que cambia en obra/superpowers. Diseño: `docs/superpowers/specs/2026-09-29-upstream-sync-design.md`. Prompt del bot: `docs/upstream/sync-prompt.md`.
 
-upstream_tag: v7.0.2
+upstream_tag: v7.1.0
 
 verdad_sello: —
 
@@ -43,6 +43,7 @@ Rutas relativas a `skills/` de superpowers y a `plugins/exo/skills/` de exo. Las
 | subagent-driven-development/references/handling-reports.md | orchestrate/SKILL.md | propuesto por el bot (duda #2565, pendiente de confirmar): destilado |
 | subagent-driven-development/references/preflight.md | orchestrate/olas.md | propuesto por el bot (duda #2565, pendiente de confirmar): destilado; también orchestrate/SKILL.md |
 | subagent-driven-development/references/resuming.md | orchestrate/SKILL.md | propuesto por el bot (duda #2565, pendiente de confirmar): destilado |
+| subagent-driven-development/references/branch-guard.md | orchestrate/SKILL.md | propuesto por el bot (duda #2736, pendiente de confirmar): rama antes de la primera edición; encaja con la red line de main (D1) |
 | subagent-driven-development/scripts/sdd-repo | orchestrate/scripts/sdd-repo | confirmado por el mantenedor (duda #2606): portado en 1824aae |
 
 ## Excluidos
@@ -176,7 +177,23 @@ Decisiones del mantenedor (2026-09-30), distintas de las Divergencias: no son "n
 | #2607 | orchestrate | parcial | portado | — | 6c6fa70 |
 | #2644 | brainstorm | parcial | portado | — | ddbe0be |
 | #2644 | brainstorm | no aplica | — | respondida por el mantenedor: no aplica | — |
-| #2606 | orchestrate | aplica | propuesto | — | 1824aae |
+| #2606 | orchestrate | aplica | portado | — | 1824aae |
 | #2606 | orchestrate | no aplica | — | sin equivalente: executing-plans/scripts/task-start y task-done (D8) | — |
 | #2608 | brainstorm | no aplica | — | sin equivalente: brainstorming/scripts/start-server.sh | — |
 | #2654 | debug | no aplica | — | sin equivalente: systematic-debugging/test-academic.md (solo se mueve a tests/) / el resto de ficheros movidos están en Excluidos | — |
+| #2756 | brainstorm | parcial | propuesto | — | 9b15c53 |
+| #2756 | brainstorm | no aplica | — | D11: «un script de un fichero: constrúyelo y di los defaults» es una salida de las preguntas que exo no tiene | — |
+| #2756 | brainstorm | no aplica | — | D12: reescribe la rama «No lo ha dicho» (pregunta abierta primero) que exo no tiene | — |
+| #2756 | brainstorm | duda | pendiente | ¿Un cambio mostrado entero en el chat y aprobado se implementa directo (test-first) sin spec ni exo:plan? Hoy brainstorm termina siempre en exo:plan. Yo diría que no: se mantiene el plan | — |
+| #2756 | brainstorm | duda | pendiente | ¿Cuando el usuario no pidió brainstorm, el primer mensaje cierra con el diseño completo («Si yo lo diseñara...» de 200-300 palabras)? Choca con enfoques en su propio mensaje tras el consultor. Yo diría que no: se mantiene el consultor | — |
+| #2738 | brainstorm | aplica | propuesto | — | b4cf422 |
+| #2738 | brainstorm | no aplica | — | sin equivalente: brainstorming/visual-companion.md y brainstorming/scripts/* | — |
+| #2740 | orchestrate | ya cubierto | — | — | — |
+| #2782 | plan | ya cubierto | — | — | — |
+| #2741 | debug | no aplica | — | solo cambia ejemplos de código y una referencia (Phase 4.5) que exo no tiene | — |
+| #2744 | orchestrate | aplica | propuesto | — | 553612c |
+| #2744 | orchestrate | aplica | pendiente | gate: sdd-workspace de exo suma close y wave-close sobre owns(); el claim atómico del marcador y resolver un plan borrado (#2630) piden rediseñar esa función | — |
+| #2744 | orchestrate | no aplica | — | sin equivalente: executing-plans/SKILL.md y executing-plans/scripts/* (D8) | — |
+| #2736 | orchestrate | parcial | propuesto | — | 92368f4 |
+| #2736 | orchestrate | duda | pendiente | mapeo: subagent-driven-development/references/branch-guard.md (propongo mapearlo a orchestrate/SKILL.md y portar «rama antes de la primera edición, no es una parada»; la red line de main ya existe) | — |
+| #2736 | orchestrate | no aplica | — | sin equivalente: using-git-worktrees/SKILL.md (D1) y executing-plans/SKILL.md (D8) | — |
