@@ -33,19 +33,22 @@ defense-in-depth, condition-based-waiting): `techniques.md`.
 
 ## Puerta 2 · Atascado o pre-grind
 
-Gate: ≥3 intentos contra el mismo error, terreno desconocido, o time-box
-quemándose sin señal — con priors sólidos y avanzando, no te frenes por
+Gate: ≥3 intentos contra el mismo error, dos fixes fallidos con la misma
+premisa, terreno desconocido, o time-box quemándose sin señal — con priors sólidos y avanzando, no te frenes por
 ritual. Anti-patrón: cambiar una variable y reintentar a ciegas ante el
 mismo error — repetir no es progreso.
 
-**Premisa compartida.** Si dos fixes que descansan en la misma premisa fallan
-el mismo gate, no hay tercero todavía: escribe esa premisa en una frase y
-busca la prueba más barata que la tumbaría. Salta en el segundo intento aunque
-el mensaje de error haya cambiado, y tener priors sólidos no exime: el prior
-es lo que está en duda. Si la premisa cae, vuelve a la hipótesis (Puerta 1,
-fase 3); si aguanta con evidencia, el fallo está en otro supuesto: sigue por
-los pasos de abajo. (Idea inspirada en `unclebob/ub-mode`, «Attack the
-Premise»; redacción propia.)
+**Premisa compartida.** Cuenta suposiciones, no solo errores. Si el segundo fix
+cae en la misma comprobación que el primero y ambos daban por cierto lo mismo,
+lo sospechoso es eso: anótalo («los dos suponen que…») y, antes de tocar más
+código, busca la prueba más barata que lo desmentiría. Vale aunque el mensaje
+de error haya cambiado, y la salvedad de los priors sólidos no aplica: el prior
+es lo que está en duda. Según la prueba:
+- lo desmiente ⇒ hipótesis nueva (Puerta 1, fase 3);
+- lo confirma ⇒ el fallo está en otro supuesto: sigue por los pasos de abajo;
+- no concluye o no hay prueba posible ⇒ el siguiente fix no puede apoyarse en él.
+
+(Idea de `unclebob/ub-mode`, «Attack the Premise»; redacción propia.)
 
 1. Para de reintentar; nombra explícitamente qué intentaste y por qué
    falló — si no sabes por qué, ese es el problema.
