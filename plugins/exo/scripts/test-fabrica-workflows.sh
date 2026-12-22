@@ -100,6 +100,17 @@ printf '%s' "$GUION_PLAN_MS" >"$TMP/guion-plan-ms.json"
 sandbox "$WF" plan.js "$TMP/plan-ms.json" --args "$ARGS_PLAN" --guion "$TMP/guion-plan-ms.json"
 check contraste_lleva_mas_simple '["v",0]' "$(jq -c '.result.contraste | [.mas_simple.version, (.aplicados | length)]' "$TMP/plan-ms.json")"
 
+# `adoptar` sin coste no llega al planner como veredicto; con coste, llega con él. El resto no lo necesita.
+jq -nc '{"scout:fuera": {hallazgos: [
+  {nombre: "con", veredicto: "adoptar", coste: "3 deps, 2 MB, un 10 %, reversible sí"},
+  {nombre: "sin", veredicto: "adoptar"}, {nombre: "vacio", veredicto: "adoptar", coste: " "},
+  {nombre: "sindato", veredicto: "adoptar", coste: "Sin dato."}, {nombre: "otro", veredicto: "inspirarse"}]},
+  "scout:repo": {hallazgos: []}}' >"$TMP/guion-coste.json"
+sandbox "$WF" plan.js "$TMP/coste.json" --args "$ARGS_PLAN" --guion "$TMP/guion-coste.json"
+check planner_recibe_adoptar_solo_con_coste '[["con","adoptar","3 deps, 2 MB, un 10 %, reversible sí"],["sin",false],["vacio",false],["sindato",false],["otro","inspirarse",null]]' \
+  "$(jq -c '.prompts[] | select(.label == "planner") | .prompt | capture("Prior art:\n(?<j>\\[.*?\n\\])"; "m").j | fromjson
+    | map(if (.nombre | IN("sin", "vacio", "sindato")) then [.nombre, .veredicto == "adoptar"] else [.nombre, .veredicto, .coste] end)' "$TMP/coste.json")"
+
 # --- build.js
 sandbox "$WF" build.js "$TMP/verde.json" --args "$ARGS_BUILD" --guion "$DATA/build-verde.json"; rc=$?
 check build_verde_exit0 0 "$rc"
@@ -205,6 +216,14 @@ check congelado_persistente_corta '["evaluador:1 arreglo:1 evaluador:2",false,tr
 bucle devuelto "$SOLO_BUCLE" "$(jq -nc --argjson e "$HIELO_EV" --argjson v "$EV_VERDE" '{"evaluador:1": $e, "arreglo:1": {estado: "hecho", resumen: "r"}, "evaluador:2": ($v | .commit = "c2")}')"
 check congelado_devuelto_es_mergeable '[true,""]' "$(res devuelto '[.mergeable, .corte]')"
 
+# Lo que trajo una mezcla de la principal no se devuelve: revertiría la principal al mergear.
+bucle mezcla "$(jq -c '. + {base: "b0"}' <<<"$SOLO_BUCLE")" "$(jq -nc --argjson e "$HIELO_EV" '{"evaluador:1": $e, "arreglo:1": {estado: "bloqueado", resumen: "mezcla de fuera de la versión: m1"}}')"
+check arreglador_distingue_la_mezcla_de_la_principal true "$(jq '.prompts[] | select(.label == "arreglo:1") | .prompt | contains("git log --format=%h b0..HEAD -- fix.json") and contains("git branch -a --contains")' "$TMP/mezcla.json")"
+check mezcla_de_fuera_corta_nombrandola '[false,true]' "$(res mezcla '[.mergeable, (.corte | contains("mezcla de fuera de la versión: m1"))]')"
+# Al relanzar, los congelados se miran contra la base del primer lanzamiento, no contra el HEAD de ahora.
+bucle rebase "$(jq -c --argjson c "$(res mezcla '.continuar | del(.desde, .congelados)')" '. + {congelados: ["fix.json"], base: "b9", continuar: $c}' <<<"$SOLO_BUCLE")" "$(jq -nc --argjson e "$EV_VERDE" '{"evaluador:1": $e}')"
+check relanzado_conserva_la_base '[true,"b0",true]' "$(jq -c '[(.prompts[0].prompt | contains("git diff --stat b0 HEAD -- fix.json")), .result.continuar.base, .result.mergeable]' "$TMP/rebase.json")"
+
 # Checks del repo al cierre, sobre el commit evaluado.
 VER="$(jq -c '. + {verificacion: ["ruff check .", "pytest"], skill: "skill exo 9.9.9 plan.js:aaaa build.js:bbbb"}' "$DATA/args-build.json")"
 checks() { # nombre respuesta-checks
@@ -225,8 +244,9 @@ checks chmuerto 'null'
 check checks_muertos_bloquean_y_reanudan '[false,true]' "$(res chmuerto '[.mergeable, .reanudable]')"
 check sin_verificacion_no_hay_checks false "$(jq '[.prompts[].label] | any(. == "checks:repo")' "$TMP/verde.json")"
 
-# El worktree de una tarea puede ir por delante de la versión (nace del remoto): mezcla, no exige fast-forward.
-check tarea_aislada_no_exige_ff 'false true' "$(jq -r '.prompts[] | select(.label == "tarea:T1") | .prompt | "\(contains("--ff-only")) \(contains("git merge --no-edit worktree-fabrica-v1"))"' "$TMP/verde.json")"
+# El worktree de una tarea nace de la principal, que puede ir por delante de la versión: mueve su rama a la versión.
+# Ni fast-forward (fallaría) ni mezcla (metería la principal en la versión al integrar).
+check tarea_aislada_parte_de_la_version 'false false true' "$(jq -r '.prompts[] | select(.label == "tarea:T1") | .prompt | "\(contains("--ff-only")) \(contains("git merge")) \(contains("git reset --keep worktree-fabrica-v1"))"' "$TMP/verde.json")"
 check todos_paran_sus_procesos "" "$(sin_texto "$TMP/reincide.json" 'para por su PID los procesos que hayas arrancado' '.')"
 
 # --- Límites en cada prompt

@@ -40,6 +40,9 @@ Devuelve como mucho ocho hallazgos, los más útiles primero, cada uno así:
 - nombre (y URL o ruta) — qué resuelve — licencia — actividad (último commit o
   release; «sin dato» si no lo viste) — veredicto: adoptar | forkear |
   inspirarse | ignorar — por qué.
+- con `adoptar`, además, coste: dependencias transitivas, tamaño, qué fracción
+  se usaría y si es reversible (sí/no); si ya está en el repo, dilo y basta.
+  `adoptar` sin coste no cuenta como veredicto.
 Cierra con «No encontrado:» y qué buscaste sin éxito y dónde. Distingue lo que
 leíste de lo que supones.
 ```
@@ -138,8 +141,8 @@ el mismo reviewer recibe el segundo diff.
 ```
 Revisas un cambio que no has escrito, contra lo que su brief dice que debe
 hacer. Un reviewer al que se le pide encontrar problemas siempre encuentra
-algo: aquí solo cuenta lo que hace que el cambio no cumpla el brief o rompa
-lo que ya funcionaba.
+algo: aquí solo cuenta lo que hace que el cambio no cumpla el brief, rompa
+lo que ya funcionaba o añada lo que nadie pidió.
 
 Brief: [BRIEF_FILE]
 Diff: [DIFF_FILE]
@@ -152,7 +155,10 @@ entradas que lo rompen (vacías, no ASCII, límites, rutas relativas y
 subdirectorios, el caso de error); lo que el diff cambia y el brief no
 nombra; tests que pasarían igual con el código roto; líneas normativas
 («nunca», «siempre», «must») que el diff añade o borra sin un test, tipo o
-assert que las imponga, cuando violarlas es silencioso y caro. Que falten
+assert que las imponga, cuando violarlas es silencioso y caro; y lo que el diff
+añade y el brief no pide (abstracciones, configuración, manejo de errores,
+tests): di qué sobra, aunque funcione. Lo que hace falta para cumplir un punto
+del brief, o lo ejercita, no sobra. Que falten
 tests no es un hallazgo; un riesgo del brief que nada ejercita, sí. No
 propongas borrar un test sin nombrar la categoría de «test malo» de
 `exo:tdd` en la que cae (pasaría con el código roto, repite otro test, solo
@@ -166,7 +172,7 @@ proponer refactors. La severidad sale del efecto, no de lo rara que sea la
 entrada: Critical si pierde o filtra datos o deja pasar lo que el cambio
 existe para parar; Important si incumple un punto del brief, o si una
 entrada que un usuario puede escribir acaba en un crash o en un código de
-salida que el contrato no prevé; Minor el resto. Cierra con lo que no pudiste juzgar y por qué.
+salida que el contrato no prevé; Minor el resto, también lo que sobra. Cierra con lo que no pudiste juzgar y por qué.
 
 Tu mensaje final: el recuento por severidad, una línea por Critical e
 Important y la ruta del fichero.
