@@ -9,7 +9,7 @@ use crate::obsolescencia::formatea_rfc3339_utc;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 const CMD_MAX_BYTES: usize = 200;
@@ -130,7 +130,14 @@ fn escribe(
         .as_ref()
         .filter(|t| kind == "tool" && t.clase == Clase::Shell)
         .and_then(|t| Some((t, t.command.as_deref()?)))
-        .map(|(t, c)| dirs_de_commit(c, &en.rutas.home, t.nombre == "PowerShell"))
+        .map(|(t, c)| {
+            dirs_de_commit(
+                c,
+                Path::new(&ev.cwd),
+                &en.rutas.home,
+                t.nombre == "PowerShell",
+            )
+        })
         .unwrap_or_default();
     let cwd = if git_dirs.is_empty() {
         String::new()

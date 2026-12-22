@@ -10,13 +10,15 @@ use super::guards::estado_compartido::{ASIGNACION, ENVOLTORIOS, MARCADOR, SUSTIT
 use super::shell_literal::sin_texto_literal;
 use regex::{Captures, Regex};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 
 /// Un `git -C otro log` no cuenta: solo mira.
 const CREAN_COMMIT: &[&str] = &["commit", "cherry-pick", "revert", "am", "rebase"];
 const CON_ARGUMENTO: &[&str] = &["-c", "--work-tree", "--namespace"];
 const DIRS_MAX: usize = 8;
+/// Más anidamiento que esto no es un comando real, y cada nivel cuesta otra pasada.
+const ANIDADO_MAX: usize = 16;
 /// Techo de un valor: `a=$a$a` repetido crece en potencias de dos.
 const VALOR_MAX: usize = 4096;
 
@@ -56,20 +58,23 @@ fn absoluta(p: &str) -> bool {
     p.starts_with(['/', '\\']) || p.chars().nth(1) == Some(':')
 }
 
-fn une(base: &str, p: &str) -> String {
-    if absoluta(p) || base.is_empty() {
-        p.to_string()
-    } else {
-        format!("{base}/{p}")
-    }
+/// `dir` tras ir a `p`; `None` si no se sabía dónde estaba y `p` es relativa.
+fn cambia(dir: Option<String>, p: &str) -> Option<String> {
+    let nuevo = match dir {
+        Some(b) if !b.is_empty() && !absoluta(p) => format!("{b}/{p}"),
+        None if !absoluta(p) => return None,
+        _ => p.to_string(),
+    };
+    // Sin techo, `cd a;` repetido miles de veces cuesta segundos dentro del hook.
+    (nuevo.len() <= VALOR_MAX).then_some(nuevo)
 }
 
 /// Directorios (absolutos, o relativos al cwd del evento; `""` es ese cwd) donde `cmd` corre un
 /// git que crea commits, sin repetir. `ps`: PowerShell, sin variables ni comillas analizadas.
 ///
-/// Un `cd` relativo fuera de un subshell da `""`: el cwd que trae `PostToolUse` es ya el de
-/// después del comando, y aplicarlo otra vez llevaría `cd ..` al repo de fuera.
-pub fn dirs_de_commit(cmd: &str, home: &Path, ps: bool) -> Vec<String> {
+/// `cwd` es el del evento, que `PostToolUse` manda ya cambiado por los `cd` del comando o sin
+/// cambiar (medido: 129 y 78 veces): ver `sin_repetir_cd`.
+pub fn dirs_de_commit(cmd: &str, cwd: &Path, home: &Path, ps: bool) -> Vec<String> {
     let mut dirs: Vec<String> = Vec::new();
     if !cmd.contains("git") {
         return dirs;
@@ -82,7 +87,10 @@ pub fn dirs_de_commit(cmd: &str, home: &Path, ps: bool) -> Vec<String> {
     let Some(mut plano) = plano else {
         return dirs;
     };
-    while SUSTITUCION.is_match(&plano) {
+    for _ in 0..ANIDADO_MAX {
+        if !SUSTITUCION.is_match(&plano) {
+            break;
+        }
         plano = SUSTITUCION.replace_all(&plano, MARCADOR).into_owned();
     }
 
@@ -94,14 +102,22 @@ pub fn dirs_de_commit(cmd: &str, home: &Path, ps: bool) -> Vec<String> {
     for (fin, sep) in cortes.chain([(plano.len(), "")]) {
         let seg = &plano[ini..fin];
         ini = fin + sep.len();
-        if let Some(d) = segmento(seg, &mut vars, &mut dir, !pila.is_empty(), ps)
+        let fuera = pila.is_empty().then_some(cwd);
+        if let Some(d) = segmento(seg, &mut vars, &mut dir, fuera, ps)
             && dirs.len() < DIRS_MAX
             && !dirs.contains(&d)
         {
             dirs.push(d);
         }
         match sep {
-            "(" => pila.push((dir.clone(), vars.clone())),
+            "(" if pila.len() == ANIDADO_MAX => return dirs,
+            "(" => {
+                pila.push((dir.clone(), vars.clone()));
+                // El subshell hereda los `cd` de fuera; los suyos ya no cambian el cwd.
+                if fuera.is_some() {
+                    dir = dir.map(|d| sin_repetir_cd(d, cwd));
+                }
+            }
             ")" => {
                 if let Some(antes) = pila.pop() {
                     (dir, vars) = antes;
@@ -113,12 +129,29 @@ pub fn dirs_de_commit(cmd: &str, home: &Path, ps: bool) -> Vec<String> {
     dirs
 }
 
+/// `dir` tras los `cd` relativos del comando, visto desde el cwd del evento: `""` si ese cwd ya
+/// termina en él (los `cd` ya están aplicados) o si solo sube (`..` no deja rastro en el cwd, y
+/// aplicarlo dos veces acabaría en el repo de fuera).
+fn sin_repetir_cd(dir: String, cwd: &Path) -> String {
+    let nombrado: PathBuf = Path::new(&dir)
+        .components()
+        .filter(|c| matches!(c, Component::Normal(_)))
+        .collect();
+    // `ends_with` de una ruta vacía es cierto.
+    if !absoluta(&dir) && cwd.ends_with(nombrado) {
+        String::new()
+    } else {
+        dir
+    }
+}
+
 /// Aplica un comando simple al estado; `Some(dir)` si es un git que crea commits en `dir`.
+/// `cwd`: el del evento, o `None` dentro de un subshell, cuyos `cd` nunca lo cambian.
 fn segmento(
     seg: &str,
     vars: &mut Vars,
     dir: &mut Option<String>,
-    subshell: bool,
+    cwd: Option<&Path>,
     ps: bool,
 ) -> Option<String> {
     let t: Vec<&str> = seg.split_whitespace().collect();
@@ -145,26 +178,21 @@ fn segmento(
             *dir = match destino {
                 None => vars.get("HOME").cloned(),
                 Some(&"-") => None,
-                Some(a) => resuelve(a, vars, ps).and_then(|d| match dir.as_deref() {
-                    _ if absoluta(&d) => Some(d),
-                    Some(b) if subshell || absoluta(b) => Some(une(b, &d)),
-                    b => b.map(|_| String::new()),
-                }),
+                Some(a) => resuelve(a, vars, ps).and_then(|d| cambia(dir.take(), &d)),
             };
         }
         "popd" => *dir = None,
         g if g == "git" || g.ends_with("/git") || g == "git.exe" => {
-            let mut d = dir.clone();
+            let mut d = match cwd {
+                Some(cwd) => dir.clone().map(|d| sin_repetir_cd(d, cwd)),
+                None => dir.clone(),
+            };
             let mut args = args.iter();
             while let Some(a) = args.next() {
                 match *a {
                     "-C" => {
                         let r = resuelve(args.next()?, vars, ps)?;
-                        d = if absoluta(&r) {
-                            Some(r)
-                        } else {
-                            d.map(|b| une(&b, &r))
-                        };
+                        d = cambia(d, &r);
                     }
                     // El commit va a otro sitio que el directorio.
                     a if a.starts_with("--git-dir") => return None,
@@ -187,7 +215,7 @@ mod tests {
     use std::path::Path;
 
     fn bash(cmd: &str) -> Vec<String> {
-        dirs_de_commit(cmd, Path::new("/home/ana"), false)
+        dirs_de_commit(cmd, Path::new("/repos/a"), Path::new("/home/ana"), false)
     }
 
     #[test]
@@ -203,9 +231,15 @@ mod tests {
                 "cd /otro && git add . && git commit -m 'a; cd /no'",
                 &["/otro"],
             ),
-            ("cd sub; git commit", &[""]),
+            ("cd sub; git commit", &["sub"]),
+            ("cd ../b/ && git commit", &["../b/"]),
+            // El cwd del evento, /repos/a, ya es el de después.
+            ("cd ../a; git commit", &[""]),
+            ("cd a && git -C x commit", &["x"]),
             ("cd .. && git -C x commit", &["x"]),
             ("(cd sub && git commit)", &["sub"]),
+            ("cd .. && (git add . && git commit)", &[""]),
+            ("cd ../a && (cd x && git commit); git commit", &["x", ""]),
             ("cd /a && cd b && git commit", &["/a/b"]),
             // Los cuatro casos reales medidos en #310 son de esta forma.
             (
@@ -273,7 +307,7 @@ mod tests {
 
     #[test]
     fn en_powershell_la_barra_invertida_es_de_la_ruta() {
-        let ps = |c: &str| dirs_de_commit(c, Path::new("C:\\u"), true);
+        let ps = |c: &str| dirs_de_commit(c, Path::new("C:\\x"), Path::new("C:\\u"), true);
         assert_eq!(ps("Set-Location C:\\r; git commit"), ["C:\\r"]);
         assert_eq!(ps("git -C \"C:\\repo\" commit"), ["C:\\repo"]);
         assert_eq!(ps("git -C $w commit"), Vec::<String>::new());
@@ -304,6 +338,13 @@ mod tests {
             bash(&format!("git -C /{} commit", "x".repeat(1 << 20))),
             Vec::<String>::new()
         );
+        for n in [20, 20_000] {
+            let hondo = format!("{}git -C /x commit{}", "(".repeat(n), ")".repeat(n));
+            assert_eq!(bash(&hondo), Vec::<String>::new());
+            bash(&format!("git {}{}", "$(".repeat(n), ")".repeat(n)));
+        }
+        let largo = format!("git -C /a{} commit", " -C a".repeat(10_000));
+        assert_eq!(bash(&largo), Vec::<String>::new());
         let muchos: String = (0..50).map(|i| format!("git -C /r{i} commit;")).collect();
         assert_eq!(bash(&muchos).len(), 8);
     }
