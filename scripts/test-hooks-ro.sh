@@ -110,13 +110,15 @@ corre() { # $1 comando, $2 payload, $3 modo
     nx)   estado="$T/ro/no/state"; log="$T/ro/no/existe/reflex-log.jsonl" ;;
   esac
   local out
-  out="$(printf '%s' "$2" | env -i PATH="$T/bin:$PATH" HOME="$T/home-$3" \
+  # Here-strings, no tuberías: un hook que no lee stdin (o un grep -q que corta
+  # al primer acierto) mata a printf con SIGPIPE y pipefail lo cuenta como fallo.
+  out="$(env -i PATH="$T/bin:$PATH" HOME="$T/home-$3" \
     CLAUDE_PLUGIN_ROOT="$ROOT" EXO_STATE_DIR="$estado" REFLEX_LOG_FILE="$log" \
     REMIND_SENTINEL_DIR="$T/home-$3" \
-    timeout 30 bash -c "$1" 2>"$T/err")"
+    timeout 30 bash -c "$1" <<<"$2" 2>"$T/err")"
   rc=$?
   bloquea=no
-  if [ "$rc" -eq 2 ] || printf '%s' "$out" | grep -Eq '"decision"[[:space:]]*:[[:space:]]*"block"|"permissionDecision"[[:space:]]*:[[:space:]]*"deny"'; then
+  if [ "$rc" -eq 2 ] || grep -Eq '"decision"[[:space:]]*:[[:space:]]*"block"|"permissionDecision"[[:space:]]*:[[:space:]]*"deny"' <<<"$out"; then
     bloquea=si
   fi
 }

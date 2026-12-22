@@ -700,8 +700,7 @@ prepara todo y comprueba solo que `SessionStart` trae contrato y reglas, sin
 lanzar `codex`. Corre también en Windows (shim `.cmd`, `USERPROFILE`;
 `EXO_REAL_BIN` fija el binario). `scripts/smoke-claude.sh` es otra cosa: solo
 recaptura el golden de payloads de hooks de Claude Code con hooks de volcado;
-no ejercita `exo` y no tiene modo `--real`. Necesita `uuidgen` (Git Bash en
-Windows no lo trae) y, bajo `claude -p`, el paso `/compact` puede no
+no ejercita `exo` y no tiene modo `--real`. Bajo `claude -p`, el paso `/compact` puede no
 ejecutarse y dejar el golden sin `PreCompact` ni `SessionStart` con
 `source=compact`.
 

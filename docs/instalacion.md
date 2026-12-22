@@ -325,7 +325,7 @@ una compactación forzada. `--real --seco` prepara todo y comprueba solo que
 `SessionStart` trae contrato y reglas, sin lanzar `codex`. En Windows corre
 con el shim `.cmd` y `USERPROFILE`; `EXO_REAL_BIN` fija el binario a usar.
 Para Claude Code no hay equivalente: `scripts/smoke-claude.sh` solo recaptura
-el golden de payloads de hooks (necesita `uuidgen`, que Git Bash no trae; bajo
+el golden de payloads de hooks (bajo
 `claude -p` el paso `/compact` puede no ejecutarse).
 
 ### Pasos que completan la instalación
