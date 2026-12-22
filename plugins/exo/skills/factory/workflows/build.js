@@ -34,7 +34,8 @@ const replay = a.replay !== false
 const BITACORA = '.fabrica/arreglos.md'
 const congeladosPlan = [...new Set(lista(a.congelados).map(String).filter(f => f && f !== BITACORA))]
 const verificacion = lista(a.verificacion).map(String).filter(Boolean)
-const base = txt(a.base)
+// Al relanzar manda la base del primer lanzamiento: un HEAD posterior ya lleva dentro lo que haya tocado un congelado.
+const base = txt(a.continuar && a.continuar.base) || txt(a.base)
 const skill = txt(a.skill)
 // Cada rol fija su modelo: sin model, agent() hereda el de la sesión y una campaña lanzada desde Fable corre entera en Fable.
 // El executor trae el suyo (sonnet) en su definición; ejecutorSinTipo cubre ejecutor: ''.
@@ -153,7 +154,7 @@ function briefTarea(t, aislada) {
   return `${marco}
 Tu tarea es ${t.id}: está en "tareas" de ese plan (jq '.tareas[] | select(.id=="${t.id}")' ${plan}). Lee su brief entero, con sus correcciones si las trae, sus ficheros y su "hecho".
 ${aislada ? `
-Trabajas en un worktree propio a la vez que otros ejecutores, y ese worktree nace de la rama principal, no de la versión. Lo primero: git merge --no-edit ${rama} (si la principal va por delante de la versión, es una mezcla y no un fast-forward; es lo esperado). Si hay conflictos, git merge --abort y devuelve "bloqueado" nombrando los ficheros.` : ''}
+Trabajas en un worktree propio a la vez que otros ejecutores, y ese worktree nace de la rama principal, no de la versión. Lo primero: git reset --keep ${rama}, que deja tu rama en la versión. No mezcles la principal: lo que traiga entraría en la versión al integrar. Si el comando falla, devuelve "bloqueado" con su salida.` : ''}
 
 Decide tú lo que el brief no fija y anótalo en "decisiones"; nadie va a contestarte preguntas. Cambios mínimos: sin tests, docs, anotaciones de tipo, manejo de errores ni refactor que nadie pidió; el test de "hecho" sí se escribe. ${LIMITES_EJECUTOR}
 
@@ -367,7 +368,7 @@ while (estado && pendientesDe(estado) && ronda < rondas) {
   }).concat(estado.bloqueantes.map(k => `- ${k} (${hallazgos[k].gravedad}): ${hallazgos[k].que}. Reproducción: ${hallazgos[k].reproduccion}`))
     .concat([...congelados].map(f => f === BITACORA
       ? `- ${f} perdió o cambió líneas que ya tenía: devuélvele lo que se quitó y deja lo nuevo como añadido al final`
-      : `- ${f} es un fichero congelado del plan y se modificó: devuélvelo a como estaba y arregla el producto, no la medida`))
+      : `- ${f} es un fichero congelado del plan y se modificó: devuélvelo a como estaba y arregla el producto, no la medida. Antes mira quién lo cambió: si git log --format=%h ${base || '<commit que añadió el plan>'}..HEAD -- ${f} lista algún commit que ya está en la rama principal (git branch -a --contains <commit>), lo trajo una mezcla y devolverlo desharía ese cambio en la principal. En ese caso no lo toques: devuelve "bloqueado" con «mezcla de fuera de la versión: ${f}, <commit de la principal>»`))
     .concat(estado.sucio ? ['- La evaluación encontró cambios sin commitear (git status --short no estaba vacío): commitea lo que el producto usa (goldens, generados) y borra lo que sobra'] : [])
     .join('\n')
   const cierre = `No cambies lo que el evaluador observa para que parezca que pasa: fixtures, datos esperados, mediciones y los ficheros congelados del plan no se tocan. ${LIMITES_EJECUTOR}
@@ -489,6 +490,7 @@ const continuar = {
   reincidentes: ev ? fallos.filter(f => f.rondas_en_rojo >= 2).map(f => f.id) : lista(cont.reincidentes),
   hallazgos: todos.filter(h => h.abierto),
   congelados: [...congelados],
+  base,
 }
 
 return {
