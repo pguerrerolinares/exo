@@ -23,13 +23,13 @@ static SEPARADORES: LazyLock<Regex> =
 /// que `git -C "$(git rev-parse --show-toplevel)" stash` siga siendo un `git … stash`, y su
 /// contenido se mira aparte como un comando más (`out=$(git stash)` también pide). Los
 /// backticks se ejecutan también dentro de comillas dobles: no son un falso positivo.
-static SUSTITUCION: LazyLock<Regex> =
+pub(crate) static SUSTITUCION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\$\([^()]*\)|`[^`]*`").expect("regex válida"));
-const MARCADOR: &str = "\u{1}";
-static ASIGNACION: LazyLock<Regex> =
+pub(crate) const MARCADOR: &str = "\u{1}";
+pub(crate) static ASIGNACION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*=").expect("regex válida"));
 /// Lo que puede ir delante de `git` en posición de comando: envoltorios y palabras reservadas.
-const ENVOLTORIOS: &[&str] = &[
+pub(crate) const ENVOLTORIOS: &[&str] = &[
     "sudo", "env", "command", "time", "nohup", "exec", "then", "do", "else", "elif", "!", "{",
 ];
 /// Opciones globales de git que consumen el argumento siguiente.

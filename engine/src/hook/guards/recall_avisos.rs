@@ -9,9 +9,15 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-/// El deadline global de los `git` del gate venció.
+/// Por qué el gate no pudo decidir. Son causas distintas: subir `EXO_GIT_TIMEOUT` arregla la
+/// primera y no la segunda.
 #[derive(Debug, PartialEq, Eq)]
-pub struct GateTimeout;
+pub enum GateFallo {
+    /// El deadline global de los `git` del gate venció.
+    Vencido,
+    /// git no llegó a arrancar (no está en el PATH, sin permiso, `ETXTBSY`…).
+    NoArranca(std::io::ErrorKind),
+}
 
 /// Aviso si `superpowers@…` sigue habilitado. Precedencia de Claude Code, de
 /// menos a más específico: usuario < proyecto < local; gana el último fichero
@@ -50,15 +56,14 @@ pub fn superpowers(home: &Path, proyecto: &Path) -> Option<String> {
 }
 
 /// Corre `cmd` hasta `hasta`; al vencer lo mata y lo recoge (sin zombi) y
-/// devuelve `None`. `None` también si no arranca. Solo captura stdout.
-pub fn corre_con_deadline(mut cmd: Command, hasta: Instant) -> Option<Output> {
+/// devuelve `Ok(None)`. `Err` si no arranca. Solo captura stdout.
+pub fn corre_con_deadline(mut cmd: Command, hasta: Instant) -> std::io::Result<Option<Output>> {
     let mut hijo = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut salida = hijo.stdout.take()?;
+        .spawn()?;
+    let mut salida = hijo.stdout.take().expect("stdout pedido con piped()");
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut buf = Vec::new();
@@ -71,12 +76,11 @@ pub fn corre_con_deadline(mut cmd: Command, hasta: Instant) -> Option<Output> {
                 // Un nieto puede sujetar el pipe tras salir el hijo: la espera
                 // por el stdout también respeta el deadline.
                 let stdout = rx.recv_timeout(hasta.saturating_duration_since(Instant::now()));
-                let stdout = stdout.ok()?;
-                return Some(Output {
+                return Ok(stdout.ok().map(|stdout| Output {
                     status,
                     stdout,
                     stderr: Vec::new(),
-                });
+                }));
             }
             Ok(None) if Instant::now() < hasta => std::thread::sleep(Duration::from_millis(5)),
             // Vencido (o try_wait roto): el lector no se une, porque un nieto
@@ -84,7 +88,7 @@ pub fn corre_con_deadline(mut cmd: Command, hasta: Instant) -> Option<Output> {
             _ => {
                 let _ = hijo.kill();
                 let _ = hijo.wait();
-                return None;
+                return Ok(None);
             }
         }
     }
@@ -96,20 +100,22 @@ pub fn corre_con_deadline(mut cmd: Command, hasta: Instant) -> Option<Output> {
 /// posterior al auto-distill más reciente que la toca (`--all`) o que la
 /// nombra en una línea `Nota: <ruta>`. Resuelta a mano si la nota existe y hoy
 /// pesa menos del 85 % del `limit=`. Los 3 `git` comparten un único `deadline`.
-/// Cualquier otro fallo de git ⇒ sin aviso; KB sin `.git` ⇒ nada.
+/// git que sale con ≠ 0 ⇒ sin aviso; KB sin `.git` ⇒ nada.
 pub fn gate_pendiente(
     kb: &Path,
     deadline: Duration,
     git: &OsStr,
-) -> Result<Vec<String>, GateTimeout> {
+) -> Result<Vec<String>, GateFallo> {
     if !kb.join(".git").exists() {
         return Ok(vec![]);
     }
     let hasta = Instant::now() + deadline;
-    let corre = |args: &[&str]| -> Result<Option<String>, GateTimeout> {
+    let corre = |args: &[&str]| -> Result<Option<String>, GateFallo> {
         let mut c = Command::new(git);
         c.arg("-C").arg(kb).args(args);
-        let out = corre_con_deadline(c, hasta).ok_or(GateTimeout)?;
+        let out = corre_con_deadline(c, hasta)
+            .map_err(|e| GateFallo::NoArranca(e.kind()))?
+            .ok_or(GateFallo::Vencido)?;
         Ok(out
             .status
             .success()

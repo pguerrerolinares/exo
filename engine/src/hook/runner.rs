@@ -9,7 +9,7 @@ use super::guards::{
     git_c::git_c,
     index::index,
     recall::{FALLBACK, Fragmentos, compone_claude, reafirmacion, recall_contrato},
-    recall_avisos::{gate_pendiente, superpowers},
+    recall_avisos::{GateFallo, gate_pendiente, superpowers},
     reglas::{engine_stale, plazo_git, registra_skip, reglas_testigo, resuelve_reglas},
     search_first::search_first,
     secretos::secretos,
@@ -393,12 +393,15 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
         );
         match r {
             Ok(avisos) => fr.avisos.extend(avisos),
-            Err(_) => registra(
+            Err(GateFallo::Vencido) => registra(
                 en,
                 "gate-timeout",
                 ev,
                 &format!("deadline={}s", en.seams.git_timeout_s),
             ),
+            Err(GateFallo::NoArranca(e)) => {
+                registra(en, "gate-git-no-arranca", ev, &format!("error={e:?}"))
+            }
         }
     }
     if activo(Guard::ReglasTestigo, h, ev)

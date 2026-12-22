@@ -379,15 +379,17 @@ orden, está en [`instalar-con-agente.md`](instalar-con-agente.md) (paso 4).
 ### Captura automática
 
 Con el plugin instalado y una KB configurada, toda sesión con trabajo (al menos
-un `Edit`/`Write` con éxito, o un commit propio en el repo donde trabaja, aunque
-lo hiciera por shell) deja un apunte en la KB sin que nadie teclee `/document`.
+un `Edit`/`Write` con éxito, o un commit propio en el repo donde trabaja o en
+otro al que commiteó con `git -C` o `cd`, aunque lo hiciera por shell) deja un apunte en la KB sin que nadie teclee `/document`.
 Cuentan los commits del `user.email` del repo alcanzables desde `HEAD` y hechos
 dentro del tramo: los de otras ramas o worktrees no, para no apuntar trabajo de
-sesiones concurrentes. Si el repo es la propia KB, un commit propio cuenta como
+sesiones concurrentes; mirar otro repo (`git -C <otro> log`) tampoco cuenta. Si
+los únicos commits están en otro repo, el apunte lleva el nombre de ese. Si el repo es la propia KB, un commit propio cuenta como
 memoria escrita a mano (los commits del propio barrendero no cuentan). Desde
 otro repo, solo cuenta como documentada a mano, y se queda sin apunte, la sesión
-que edita una bitácora (`log/`) o usa `exo write`; retocar otra nota no. Si el
-directorio de la sesión ya no existe al barrer (worktree borrado), la razón es
+que edita una bitácora (`log/`), usa `exo write` o solo hizo commits en la KB
+(`git -C <kb> commit`); retocar otra nota además de otro trabajo no. Si el
+directorio de la sesión, o el del commit, ya no existe al barrer (worktree borrado), la razón es
 `cwd-ausente` y no se miran sus commits.
 
 - **Qué escribe y dónde.** Una entrada por sesión en `log/sesiones-<autor>.md`

@@ -1209,11 +1209,7 @@ fn migra_fallo_rastro() {
 }
 
 #[cfg(unix)]
-fn ejecutable(ruta: &Path, texto: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::write(ruta, texto).unwrap();
-    std::fs::set_permissions(ruta, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
+use common::ejecutable;
 
 #[cfg(unix)]
 #[test]
@@ -1434,6 +1430,27 @@ fn gate_timeout_rastro() {
     assert!(t0.elapsed() < Duration::from_secs(10));
     assert_eq!(ctx(&v), CONTRATO, "sin aviso de gate pero con contrato");
     assert_eq!(payloads(&m.reflex(), "gate-timeout"), ["deadline=1s"]);
+}
+
+/// Sin git en el PATH el rastro no puede decir «timeout»: nada venció (#299).
+#[cfg(unix)]
+#[test]
+fn gate_sin_git_en_el_path_deja_su_propio_rastro() {
+    let m = Mundo::nuevo();
+    m.gate_pendiente();
+    let vacio = m.dir.path().join("sin-git");
+    std::fs::create_dir_all(&vacio).unwrap();
+    let v = salida(&m.corre(
+        &["claude", "SessionStart"],
+        &inicio("sg", &m.kb, "startup"),
+        &[("PATH", vacio.to_str().unwrap())],
+    ));
+    assert!(ctx(&v).contains(CONTRATO), "{v}");
+    assert!(payloads(&m.reflex(), "gate-timeout").is_empty());
+    assert_eq!(
+        payloads(&m.reflex(), "gate-git-no-arranca"),
+        ["error=NotFound"]
+    );
 }
 
 /// `git` de PATH que se cuelga solo en `rev-parse --git-common-dir` (la clave del repo de las reglas).

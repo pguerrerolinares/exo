@@ -101,9 +101,10 @@ fn sin_trabajo_manual_y_desactivada() {
         (por("solo-bash").trabajo, por("solo-bash").razon.as_deref()),
         (false, Some("solo-shell"))
     );
-    assert!(
-        !por("fallida").trabajo,
-        "un Edit con ok=false no es trabajo"
+    assert_eq!(
+        (por("fallida").trabajo, por("fallida").razon.as_deref()),
+        (false, Some("sin-trabajo")),
+        "un Edit con ok=false no es trabajo, ni shell"
     );
     assert_eq!(
         (por("man").trabajo, por("man").memoria.as_str()),
@@ -386,8 +387,11 @@ fn un_commit_anterior_al_primer_stop_aparece_en_la_entrada() {
 #[test]
 fn solo_rutas_cuando_no_hay_mensaje_ni_commits() {
     let fx = Fx::nuevo(1800);
+    // Una marca que no es `kb-escrita` no convierte la sesión en manual.
+    fx.marca("s1", "post-compact");
     fx.sesion_cerrada("s1", "");
     let a = captura::barre(&fx.en, ahora());
+    assert_eq!(a[0].memoria, "auto");
     assert_eq!(a[0].contenido.as_deref(), Some("solo-rutas"));
 }
 
@@ -403,19 +407,35 @@ fn tramo_2_no_duplica_lo_del_tramo_1() {
     fx.stop("s1", "cierre uno");
     fx.cierra("s1");
     captura::barre(&fx.en, ahora());
-    std::thread::sleep(std::time::Duration::from_millis(1200));
+    std::thread::sleep(std::time::Duration::from_millis(2100));
     // El corte es un `ts` de reloj de pared: si el reloj retrocedió (medido en WSL2, ~2 s),
     // los registros del tramo 2 nacerían antes del corte y el test no mediría nada.
     let corte = fx.libro()[0]["corte"].as_str().unwrap().to_string();
-    if ahora() <= exo::obsolescencia::epoch_utc_de_iso8601(&corte).unwrap() {
+    let tras_corte = exo::obsolescencia::epoch_utc_de_iso8601(&corte).unwrap() + 1;
+    if ahora() <= tras_corte {
         eprintln!("reloj de pared retrocedió; se omite");
         return;
     }
 
+    // Entre el corte y el primer registro del tramo 2: es del tramo 2.
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(&fx.repo)
+        .args([
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "commit del tramo dos",
+        ])
+        .env(
+            "GIT_COMMITTER_DATE",
+            exo::obsolescencia::formatea_rfc3339_utc(tras_corte),
+        )
+        .status()
+        .unwrap();
+    assert!(o.success());
     fx.edita("s1", "src/b.txt", Some(true));
-    std::fs::write(fx.repo.join("dos.txt"), "x").unwrap();
-    git(&fx.repo, &["add", "dos.txt"]);
-    git(&fx.repo, &["commit", "-q", "-m", "commit del tramo dos"]);
     fx.bash("s1");
     fx.stop("s1", "cierre dos");
     fx.cierra("s1");
@@ -879,10 +899,16 @@ fn el_borrador_acota_los_turnos_y_lee_borradores_sin_el_campo() {
     for i in 0..40 {
         fx.stop("s1", &format!("{i} {}", "m".repeat(1000)));
     }
+    // 13 mensajes de 300 B caben en 4096; el 14.º entra si son 196 B justos.
     let b = fx.borrador("s1");
-    assert!(b.turnos.len() <= 16);
-    assert!(b.turnos.iter().map(|t| t.mensaje.len()).sum::<usize>() <= 4096);
+    assert_eq!(b.turnos.len(), 13);
     assert!(b.turnos.last().unwrap().mensaje.starts_with("39 "));
+    fx.stop("s1", &"m".repeat(196));
+    assert_eq!(fx.borrador("s1").turnos.len(), 14);
+    for i in 0..20 {
+        fx.stop("corta", &i.to_string());
+    }
+    assert_eq!(fx.borrador("corta").turnos.len(), 16);
 
     fx.reescribe_borrador("s1", |v| {
         v.as_object_mut().unwrap().remove("turnos");
@@ -1266,6 +1292,15 @@ fn consolidacion_sin_apuntes_auto_no_tiene_datos_y_no_invalida() {
         ),
         (0, "sin-datos", "sin-datos")
     );
+    // Sin KB tampoco: ni un veredicto vacío.
+    let sin_kb = entorno(
+        &fx.en.state_dir,
+        Some(&fx.dir.path().join("no")),
+        1800,
+        None,
+    );
+    let t = captura::tasa(&sin_kb, 14, ahora());
+    assert_eq!(t.consolidacion.veredicto, "sin-datos");
 }
 
 #[test]
@@ -1415,4 +1450,178 @@ fn cinco_commits_del_barrendero_no_tapan_el_de_la_sesion() {
         (true, "manual"),
         "{a:?}"
     );
+}
+
+// ── Commits en otro repo (#310) ────────────────────────────────────────────────────────────
+
+/// Ruta como se escribe en Bash: en Windows, con `/` (la `\` es un escape).
+fn en_bash(p: &std::path::Path) -> String {
+    p.display().to_string().replace('\\', "/")
+}
+
+/// Sesión con cwd en `repo` que lanza `cmd` y commitea en `donde`; el asiento de su barrido.
+fn commit_fuera(fx: &Fx, donde: &std::path::Path, cmd: &str) -> Asiento {
+    // El primer registro abre el tramo: un commit anterior no sería suyo.
+    fx.bash("s1");
+    fx::commit_en(donde, "c.txt", "arreglo en el otro repo", None);
+    fx.shell("s1", cmd);
+    fx.stop("s1", "");
+    fx.cierra("s1");
+    captura::barre(&fx.en, ahora()).remove(0)
+}
+
+#[test]
+fn un_commit_en_otro_repo_es_trabajo_y_el_apunte_lleva_ese_repo() {
+    let largo = "x".repeat(300);
+    for cmd in [
+        "git -C DIR commit -m x".to_string(),
+        "cd DIR && git commit -m x".to_string(),
+        "cd ../otro && git commit -m x".to_string(),
+        // El `-C` cae pasado el corte de 200 B del journal.
+        format!("W=DIR\necho {largo}\ngit -C $W commit -m x"),
+    ] {
+        let fx = Fx::nuevo(1800);
+        let otro = fx.otro_repo("otro");
+        let a = commit_fuera(&fx, &otro, &cmd.replace("DIR", &en_bash(&otro)));
+        assert_eq!(
+            (a.trabajo, a.memoria.as_str()),
+            (true, "auto"),
+            "{cmd}: {a:?}"
+        );
+        let b = fx.bandeja();
+        assert!(b.contains(" en otro\n"), "{b}");
+        assert!(b.contains("- arreglo en el otro repo"), "{b}");
+    }
+}
+
+/// Mirar otro repo mientras otra sesión commitea en él no es trabajo de esta.
+#[test]
+fn leer_otro_repo_no_atribuye_sus_commits() {
+    let fx = Fx::nuevo(1800);
+    let otro = fx.otro_repo("otro");
+    let a = commit_fuera(&fx, &otro, &format!("git -C {} log", en_bash(&otro)));
+    assert_eq!((a.trabajo, a.razon.as_deref()), (false, Some("solo-shell")));
+}
+
+#[test]
+fn con_trabajo_en_el_repo_del_cwd_los_commits_de_otro_se_anaden_con_su_nombre() {
+    let fx = Fx::nuevo(1800);
+    let otro = fx.otro_repo("otro");
+    fx.edita("s1", "src/a.txt", Some(true));
+    commit_fuera(
+        &fx,
+        &otro,
+        &format!("git -C {} commit -m x", en_bash(&otro)),
+    );
+    let b = fx.bandeja();
+    assert!(b.contains(" en repo\n"), "{b}");
+    assert!(b.contains("- en otro: arreglo en el otro repo"), "{b}");
+}
+
+/// Un commit en la KB es memoria manual, salvo que la sesión hiciera algo más: entonces el
+/// apunte se escribe igual (retocar una regla no documenta la sesión).
+#[test]
+fn un_commit_en_la_kb_por_git_c_solo_es_manual_sin_mas_trabajo() {
+    let fx = Fx::nuevo(1800);
+    let cmd = format!("git -C {} commit -m x", en_bash(&fx.kb));
+    let a = commit_fuera(&fx, &fx.kb, &cmd);
+    assert_eq!((a.trabajo, a.memoria.as_str()), (true, "manual"), "{a:?}");
+
+    let fx = Fx::nuevo(1800);
+    fx.edita("s1", "src/a.txt", Some(true));
+    let cmd = format!("git -C {} commit -m x", en_bash(&fx.kb));
+    let a = commit_fuera(&fx, &fx.kb, &cmd);
+    assert_eq!(a.memoria, "auto", "{a:?}");
+    assert!(!fx.bandeja().contains("arreglo en el otro repo"));
+}
+
+#[test]
+fn con_el_otro_repo_borrado_antes_del_barrido_la_razon_lo_dice() {
+    let fx = Fx::nuevo(1800);
+    fx.shell("s1", "git -C /no/existe commit -m x");
+    fx.stop("s1", "");
+    fx.cierra("s1");
+    let a = captura::barre(&fx.en, ahora());
+    assert_eq!(a[0].razon.as_deref(), Some("cwd-ausente"));
+}
+
+/// El cwd de `PostToolUse` ya es el de después del `cd`: `cd ..` no se aplica dos veces.
+#[test]
+fn un_cd_relativo_se_mira_en_el_cwd_del_evento() {
+    let fx = Fx::nuevo(1800);
+    let otro = fx.otro_repo("otro");
+    fx.otro_repo("otro/sub");
+    fx.bash("s1");
+    fx::commit_en(&otro.join("sub"), "c.txt", "dentro", None);
+    fx::commit_en(&otro, "d.txt", "ajeno, fuera", None);
+    let mut ev = fx.evento(
+        exo::hook::evento::EventoKind::PostToolUse,
+        "s1",
+        Some((
+            "Bash",
+            serde_json::json!({"command": "cd .. && git commit -m x"}),
+        )),
+        "",
+    );
+    ev.cwd = otro.join("sub").display().to_string();
+    exo::hook::journal::registra_tool(&fx.en, &ev, Some(true)).unwrap();
+    fx.stop("s1", "");
+    fx.cierra("s1");
+    captura::barre(&fx.en, ahora());
+    let b = fx.bandeja();
+    assert!(b.contains("- dentro"), "{b}");
+    assert!(!b.contains("ajeno, fuera"), "{b}");
+}
+
+/// La historia común de dos worktrees no sale dos veces.
+#[test]
+fn un_worktree_del_mismo_repo_no_duplica_asuntos() {
+    let fx = Fx::nuevo(1800);
+    fx.bash("s1");
+    fx::commit_en(&fx.repo, "a.txt", "comun", None);
+    let wt = fx.dir.path().join("wt");
+    fx::git(
+        &fx.repo,
+        &["worktree", "add", "-q", &wt.display().to_string()],
+    );
+    let a = commit_fuera(&fx, &wt, &format!("git -C {} commit -m x", en_bash(&wt)));
+    assert_eq!(a.memoria, "auto");
+    let b = fx.bandeja();
+    assert_eq!(b.matches("comun").count(), 1, "{b}");
+    assert!(b.contains("- arreglo en el otro repo"), "{b}");
+}
+
+/// Una sesión de Codex se promueve con SU journal, no con el de Claude.
+#[test]
+fn una_sesion_de_codex_con_ediciones_deja_apunte() {
+    let fx = Fx::nuevo(1800);
+    let f = fx.repo.join("src/a.txt").display().to_string();
+    let mut ev = fx.evento(
+        exo::hook::evento::EventoKind::PostToolUse,
+        "s1",
+        Some(("Edit", serde_json::json!({"file_path": f}))),
+        "",
+    );
+    ev.harness = exo::hook::evento::Harness::Codex;
+    exo::hook::journal::registra_tool(&fx.en, &ev, None).unwrap();
+    captura::anota_borrador(&fx.en, &ev).unwrap();
+    captura::cierra_borrador(&fx.en, exo::hook::evento::Harness::Codex, "s1").unwrap();
+    let a = captura::barre(&fx.en, ahora());
+    assert_eq!(
+        (a[0].harness.as_str(), a[0].memoria.as_str()),
+        ("codex", "auto")
+    );
+}
+
+/// Un temporal a medio escribir u otro fichero en la cola no son borradores.
+#[test]
+fn el_barrido_solo_toca_los_json_de_la_cola() {
+    let fx = Fx::nuevo(1800);
+    fx.sesion_cerrada("s1", "hecho");
+    let cola = fx.en.state_dir.join("captura/pendientes");
+    for n in ["notas.txt", ".oculto.json"] {
+        std::fs::write(cola.join(n), "x").unwrap();
+    }
+    assert_eq!(captura::barre(&fx.en, ahora()).len(), 1);
+    assert!(cola.join("notas.txt").exists() && cola.join(".oculto.json").exists());
 }
