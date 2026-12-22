@@ -55,7 +55,9 @@ enteros verbatim; no resumes ni reescribes prosa.
    con eso la madre queda ≤60 % y la hija ≤60 % de su techo.
    - **Mecánica → ejecútala en tu worktree.** Escribe el cuerpo de la hija con tu
      tool `Write` en `${TMPDIR:-/tmp}/exo-distill-auto-<slug>-hija.md`, fuera de
-     `<wt>`: frontmatter con los `tags` de la madre, los bloques verbatim en su
+     `<wt>`: frontmatter con los `tags` de la madre (y `anexo: true` si la madre
+     está en `projects/`, y solo entonces: sin esa clave `exo doctor` avisa de
+     la hija en `rules_coverage`), los bloques verbatim en su
      orden original y `## Relations` con `- capitulo_de [[<título madre>]]`.
      Créala con `exo write new --kb <wt> --dir <dir de la madre> --title
      "<título>" --tier <tier de la madre> --from <ese fichero>`. Un exit 3

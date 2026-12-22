@@ -5,7 +5,7 @@
   "plugins": [
     { "name": "exo", "source": "./plugins/exo",
       "description": "Framework de trabajo agéntico con memoria persistente: once skills de proceso (flujo guiado y fábrica autónoma), los agentes executor y consultor y la capa de reflejos con reglas duras.",
-      "version": "1.49.3",
+      "version": "1.49.4",
       "author": { "name": "Paul Guerrero", "email": "pguerrerolinares@gmail.com" } }
   ]
 }

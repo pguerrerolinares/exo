@@ -1,6 +1,6 @@
 ---
 name: debug
-description: Dos puertas — (1) ante cualquier bug, test que falla o comportamiento inesperado, antes de proponer fixes; (2) cuando estás atascado — mismo error ≥3 veces, terreno desconocido, time-box quemándose — o antes de grindear en solitario algo no familiar; invócala directo cuando notes que das vueltas. Root cause y recon antes de computar.
+description: Dos puertas — (1) ante cualquier bug, test que falla o comportamiento inesperado, antes de proponer fixes; (2) cuando estás atascado — mismo error ≥3 veces, dos fixes con la misma premisa que fallan el mismo gate, terreno desconocido, time-box quemándose — o antes de grindear en solitario algo no familiar; invócala directo cuando notes que das vueltas. Root cause y recon antes de computar.
 ---
 
 # debug
@@ -33,10 +33,22 @@ defense-in-depth, condition-based-waiting): `techniques.md`.
 
 ## Puerta 2 · Atascado o pre-grind
 
-Gate: ≥3 intentos contra el mismo error, terreno desconocido, o time-box
-quemándose sin señal — con priors sólidos y avanzando, no te frenes por
+Gate: ≥3 intentos contra el mismo error, dos fixes fallidos con la misma
+premisa, terreno desconocido, o time-box quemándose sin señal — con priors sólidos y avanzando, no te frenes por
 ritual. Anti-patrón: cambiar una variable y reintentar a ciegas ante el
 mismo error — repetir no es progreso.
+
+**Premisa compartida.** Cuenta suposiciones, no solo errores. Si el segundo fix
+cae en la misma comprobación que el primero y ambos daban por cierto lo mismo,
+lo sospechoso es eso: anótalo («los dos suponen que…») y, antes de tocar más
+código, busca la prueba más barata que lo desmentiría. Vale aunque el mensaje
+de error haya cambiado, y la salvedad de los priors sólidos no aplica: el prior
+es lo que está en duda. Según la prueba:
+- lo desmiente ⇒ hipótesis nueva (Puerta 1, fase 3);
+- lo confirma ⇒ el fallo está en otro supuesto: sigue por los pasos de abajo;
+- no concluye o no hay prueba posible ⇒ el siguiente fix no puede apoyarse en él.
+
+(Idea de `unclebob/ub-mode`, «Attack the Premise»; redacción propia.)
 
 1. Para de reintentar; nombra explícitamente qué intentaste y por qué
    falló — si no sabes por qué, ese es el problema.
