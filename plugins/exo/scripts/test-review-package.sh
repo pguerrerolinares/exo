@@ -439,11 +439,12 @@ else salta_n150 wilson_correcto; fi
 # lo delata: con ese baseline el stub contesta ⏰ (caught) a los 5 ids y sale 5/5; con el runner real,
 # 3/5. Sin cronómetro: $SECONDS sigue el reloj de pared, que en WSL2 salta ~3 s hacia atrás, y la
 # cota de duración que había aquí salía 0 o negativa (#295, #244).
+cs=()
 for i in 1 2; do
   corre "$r" "$(stubs_para "cache$i" mutmut)" STUB_MUTMUT=2 EXO_MUTATION_TIMEOUT=120 STUB_MUTANTS=20 EXO_MUTATION_SAMPLE=5 STUB_KILL_COUNT=3 STUB_CACHE="$TMP/cache-compartida"
-  eval "c$i=\$(seccion)"
+  cs+=("$(seccion)")
 done
-if contains "$c1" "3/5 (60,0%)" && contains "$c2" "3/5 (60,0%)"; then pass sin_cache_previa; else fail sin_cache_previa "$c1 | $c2"; fi
+if contains "${cs[0]}" "3/5 (60,0%)" && contains "${cs[1]}" "3/5 (60,0%)"; then pass sin_cache_previa; else fail sin_cache_previa "${cs[0]} | ${cs[1]}"; fi
 # timeout global dentro de la muestra: parcial con el progreso de la muestra
 corre "$r" "$(stubs_para mues6 mutmut)" STUB_MUTMUT=2 STUB_MUTANTS=400 EXO_MUTATION_SAMPLE=5 STUB_HANG_AFTER=2 EXO_MUTATION_TIMEOUT=3
 if pgrep -f "^sleep $((STUB_MARCA + 31344))$" >/dev/null 2>&1; then pkill -f "^sleep $((STUB_MARCA + 31344))$" 2>/dev/null; fi
