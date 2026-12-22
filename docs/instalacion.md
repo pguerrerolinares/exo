@@ -65,7 +65,7 @@ dedicado al literal (`hook_fallback_binary`).
 |---|---|---|
 | `jq` | No lo instala: tiene que estar ya (`jq --version`) | Si no hay un jq real en el PATH, deja un `jq.exe` oficial (jq 1.7.1, SHA256 fijado en el script) junto a `exo.exe`; el alias de WindowsApps no cuenta como jq |
 | PATH | No lo toca: avisa si `~/.local/bin` no está | Antepone el directorio al PATH de **usuario**, conservando los `%VAR%` (REG_EXPAND_SZ) |
-| Binario que no arranca | Prueba `--version` del descargado ANTES de copiarlo: si falla (p. ej. `GLIBC_2.43 not found`), aborta con el error y deja intacto el `exo` previo | Copia y luego prueba `--version` (paridad pendiente: #333) |
+| Binario que no arranca | Prueba `--version` del descargado ANTES de copiarlo: si falla (p. ej. `GLIBC_2.43 not found`), aborta con el error y deja intacto el `exo` previo | Igual: prueba `--version` del descargado ANTES de copiarlo; si falla, aborta con el error y deja intacto el `exo.exe` previo |
 | superpowers | No lo toca: se desactiva a mano (§5) | Lo desactiva en el scope de usuario si está habilitado (`claude plugin disable <clave> --scope user`, nunca uninstall) y dice cómo revertirlo (`claude plugin enable <clave>`). Opt-out: `-KeepSuperpowers` o `EXO_DISABLE_SUPERPOWERS=0` (el entorno es lo que llega por `irm \| iex`). Sin `claude` en el PATH, imprime el comando y sigue |
 
 Variables que leen los instaladores:
@@ -325,7 +325,7 @@ una compactación forzada. `--real --seco` prepara todo y comprueba solo que
 `SessionStart` trae contrato y reglas, sin lanzar `codex`. En Windows corre
 con el shim `.cmd` y `USERPROFILE`; `EXO_REAL_BIN` fija el binario a usar.
 Para Claude Code no hay equivalente: `scripts/smoke-claude.sh` solo recaptura
-el golden de payloads de hooks (necesita `uuidgen`, que Git Bash no trae; bajo
+el golden de payloads de hooks (bajo
 `claude -p` el paso `/compact` puede no ejecutarse).
 
 ### Pasos que completan la instalación
@@ -379,15 +379,17 @@ orden, está en [`instalar-con-agente.md`](instalar-con-agente.md) (paso 4).
 ### Captura automática
 
 Con el plugin instalado y una KB configurada, toda sesión con trabajo (al menos
-un `Edit`/`Write` con éxito, o un commit propio en el repo donde trabaja, aunque
-lo hiciera por shell) deja un apunte en la KB sin que nadie teclee `/document`.
+un `Edit`/`Write` con éxito, o un commit propio en el repo donde trabaja o en
+otro al que commiteó con `git -C` o `cd`, aunque lo hiciera por shell) deja un apunte en la KB sin que nadie teclee `/document`.
 Cuentan los commits del `user.email` del repo alcanzables desde `HEAD` y hechos
 dentro del tramo: los de otras ramas o worktrees no, para no apuntar trabajo de
-sesiones concurrentes. Si el repo es la propia KB, un commit propio cuenta como
+sesiones concurrentes; mirar otro repo (`git -C <otro> log`) tampoco cuenta. Si
+los únicos commits están en otro repo, el apunte lleva el nombre de ese. Si el repo es la propia KB, un commit propio cuenta como
 memoria escrita a mano (los commits del propio barrendero no cuentan). Desde
 otro repo, solo cuenta como documentada a mano, y se queda sin apunte, la sesión
-que edita una bitácora (`log/`) o usa `exo write`; retocar otra nota no. Si el
-directorio de la sesión ya no existe al barrer (worktree borrado), la razón es
+que edita una bitácora (`log/`), usa `exo write` o solo hizo commits en la KB
+(`git -C <kb> commit`); retocar otra nota además de otro trabajo no. Si el
+directorio de la sesión, o el del commit, ya no existe al barrer (worktree borrado), la razón es
 `cwd-ausente` y no se miran sus commits.
 
 - **Qué escribe y dónde.** Una entrada por sesión en `log/sesiones-<autor>.md`

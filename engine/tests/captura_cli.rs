@@ -175,3 +175,31 @@ fn tasa_cuenta_los_borradores_pendientes_y_la_captura_apagada() {
     );
     assert_eq!(v["data"]["dias"], 3);
 }
+
+#[test]
+fn barre_usa_el_reloj_de_ahora_y_sin_el_la_hora_real() {
+    let fx = Fx::nuevo(1800);
+    fx.edita("s1", "src/a.txt", Some(true));
+    fx.stop("s1", "x");
+    let barridos = |args: &[&str]| {
+        let o = corre(&fx, &[&["captura", "barre", "--json"], args].concat());
+        let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+        v["data"]["asientos"].as_array().unwrap().clone()
+    };
+    assert!(barridos(&["--ahora", "2020-01-01T00:00:00Z"]).is_empty());
+    assert!(barridos(&[]).is_empty(), "acaba de parar: no está ociosa");
+    let en_una_hora = exo::obsolescencia::formatea_rfc3339_utc(fx::ahora() + 3600);
+    let a = barridos(&["--ahora", &en_una_hora]);
+    assert_eq!(a[0]["ts"], en_una_hora.as_str());
+}
+
+#[test]
+fn tasa_en_texto_sin_datos_no_habla_de_invalidada() {
+    let fx = Fx::nuevo(1800);
+    let o = corre(&fx, &["captura", "tasa"]);
+    let t = String::from_utf8(o.stdout).unwrap();
+    assert!(
+        t.contains("veredicto sin-datos") && !t.contains("invalidada"),
+        "{t}"
+    );
+}

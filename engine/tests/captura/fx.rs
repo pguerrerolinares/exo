@@ -208,6 +208,24 @@ impl Fx {
         journal::registra_tool(&self.en, &ev, Some(true)).unwrap();
     }
 
+    /// Un `Bash` con éxito y ese comando, desde el cwd de la sesión (`repo`).
+    pub fn shell(&self, sid: &str, cmd: &str) {
+        let ev = self.evento(
+            EventoKind::PostToolUse,
+            sid,
+            Some(("Bash", json!({"command": cmd}))),
+            "",
+        );
+        journal::registra_tool(&self.en, &ev, Some(true)).unwrap();
+    }
+
+    /// Otro repo del mismo autor, hermano de `repo`.
+    pub fn otro_repo(&self, nombre: &str) -> PathBuf {
+        let d = self.dir.path().join(nombre);
+        repo_git(&d);
+        d
+    }
+
     /// `Stop` con el cwd en `cwd`: el borrador hereda ese cwd.
     pub fn stop_en(&self, sid: &str, mensaje: &str, cwd: &Path) {
         let crudo = json!({"session_id": sid, "last_assistant_message": mensaje}).to_string();

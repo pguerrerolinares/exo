@@ -36,6 +36,7 @@ const PRIOR_ART = {
           licencia: { type: 'string' },
           actividad: { type: 'string', description: 'último commit o release, estrellas, mantenedores; "sin dato" si no lo viste' },
           veredicto: { type: 'string', enum: ['adoptar', 'forkear', 'inspirarse', 'ignorar'] },
+          coste: { type: 'string', description: 'obligatorio con adoptar, que sin él no cuenta como veredicto: dependencias transitivas, tamaño, qué fracción se usaría y si es reversible (sí/no); si ya está en el repo, dilo y basta' },
           por_que: { type: 'string' },
         },
       },
@@ -178,13 +179,16 @@ const SCOUTS = [
   {
     key: 'fuera',
     max: 'cuatro',
-    prompt: `Busca fuera qué resuelve ya esto entero o por piezas: software libre (gh search repos, registros de paquetes del ecosistema del repo) y cómo lo ha resuelto otra gente (papers, posts de ingeniería; usa el corpus ai-news si está conectado, y la web). Solo interesa lo que cambiaría el plan: una dependencia que se adopta tal cual y ahorra una tarea, o una técnica con números. Para cada candidato serio abre el README y mira licencia y actividad. Si nada pasa ese listón, devuelve la lista vacía y di en no_encontrado qué buscaste.`,
+    prompt: `Busca fuera qué resuelve ya esto entero o por piezas: software libre (gh search repos, registros de paquetes del ecosistema del repo) y cómo lo ha resuelto otra gente (papers, posts de ingeniería; usa el corpus ai-news si está conectado, y la web). Solo interesa lo que cambiaría el plan: una dependencia que se adopta tal cual y ahorra una tarea, o una técnica con números. Para cada candidato serio abre el README y mira licencia, actividad y, si es para adoptar, su coste. Si nada pasa ese listón, devuelve la lista vacía y di en no_encontrado qué buscaste.`,
   },
 ]
 const scouts = await parallel(SCOUTS.map(s => () =>
   agent(`${s.prompt}\n\n${contexto}\n\nDevuelve como mucho ${s.max} hallazgos, los más útiles primero. Distingue lo que leíste de lo que supones.\n\n${LIMITES}`,
     { label: `scout:${s.key}`, phase: 'Prior art', schema: PRIOR_ART, model: MODELOS.scout, effort: 'low' })))
+// Un `adoptar` sin coste no es un veredicto: el planner no podría distinguir la opción simple de la sobredimensionada.
+const sinCoste = h => h.veredicto === 'adoptar' && /^\W*(sin\s+datos?\b[^,;]*|n\/?a|desconocid[oa])?\W*$/i.test(h.coste || '')
 const hallazgos = scouts.filter(Boolean).flatMap(r => r.hallazgos)
+  .map(h => (sinCoste(h) ? { ...h, veredicto: 'sin veredicto: decía adoptar y no trae el coste' } : h))
 if (scouts.some(r => !r)) log('Prior art: algún scout no devolvió resultado; el plan sale con lo que hay')
 const priorArt = JSON.stringify(hallazgos, null, 1)
 

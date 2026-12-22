@@ -1,3 +1,6 @@
+#[cfg(unix)]
+mod common;
+
 use exo::hook::guards::recall_avisos::{gate_pendiente, superpowers};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -367,13 +370,11 @@ fn kb_sin_git() {
 #[cfg(unix)]
 mod deadline {
     use super::*;
-    use exo::hook::guards::recall_avisos::{GateTimeout, corre_con_deadline};
-    use std::os::unix::fs::PermissionsExt;
+    use exo::hook::guards::recall_avisos::{GateFallo, corre_con_deadline};
     use std::time::Instant;
     fn stub(d: &Path, cuerpo: &str) -> PathBuf {
         let p = d.join("git");
-        std::fs::write(&p, format!("#!/bin/sh\n{cuerpo}\n")).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::common::ejecutable(&p, &format!("#!/bin/sh\n{cuerpo}\n"));
         p
     }
 
@@ -391,7 +392,7 @@ mod deadline {
         let g = stub(d.path(), "exec sleep 10");
         let t = Instant::now();
         let r = gate_pendiente(&kb, Duration::from_millis(200), g.as_os_str());
-        assert_eq!(r, Err(GateTimeout));
+        assert_eq!(r, Err(GateFallo::Vencido));
         assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
     }
 
@@ -406,7 +407,7 @@ mod deadline {
         );
         let t = Instant::now();
         let r = gate_pendiente(&kb, Duration::from_millis(300), g.as_os_str());
-        assert_eq!(r, Err(GateTimeout));
+        assert_eq!(r, Err(GateFallo::Vencido));
         assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
         // Control: con holgura, los 3 git corren y terminan sin aviso.
         let r = gate_pendiente(&kb, Duration::from_secs(5), g.as_os_str());
@@ -418,14 +419,32 @@ mod deadline {
         let t = Instant::now();
         let mut c = Command::new("sh");
         c.args(["-c", "exec sleep 10"]);
-        assert!(corre_con_deadline(c, Instant::now() + Duration::from_millis(100)).is_none());
+        assert!(
+            corre_con_deadline(c, Instant::now() + Duration::from_millis(100))
+                .unwrap()
+                .is_none()
+        );
         assert!(t.elapsed() < Duration::from_secs(2));
 
         let mut c = Command::new("sh");
         c.args(["-c", "echo hola"]);
-        let o = corre_con_deadline(c, Instant::now() + Duration::from_secs(5)).unwrap();
+        let o = corre_con_deadline(c, Instant::now() + Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
         assert!(o.status.success());
         assert_eq!(o.stdout, b"hola\n");
+    }
+
+    /// Un git que no arranca no es un git lento: contarlo como vencido ocultó #299 y mandaba a
+    /// subir un deadline que no había vencido.
+    #[test]
+    fn git_que_no_arranca_no_es_un_timeout() {
+        let (d, kb) = kb_con_git_dir();
+        let g = d.path().join("no-existe");
+        assert_eq!(
+            gate_pendiente(&kb, Duration::from_secs(5), g.as_os_str()),
+            Err(GateFallo::NoArranca(std::io::ErrorKind::NotFound))
+        );
     }
 
     /// Un nieto sujeta el pipe tras salir el hijo: el deadline también corta la espera del stdout.
@@ -434,7 +453,11 @@ mod deadline {
         let mut c = Command::new("sh");
         c.args(["-c", "sleep 10 & echo hola"]);
         let t = Instant::now();
-        assert!(corre_con_deadline(c, Instant::now() + Duration::from_millis(300)).is_none());
+        assert!(
+            corre_con_deadline(c, Instant::now() + Duration::from_millis(300))
+                .unwrap()
+                .is_none()
+        );
         assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
     }
 }

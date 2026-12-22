@@ -90,6 +90,7 @@ fn clave_repo(cwd: &Path, hasta: Option<Instant>) -> Result<Option<String>> {
             .output()
             .with_context(|| format!("invocar git en {}", cwd.display()))?,
         Some(hasta) => corre_con_deadline(cmd, hasta)
+            .with_context(|| format!("invocar git en {}", cwd.display()))?
             .with_context(|| format!("git no respondió a tiempo en {}", cwd.display()))?,
     };
     if !salida.status.success() {

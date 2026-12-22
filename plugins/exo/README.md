@@ -23,7 +23,7 @@ solo da el mapa.
 | plan | De spec a plan-contrato: tareas con ficheros, interfaces y tests con aserciones, **sin cuerpos de código**, para un ingeniero capaz que conoce la interfaz y el test. |
 | orchestrate | Ejecuta planes multi-tarea: un ejecutor fresco por tarea, review en dos etapas por tarea y review final whole-branch, con ledger durable. Si el plan trae `## Aceptación`, cierra con un evaluador que usa el producto. Scripts en `skills/orchestrate/scripts/`: `task-dag`, `task-brief`, `sdd-workspace`, `red-witness`, `review-package`, `rulings-collect`. Referencias: `olas.md`, `despertar.md`. |
 | tdd | Test primero, verlo fallar por la razón esperada, código mínimo, verde, refactor. |
-| debug | Dos puertas: bug o test que falla, y atasco o pre-grind (mismo error ≥3 veces, terreno desconocido). Root cause y recon antes de computar. |
+| debug | Dos puertas: bug o test que falla, y atasco o pre-grind (mismo error ≥3 veces, dos fixes con la misma premisa, terreno desconocido). Root cause y recon antes de computar. |
 | verify | Evidencia fresca del comando antes de cualquier claim de «completo» o «arreglado», antes de commitear o aceptar el trabajo de un subagente. |
 | document | Extrae decisiones, aprendizajes y patrones de la sesión y los guarda en la KB según el contrato de routing; commit scoped al cerrar. Si el gate de presupuesto muerde, lanza el subagente de `auto-distill.md`. |
 | distill | Consolidación offline de la KB (sleep-time compute manual): colapsa bitácoras en destilados, chequea presupuestos, promueve doctrina a core. |

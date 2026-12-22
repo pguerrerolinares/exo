@@ -9,6 +9,7 @@
 # en engine/tests/fixtures/hook/claude/claude-<versión>-probe.jsonl.
 #
 # Uso: scripts/smoke-claude.sh [--keep|--raiz]   (--keep conserva el directorio temporal)
+#      scripts/smoke-claude.sh --sid   (solo imprime un UUID de sesión, sin claude)
 #      scripts/smoke-claude.sh --sanear <work> <tmp> <jsonl>   (solo saneado a stdout, sin claude)
 set -uo pipefail
 
@@ -22,6 +23,23 @@ if [ "${1:-}" = "--sanear" ]; then
   sanear "$2" "$3" "$4"; exit
 fi
 
+# UUID de sesión. Git Bash en Windows no trae uuidgen (#267): se prueba cada fuente y vale la
+# primera que dé un UUID, porque estar en el PATH no basta (el python3 de la Store es un alias
+# que no ejecuta nada).
+uuid() {
+  local u fuente
+  for fuente in "uuidgen" \
+                "cat /proc/sys/kernel/random/uuid" \
+                "python3 -c 'import uuid; print(uuid.uuid4())'" \
+                "powershell.exe -NoProfile -Command '[guid]::NewGuid().ToString()'"; do
+    u="$(eval "$fuente" 2>/dev/null </dev/null | tr -d '\r' | tr '[:upper:]' '[:lower:]')"
+    [[ "$u" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] && { echo "$u"; return 0; }
+  done
+  echo "smoke-claude: no puedo generar un UUID (ni uuidgen, ni /proc, ni python3, ni powershell.exe)" >&2
+  return 1
+}
+if [ "${1:-}" = "--sid" ]; then uuid; exit; fi
+
 KEEP=0
 [ "${1:-}" = "--keep" ] && KEEP=1
 
@@ -29,7 +47,7 @@ RAIZ="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)" || exit 1
 [ "${1:-}" = "--raiz" ] && { echo "$RAIZ"; exit 0; }
 command -v claude >/dev/null || { echo "smoke-claude: falta claude en PATH" >&2; exit 1; }
 command -v jq >/dev/null || { echo "smoke-claude: falta jq en PATH" >&2; exit 1; }
-command -v uuidgen >/dev/null || { echo "smoke-claude: falta uuidgen en PATH" >&2; exit 1; }
+SID="$(uuid)" || exit 1
 
 VER="$(claude --version | awk '{print $1}')"
 T="$(mktemp -d)"
@@ -61,7 +79,6 @@ cat > "$T/settings.json" <<EOF2
 EOF2
 jq -e . "$T/settings.json" >/dev/null || { echo "smoke-claude: settings.json generado no es JSON" >&2; exit 1; }
 
-SID="$(uuidgen)"
 PROMPT="Ejecuta estos pasos en orden, cada uno con una llamada de shell separada: \
 1) echo hola  2) false . Luego responde 'listo'."
 

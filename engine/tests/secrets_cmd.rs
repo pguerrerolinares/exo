@@ -247,8 +247,9 @@ fn secrets_staged_fuera_de_repo_falla_claro() {
     );
 }
 
-#[test]
-fn write_append_create_con_secreto_no_crea_la_bitacora() {
+/// `write append --create <args>` sobre un permalink nuevo; devuelve el exit y si la bitácora
+/// existe después.
+fn append_create(entrada: &str, extra: &[&str]) -> (Option<i32>, bool) {
     let d = kb(&[]);
     let work = tempfile::tempdir().unwrap();
     let db = work.path().join("idx.db");
@@ -267,21 +268,51 @@ fn write_append_create_con_secreto_no_crea_la_bitacora() {
     )
     .unwrap();
     let from = work.path().join("cuerpo.txt");
-    fs::write(&from, format!("entrada {}\n", token())).unwrap();
+    fs::write(&from, entrada).unwrap();
     let o = Command::new(bin())
         .args(["write", "append", "--create", "--from"])
         .arg(&from)
+        .args(extra)
         .arg("mi-kb/log/proyecto-bitacora")
         .env("EXO_CONFIG", &config)
         .output()
         .unwrap();
-    assert_eq!(
+    // Sin `--json`, el rechazo no saca el envelope.
+    assert!(o.status.success() || out(&o).is_empty(), "{}", out(&o));
+    (
         o.status.code(),
-        Some(3),
-        "{}",
-        String::from_utf8_lossy(&o.stderr)
+        d.path().join("log/proyecto-bitacora.md").exists(),
+    )
+}
+
+#[test]
+fn write_append_create_con_entrada_rechazada_no_crea_la_bitacora() {
+    let larga = format!("## 2026-12-22 — tema\n{}", "- linea\n".repeat(15));
+    assert_eq!(
+        append_create(&format!("entrada {}\n", token()), &[]),
+        (Some(3), false)
     );
-    assert!(!d.path().join("log/proyecto-bitacora.md").exists());
+    assert_eq!(append_create("## sin fecha\n- x\n", &[]), (Some(3), false));
+    assert_eq!(append_create(&larga, &[]), (Some(3), false));
+    // `--force` salta el formato, no los secretos.
+    assert_eq!(append_create(&larga, &["--force"]), (Some(0), true));
+}
+
+/// Dos ficheros con líneas de número seguido no son un bloque: el hallazgo es del suyo.
+#[test]
+fn secrets_staged_atribuye_el_hallazgo_a_su_fichero() {
+    let d = repo();
+    fs::write(d.path().join("b.md"), "base\n").unwrap();
+    commitea(d.path());
+    fs::write(d.path().join("a.md"), "limpia\n").unwrap();
+    fs::write(d.path().join("b.md"), format!("base\n{}\n", token())).unwrap();
+    git(d.path(), &["add", "-A"]);
+    let o = exo(&["secrets", "--staged", "--json"], d.path());
+    let f = &json(&o)["findings"][0];
+    assert_eq!(
+        (f["path"].as_str(), f["line"].as_u64()),
+        (Some("b.md"), Some(2))
+    );
 }
 
 /// Repo con la KB en un subdirectorio: un token staged dentro (`kb/sub/n.md`)

@@ -303,3 +303,20 @@ fn registra_evento_escribe_kind_event() {
     assert_eq!(l.registros[0].kind, "event");
     assert_eq!(l.registros[0].code, "UserPromptSubmit");
 }
+
+/// #310: dónde commiteó sale del comando ENTERO, y solo pesa en la línea que lo necesita.
+#[test]
+fn git_dirs_y_cwd_solo_con_un_commit_y_pasado_el_corte() {
+    let d = tempfile::tempdir().unwrap();
+    let en = entorno(d.path());
+    let largo = format!("echo {}; git -C /otro commit", "x".repeat(300));
+    registra_tool(&en, &bash("s", "", &largo), Some(true)).unwrap();
+    registra_tool(&en, &bash("s", "", "git -C /otro log"), Some(true)).unwrap();
+    let crudo = std::fs::read_to_string(ruta(&en, Harness::Claude, "s")).unwrap();
+    let lineas: Vec<&str> = crudo.lines().collect();
+    assert!(!lineas[1].contains("git_dirs") && !lineas[1].contains("cwd"));
+    let l = lee(&en, Harness::Claude, "s", "").unwrap().unwrap();
+    assert_eq!(l.registros[0].git_dirs, ["/otro"]);
+    assert_eq!(l.registros[0].cwd, "/x");
+    assert!(l.registros[0].cmd.len() <= 200);
+}
