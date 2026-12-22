@@ -19,7 +19,7 @@ fi
 # "survived" al instante, y deja un baseline cacheado "bogus" (como el real: ~0 s) para
 # el hash de tests de esa pasada (--tests-dir). `run ... ID` = un mutante con el runner
 # real: si el baseline cacheado es de esa enumeración y del MISMO hash de tests, responde
-# al instante con un timeout inventado (⏰); si no, tarda STUB_ID_SLEEP s y mata los
+# al instante con un timeout inventado (⏰); si no, mata los
 # primeros STUB_KILL_COUNT (999999 por defecto = todos) y sobrevive el resto. STUB_HANG_AFTER=K
 # se cuelga en el id nº K+1. STUB_IDS_RAW: `result-ids` imprime eso tal cual (formato roto). Cada id real se anota en el log como `runid=<id>`.
 cache=${STUB_CACHE:-.stubcache}
@@ -56,7 +56,6 @@ if [ "${1:-}" = run ]; then
     n=$(cat "$cache/count" 2>/dev/null || echo 0)
     if [ -n "${STUB_HANG_AFTER:-}" ] && [ "$n" -ge "$STUB_HANG_AFTER" ]; then sleep "$(( ${STUB_MARCA:-0} + 31344 ))"; fi
     echo $((n + 1)) > "$cache/count"
-    [ -n "${STUB_ID_SLEEP:-}" ] && sleep "$STUB_ID_SLEEP"
     if [ "$n" -lt "${STUB_KILL_COUNT:-999999}" ]; then printf '\r1/1  🎉 1  ⏰ 0  🤔 0  🙁 0  🔇 0'; exit 0; fi
     printf '\r1/1  🎉 0  ⏰ 0  🤔 0  🙁 1  🔇 0'; exit 2
   fi

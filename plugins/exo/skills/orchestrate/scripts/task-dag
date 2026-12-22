@@ -4,6 +4,13 @@
 # Usage: task-dag PLAN_FILE
 # Stdout: {"olas": [[ids], ...], "avisos": [...]}
 #
+# ID de tarea: el mismo que en task-brief, letras y dígitos opcionalmente separados por
+# puntos y con al menos un dígito (3, 6b, A1, 2.1), también en `@Task`. En el JSON un entero
+# sale como número y el resto como cadena ("6b", "2.1"). Un encabezado Task más profundo que
+# extiende el ID de la tarea abierta con letra o punto es una subtarea (`#### Task 7a` bajo
+# `### Task 7`): no es nodo del DAG, sus Files y Consumes son de la madre, y `@Task 7a`
+# equivale a `@Task 7`.
+#
 # Regla: dos tareas comparten ola solo si sus Files son disjuntos y ninguna
 # depende (transitivamente) de la otra vía `Consumes: ... @Task M`. Cada tarea
 # va a la ola siguiente a la más alta entre sus dependencias y las tareas
@@ -44,9 +51,28 @@ fi
 plan=$1
 [ -f "$plan" ] || { echo "no such plan file: $plan" >&2; exit 2; }
 
+# Compartidas por el lint y el DAG; misma regla que task_heading_id y `subtask` de task-brief.
+# shellcheck disable=SC2016 # código awk literal
+awk_ids='
+  function id_inicial(s) {
+    if (match(s, /^[A-Za-z0-9]+(\.[A-Za-z0-9]+)*/) && substr(s, 1, RLENGTH) ~ /[0-9]/) return substr(s, 1, RLENGTH)
+    return ""
+  }
+  function id_encabezado(l) {
+    if (l !~ /^#+[ \t]+Task[ \t]/) return ""
+    sub(/^#+[ \t]+Task[ \t]+/, "", l)
+    return id_inicial(l)
+  }
+  function nivel(l) { match(l, /^#+/); return RLENGTH }
+  # ¿el encabezado (h, nh) es subtarea de la tarea abierta (t, nt)?
+  function es_subtarea(h, nh, t, nt) {
+    return t != "" && nh > nt && substr(h, 1, length(t)) == t && substr(h, length(t) + 1, 1) ~ /[A-Za-z.]/
+  }
+'
+
 if [ "$lint" = 1 ]; then
   set +e
-  awk -v F="$plan" '
+  awk -v F="$plan" "$awk_ids"'
     function hueco(l, m) { print F ":" l " — falta " m; bad = 1 }
     function cierra_tarea() {
       if (!task) return
@@ -60,10 +86,10 @@ if [ "$lint" = 1 ]; then
     $0 ~ /(^|[^A-Za-z])(TBD|TODO)([^A-Za-z]|$)/ || tolower($0) ~ /handle edge cases|add error handling/ {
       hueco(NR, "resolver marcador de relleno (TBD/TODO/handle edge cases/add error handling; si es un nombre propio, escríbelo en minúsculas)")
     }
-    /^#+[ \t]+Task[ \t]+[0-9]+/ {
+    (hid = id_encabezado($0)) != "" && !es_subtarea(hid, nivel($0), tid, tniv) {
       cierra_tarea()
       task = 1; tline = NR; tl = 0; tok = 0; intests = 0; vl = 0; vok = 0; inver = 0; sec = ""
-      tid = $0; sub(/^#+[ \t]+Task[ \t]+/, "", tid); match(tid, /^[0-9]+/); tid = substr(tid, 1, RLENGTH)
+      tid = hid; tniv = nivel($0)
       next
     }
     /^#+[ \t]/ {
@@ -124,17 +150,15 @@ if [ "$lint" = 1 ]; then
   exit $?
 fi
 
-awk -v nodeps="$nodeps" '
+awk -v nodeps="$nodeps" "$awk_ids"'
   /^```/ { infence = !infence; next }
   infence { next }
-  /^#+[ \t]+Task[ \t]+[0-9]+/ {
-    s = $0
-    sub(/^#+[ \t]+Task[ \t]+/, "", s)
-    match(s, /^[0-9]+/)
-    id = substr(s, 1, RLENGTH) + 0
+  (id = id_encabezado($0)) != "" {
+    sec = ""; ensub = 0
+    if (cur && es_subtarea(id, nivel($0), ids[cur], niv)) { madre[id] = ids[cur]; ensub = 1; next }
     if (id in idx) dupid = id
     n++; ids[n] = id; idx[id] = n; hasfiles[n] = 0; nf[n] = 0
-    cur = n; sec = ""
+    cur = n; niv = nivel($0)
     next
   }
   !cur { next }
@@ -158,12 +182,28 @@ awk -v nodeps="$nodeps" '
   }
   sec == "Interfaces" && !nodeps && /^[ \t]*[-*][ \t]+(\*\*)?Consumes:/ {
     l = $0; got = 0
-    while (match(l, /@Task[ \t]+[0-9]+/)) {
-      m = substr(l, RSTART, RLENGTH); sub(/@Task[ \t]+/, "", m)
-      nd[cur]++; dep[cur, nd[cur]] = m + 0; got = 1
+    while (match(l, /@Task[ \t]+/)) {
       l = substr(l, RSTART + RLENGTH)
+      m = id_inicial(l)
+      if (m != "") { nd[cur]++; dep[cur, nd[cur]] = m; desub[cur, nd[cur]] = ensub; got = 1 }
     }
     if (!got) badcons[cur] = 1
+  }
+  function json_id(id) { return id ~ /^(0|[1-9][0-9]*)$/ ? id : "\"" id "\"" }
+  # `@Task 7a` (subtarea) pasa a su madre. Entre una madre y sus subtareas no hay dependencia,
+  # en ningún sentido; el autoconsumo es solo el que declara la tarea sobre su propio ID.
+  function resuelve_subtareas(   i, d, k, m, s) {
+    for (i = 1; i <= n; i++) {
+      k = 0
+      for (d = 1; d <= nd[i]; d++) {
+        m = dep[i, d]
+        s = desub[i, d]
+        if (!(m in idx) && (m in madre)) { m = madre[m]; s = 1 }
+        if (s && m == ids[i]) continue
+        dep[i, ++k] = m
+      }
+      nd[i] = k
+    }
   }
   function solapa(x, y) {
     if (x == y) return 1
@@ -183,6 +223,7 @@ awk -v nodeps="$nodeps" '
   }
   END {
     seq = 0; motivo = ""; avisos = ""
+    resuelve_subtareas()
     if (n == 0) { seq = 1; motivo = "sin tareas reconocibles" }
     if (dupid != "") { seq = 1; motivo = "Task " dupid " duplicada" }
     for (i = 1; i <= n && !seq; i++) {
@@ -243,7 +284,7 @@ awk -v nodeps="$nodeps" '
     for (w = 1; w <= maxw; w++) {
       out = out (w > 1 ? ", " : "") "["
       first = 1
-      for (i = 1; i <= n; i++) if (wave[i] == w) { out = out (first ? "" : ", ") ids[i]; first = 0 }
+      for (i = 1; i <= n; i++) if (wave[i] == w) { out = out (first ? "" : ", ") json_id(ids[i]); first = 0 }
       out = out "]"
     }
     out = out "], \"avisos\": ["

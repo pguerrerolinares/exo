@@ -1,6 +1,6 @@
 {
   "name": "exo",
-  "version": "1.49.4",
+  "version": "1.49.5",
   "description": "Framework de trabajo agéntico con memoria persistente: once skills de proceso (flujo guiado y fábrica autónoma), los agentes executor y consultor y la capa de reflejos con reglas duras.",
   "hooks": "./hooks/codex.json"
 }

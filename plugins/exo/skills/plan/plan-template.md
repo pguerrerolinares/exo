@@ -107,12 +107,14 @@ que fija la spec. Si no hay, omite el campo.]
 - `**Files:**` e `**Interfaces:**` son líneas propias, con sub-bullets `- `.
 - Files: `Create|Modify|Test: <path>`, un path por bullet, entre backticks.
 - Interfaces: `Produces: <firma>` y `Consumes: <firma> @Task M`, un bullet
-  por firma; M entero, obligatorio en Consumes.
+  por firma; M es el ID de otra tarea, obligatorio en Consumes.
 - Mutación: `` - `<dir>`: `<comando>` `` o `` - `<dir>`: manual ``; `<dir>`
   relativo a la raíz, `.` = raíz (toma cualquier extensión: acompáñalo de
   `EXO_MUTATION_EXCLUDE`). Una línea mal formada sale como aviso en el package.
-- El encabezado es `### Task N: <nombre>` con N entero; `task-brief` extrae
-  por él.
+- El encabezado es `### Task N: <nombre>`; `task-brief` extrae por él. N es
+  letras y dígitos, con puntos opcionales y al menos un dígito (`3`, `6b`,
+  `A1`, `2.1`). Un encabezado más profundo que extiende N (`#### Task 3a` bajo
+  `### Task 3`) es una subtarea: va en el brief de la madre y no tiene ola propia.
 - `## Setup del worktree`, `## Cierre de ola`, `## Mutación`,
   `## Excluir de la review` y `## Recursos compartidos` van en el header, antes de la primera tarea: `task-brief` extiende la
   última tarea hasta el final del fichero.

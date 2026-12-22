@@ -45,7 +45,8 @@
 # del ledger, o del plan si el ledger no trae la sección (`bash -c` en la raíz del repo, sin pipe: el exit es el del comando), anexa
 # `Ola K: cierre — <cmd>: exit=N (<última línea>)` por comando y la línea resumen
 # `Ola K: cierre — verde (n/n) @<sha>` o `— ROJO (m/n)`. Exit = nº de comandos rojos; sin
-# sección o sin comandos => 1. task-brief niega el brief de la ola K+1 sin ese `verde`.
+# sección o sin comandos => 1. K tiene que ser una ola del plan (task-dag); si no, 2 y no corre
+# nada. task-brief niega el brief de la ola K+1 sin ese `verde`.
 #
 # Antes de archivar, `close` anexa al ledger UNA línea `Métricas: clave=valor …` con lo calculable por
 # script (olas y anchos, KB del plan y fracción en código, mutación de los review packages, wallclock).
@@ -149,6 +150,9 @@ if ! owns "$dir"; then
   fi
 fi
 
+# n_olas JSON_DE_TASK_DAG -> nº de olas (0 con el DAG en error o sin tareas)
+n_olas() { printf '%s\n' "$1" | awk '{ s = $0; sub(/^\{"olas": \[/, "", s); sub(/\], "avisos".*/, "", s); n = (s == "") ? 0 : gsub(/\], \[/, "&", s) + 1; print n }'; }
+
 if [ "$wc" = 1 ]; then
   ledger="$dir/progress.md"
   cmds=()
@@ -164,6 +168,10 @@ if [ "$wc" = 1 ]; then
     ' "$src")
   done
   [ "${#cmds[@]}" -gt 0 ] || { echo "sin comandos en '## Cierre de ola' del ledger ($ledger) ni del plan ($plan)" >&2; exit 1; }
+  dag=$("$here/task-dag" "$plan"); nwaves=$(n_olas "$dag")
+  [ "$nwaves" -gt 0 ] || { echo "plan sin olas que cerrar, arréglalo antes: $dag" >&2; exit 2; }
+  # Un K que desborda el entero de bash da error en la comparación, y eso también es fuera de rango.
+  [ "$wave" -le "$nwaves" ] 2>/dev/null || { echo "K inválida: el plan tiene $nwaves ola(s) según task-dag y pediste cerrar la $wave" >&2; exit 2; }
   red=0
   for c in "${cmds[@]}"; do
     rc=0; o=$(cd -- "$root" && bash -c "$c" </dev/null 2>&1) || rc=$?
@@ -186,7 +194,7 @@ if [ "$close" = 1 ]; then
 
   # Última ola del plan sin cierre verde (el último resumen de esa ola manda): hallazgo con el ledger vivo.
   dag=$("$(dirname "$0")/task-dag" "$plan")
-  nwaves=$(printf '%s\n' "$dag" | awk '{ s = $0; sub(/^\{"olas": \[/, "", s); sub(/\], "avisos".*/, "", s); n = (s == "") ? 0 : gsub(/\], \[/, "&", s) + 1; print n }')
+  nwaves=$(n_olas "$dag")
   if [ "$nwaves" -gt 0 ]; then
     last=$(awk -v k="$nwaves" 'index($0, "Ola " k ": cierre — ") == 1 && ($0 ~ /cierre — (verde|ROJO) /) { l = $0 } END { print l }' "$dir/progress.md" 2>/dev/null || true)
     case "$last" in

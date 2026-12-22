@@ -89,5 +89,27 @@ printf 'Ola 1: cierre — ROJO (1/2) @abd\n' > "$ledger"
 out="$("$TB" --adelanta plan-c.md 2 2>&1)"; r=$?
 if [ "$r" = 4 ] && [[ "$out" == *"Modo:** libre"* ]]; then pass "--adelanta en plan guiado: exit 4"; else fail "--adelanta en plan guiado: exit 4" "r=$r $out"; fi
 
+# Gate de ola con IDs alfanuméricos (#285): ningún ID se salta el cierre de la ola anterior
+printf '# Plan F\n\n### Task 6: uno\n\n**Files:**\n- `a`\n\n#### Task 6a: sub\n\npaso\n\n### Task 6b: dos\n\n**Files:**\n- `b`\n\n**Interfaces:**\n- Consumes: x @Task 6\n\n### Task A1: tres\n\n**Files:**\n- `c`\n\n**Interfaces:**\n- Consumes: x @Task 6b\n' > "$TMP/plan-f.md"
+wf="$TMP/.superpowers/sdd/plan-f"
+for id in 6b A1; do
+  out="$("$TB" plan-f.md "$id" 2>&1)"; r=$?
+  if [ "$r" = 4 ] && [[ "$out" == *"no tiene cierre verde"* ]] && [ ! -e "$wf/task-$id-brief.md" ]; then
+    pass "Task $id sin cierre de la ola anterior: exit 4"
+  else fail "Task $id sin cierre de la ola anterior: exit 4" "r=$r $out"; fi
+done
+printf 'Ola 1: cierre — verde (1/1) @abc\n' > "$wf/progress.md"
+"$TB" plan-f.md 6b >/dev/null 2>&1; r=$?
+if [ "$r" = 0 ] && grep -q '^### Task 6b' "$wf/task-6b-brief.md"; then pass "Task 6b con la ola 1 en verde: brief emitido"; else fail "Task 6b con la ola 1 en verde: brief emitido" "r=$r"; fi
+# una subtarea no tiene ola propia: exit 4 con salida accionable, nunca un brief sin gate
+out="$("$TB" plan-f.md 6a 2>&1)"; r=$?
+if [ "$r" = 4 ] && [[ "$out" == *"no es una tarea para task-dag"* ]] && [ ! -e "$wf/task-6a-brief.md" ]; then
+  pass "subtarea suelta: exit 4 sin brief"
+else fail "subtarea suelta: exit 4 sin brief" "r=$r $out"; fi
+"$TB" plan-f.md 6 >/dev/null 2>&1; r=$?
+if [ "$r" = 0 ] && grep -q '^#### Task 6a' "$wf/task-6-brief.md"; then pass "la subtarea va en el brief de su madre"; else fail "la subtarea va en el brief de su madre" "r=$r"; fi
+out="$("$TB" plan-f.md 99 2>&1)"; r=$?
+if [ "$r" = 3 ] && [ ! -e "$wf/task-99-brief.md" ]; then pass "ID inexistente: exit 3 sin brief"; else fail "ID inexistente: exit 3 sin brief" "r=$r $out"; fi
+
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

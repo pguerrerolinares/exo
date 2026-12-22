@@ -15,7 +15,9 @@
 # Default OUTFILE: <repo-root>/.superpowers/sdd/<plan-basename>/task-<N>-brief.md
 # (per plan and per worktree; concurrent runs of the SAME plan in the same
 # working tree share it). -C DIR actúa como si se arrancara en DIR, igual que en sdd-workspace.
-# Exit 4: DAG inválido o la ola anterior sin cierre verde (gate de ola).
+# TASK_NUMBER: el ID del encabezado, letras y dígitos con puntos opcionales (3, 6b, A1, 2.1).
+# Exit 3: ningún encabezado con ese ID. Exit 4: DAG inválido, la ola anterior sin cierre verde
+# (gate de ola) o un ID que task-dag no lista (una subtarea se construye en el brief de su madre).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -82,20 +84,17 @@ dag=$("$here/task-dag" "$plan")
 case "$dag" in
   *'"olas": []'*) echo "DAG inválido, resuélvelo con un Ruling antes de despachar: $dag" >&2; exit 4 ;;
 esac
-k=$(printf '%s\n' "$dag" | awk -v n="$n" '{
-  s = $0; sub(/^\{"olas": \[/, "", s); sub(/\], "avisos".*/, "", s)
-  w = split(s, ws, /\], \[/)
-  for (i = 1; i <= w; i++) { g = ws[i]; gsub(/[^0-9,]/, "", g); c = split(g, ids, ",")
-    for (j = 1; j <= c; j++) if (ids[j] == n) { print i; exit } } }')
 dir=$("$here/sdd-workspace" "$plan")
-# ola_de JSON -> ola de la tarea $n
+# ola_de JSON -> ola de la tarea $n (vacío si el DAG no la conoce). Compara como cadena:
+# para awk 1.1 y 1.10 son el mismo número.
 ola_de() { printf '%s\n' "$1" | awk -v n="$n" '{
   s = $0; sub(/^\{"olas": \[/, "", s); sub(/\], "avisos".*/, "", s)
   w = split(s, ws, /\], \[/)
-  for (i = 1; i <= w; i++) { g = ws[i]; gsub(/[^0-9,]/, "", g); c = split(g, ids, ",")
-    for (j = 1; j <= c; j++) if (ids[j] == n) { print i; exit } } }'; }
+  for (i = 1; i <= w; i++) { g = ws[i]; gsub(/[^A-Za-z0-9.,]/, "", g); c = split(g, ids, ",")
+    for (j = 1; j <= c; j++) if (ids[j] "" == n "") { print i; exit } } }'; }
+k=$(ola_de "$dag")
 if [ "$adelanta" = 1 ] && [ -n "$k" ] && [ "$k" -gt 1 ]; then
-  awk '/^```/ { f = !f; next } f { next } /^#+[ \t]+Task[ \t]+[0-9]/ { exit }
+  awk '/^```/ { f = !f; next } f { next } /^#+[ \t]+Task[ \t]+[A-Za-z0-9.]*[0-9]/ { exit }
        tolower($0) ~ /^\*\*modo:\*\*[ \t]*libre[ \t]*$/ { ok = 1 } END { exit !ok }' "$plan" \
     || { echo "--adelanta solo vale en planes con '**Modo:** libre' en el header: en el flujo guiado la ola ${k} espera al cierre verde de la $((k - 1))" >&2; exit 4; }
   kf=$(ola_de "$("$here/task-dag" --solo-ficheros "$plan")")
@@ -339,6 +338,13 @@ fi
 if [ ! -s "$tmpout" ]; then
   echo "task ${n} not found in ${plan} (no heading matching 'Task ${n}')" >&2
   exit 3
+fi
+
+# El encabezado existe pero el DAG no lo tiene: sin ola no hay gate que aplicar, y emitirlo
+# sería saltárselo en silencio (#285).
+if [ -z "$k" ]; then
+  echo "Task ${n} no es una tarea para task-dag, así que no tiene ola que comprobar: si es una subtarea ('#### Task 7a' bajo '### Task 7'), pide el brief de su tarea madre; si no, revisa las vallas de código del plan antes de ese encabezado. DAG: $dag" >&2
+  exit 4
 fi
 
 commit_tmpout "$out"

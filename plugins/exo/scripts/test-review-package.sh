@@ -435,11 +435,16 @@ if contains "$w1" "33/150 (22,0%) IC95 [16,1%, 29,3%] — muestra de 150/400" \
    && not_contains "$w2$w3" "nan" && not_contains "$w2$w3" "inf"; then pass wilson_correcto; else fail wilson_correcto "$w1 | $w2 | $w3"; fi
 else salta_n150 wilson_correcto; fi
 # sin caché previa: dos corridas seguidas comparten el estado de mutmut (STUB_CACHE, el equivalente a
-# un .mutmut-cache que sobreviviera); la segunda no puede leer el baseline ~0 s de la enumeración
-# (⏰ inventados) ni acabar en <1 s. 5 ids x 0,3 s = 1,5 s reales cada corrida.
-t0=$SECONDS; corre "$r" "$(stubs_para cache1 mutmut)" STUB_MUTMUT=2 EXO_MUTATION_TIMEOUT=120 STUB_MUTANTS=20 EXO_MUTATION_SAMPLE=5 STUB_ID_SLEEP=0.3 STUB_KILL_COUNT=3 STUB_CACHE="$TMP/cache-compartida"; d1=$((SECONDS - t0)); c1=$(seccion)
-t0=$SECONDS; corre "$r" "$(stubs_para cache2 mutmut)" STUB_MUTMUT=2 EXO_MUTATION_TIMEOUT=120 STUB_MUTANTS=20 EXO_MUTATION_SAMPLE=5 STUB_ID_SLEEP=0.3 STUB_KILL_COUNT=3 STUB_CACHE="$TMP/cache-compartida"; d2=$((SECONDS - t0)); c2=$(seccion)
-if [ "$d1" -ge 1 ] && [ "$d2" -ge 1 ] && contains "$c1" "3/5 (60,0%)" && contains "$c2" "3/5 (60,0%)"; then pass sin_cache_previa; else fail sin_cache_previa "d1=$d1 d2=$d2 $c1 | $c2"; fi
+# un .mutmut-cache que sobreviviera); ninguna puede leer el baseline ~0 s de la enumeración. El score
+# lo delata: con ese baseline el stub contesta ⏰ (caught) a los 5 ids y sale 5/5; con el runner real,
+# 3/5. Sin cronómetro: $SECONDS sigue el reloj de pared, que en WSL2 salta ~3 s hacia atrás, y la
+# cota de duración que había aquí salía 0 o negativa (#295, #244).
+cs=()
+for i in 1 2; do
+  corre "$r" "$(stubs_para "cache$i" mutmut)" STUB_MUTMUT=2 EXO_MUTATION_TIMEOUT=120 STUB_MUTANTS=20 EXO_MUTATION_SAMPLE=5 STUB_KILL_COUNT=3 STUB_CACHE="$TMP/cache-compartida"
+  cs+=("$(seccion)")
+done
+if contains "${cs[0]}" "3/5 (60,0%)" && contains "${cs[1]}" "3/5 (60,0%)"; then pass sin_cache_previa; else fail sin_cache_previa "${cs[0]} | ${cs[1]}"; fi
 # timeout global dentro de la muestra: parcial con el progreso de la muestra
 corre "$r" "$(stubs_para mues6 mutmut)" STUB_MUTMUT=2 STUB_MUTANTS=400 EXO_MUTATION_SAMPLE=5 STUB_HANG_AFTER=2 EXO_MUTATION_TIMEOUT=3
 if pgrep -f "^sleep $((STUB_MARCA + 31344))$" >/dev/null 2>&1; then pkill -f "^sleep $((STUB_MARCA + 31344))$" 2>/dev/null; fi

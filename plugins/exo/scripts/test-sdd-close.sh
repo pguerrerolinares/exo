@@ -186,6 +186,16 @@ if [ "$RC" = 0 ] && grep -q 'cierre — echo del-ledger: exit=0' "$WS/progress.m
   pass wave_close_ledger_manda; else fail wave_close_ledger_manda "rc=$RC $OUT"; fi
 mkwave w3b '- `true`'; wclose x
 if [ "$RC" = 2 ]; then pass wave_close_k_invalida_exit2; else fail wave_close_k_invalida_exit2 "rc=$RC $OUT"; fi
+# K contra las olas del plan (#292): una ola que no existe no se cierra ni corre comandos
+antes=$(cat "$WS/progress.md")
+for k in 3 99999999999999999999; do
+  wclose "$k"
+  if [ "$RC" = 2 ] && contains "$OUT" "el plan tiene 2 ola(s)" && [ "$(cat "$WS/progress.md")" = "$antes" ]; then
+    pass "wave_close_k_fuera_de_rango_$k"; else fail "wave_close_k_fuera_de_rango_$k" "rc=$RC $OUT"; fi
+done
+mkrepo w3e; printf '# L\n\n## Cierre de ola\n- `true`\n' > "$WS/progress.md"; wclose 1
+if [ "$RC" = 2 ] && contains "$OUT" "sin olas" && ! grep -q 'cierre — ' "$WS/progress.md"; then
+  pass wave_close_plan_sin_olas; else fail wave_close_plan_sin_olas "rc=$RC $OUT"; fi
 
 # 12. close exige la última ola en verde (plan de 2 olas), sumado al gate de CI
 mkwave w4 '- `true`'; wclose 1
