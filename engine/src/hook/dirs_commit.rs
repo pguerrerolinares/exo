@@ -48,7 +48,9 @@ fn resuelve(palabra: &str, vars: &Vars, ps: bool) -> Option<String> {
     });
     let v = match v.strip_prefix('~') {
         Some(r) if r.is_empty() || r.starts_with('/') => format!("{}{r}", vars.get("HOME")?),
-        _ => v.replace(['"', '\''], ""),
+        // `~otro`: la casa de otro usuario.
+        Some(_) => return None,
+        None => v.replace(['"', '\''], ""),
     };
     let raro = |c: char| c.is_control() || "$`*?".contains(c) || (c == '\\' && !ps);
     (ok && v.len() <= VALOR_MAX && !v.contains(raro)).then_some(v)
@@ -254,6 +256,11 @@ mod tests {
                 "cd '/otro' && git commit -m \"$(cat <<'E'\nfix: a (b); cd /no\nE\n)\"",
                 &["/otro"],
             ),
+            ("cd /a; cd /b; git commit", &["/b"]),
+            ("cd $X; cd /otro; git commit", &["/otro"]),
+            ("/usr/bin/git -C /otro commit", &["/otro"]),
+            ("git.exe -C /otro commit", &["/otro"]),
+            ("git -c user.name=$(whoami) commit", &[""]),
             ("(cd /sub && git commit); git commit", &["/sub", ""]),
             ("if git -C /otro commit; then echo; fi", &["/otro"]),
             (
@@ -300,6 +307,9 @@ mod tests {
             "cd $X && git commit",
             "git --git-dir=/otro/.git commit",
             "git -C",
+            "cd ~otro && git commit",
+            "pushd /a; popd; git commit",
+            "docker commit c img-git",
         ] {
             assert_eq!(bash(cmd), Vec::<String>::new(), "{cmd}");
         }

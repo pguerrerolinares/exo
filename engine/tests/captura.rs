@@ -101,9 +101,10 @@ fn sin_trabajo_manual_y_desactivada() {
         (por("solo-bash").trabajo, por("solo-bash").razon.as_deref()),
         (false, Some("solo-shell"))
     );
-    assert!(
-        !por("fallida").trabajo,
-        "un Edit con ok=false no es trabajo"
+    assert_eq!(
+        (por("fallida").trabajo, por("fallida").razon.as_deref()),
+        (false, Some("sin-trabajo")),
+        "un Edit con ok=false no es trabajo, ni shell"
     );
     assert_eq!(
         (por("man").trabajo, por("man").memoria.as_str()),
@@ -386,8 +387,11 @@ fn un_commit_anterior_al_primer_stop_aparece_en_la_entrada() {
 #[test]
 fn solo_rutas_cuando_no_hay_mensaje_ni_commits() {
     let fx = Fx::nuevo(1800);
+    // Una marca que no es `kb-escrita` no convierte la sesión en manual.
+    fx.marca("s1", "post-compact");
     fx.sesion_cerrada("s1", "");
     let a = captura::barre(&fx.en, ahora());
+    assert_eq!(a[0].memoria, "auto");
     assert_eq!(a[0].contenido.as_deref(), Some("solo-rutas"));
 }
 
@@ -403,19 +407,35 @@ fn tramo_2_no_duplica_lo_del_tramo_1() {
     fx.stop("s1", "cierre uno");
     fx.cierra("s1");
     captura::barre(&fx.en, ahora());
-    std::thread::sleep(std::time::Duration::from_millis(1200));
+    std::thread::sleep(std::time::Duration::from_millis(2100));
     // El corte es un `ts` de reloj de pared: si el reloj retrocedió (medido en WSL2, ~2 s),
     // los registros del tramo 2 nacerían antes del corte y el test no mediría nada.
     let corte = fx.libro()[0]["corte"].as_str().unwrap().to_string();
-    if ahora() <= exo::obsolescencia::epoch_utc_de_iso8601(&corte).unwrap() {
+    let tras_corte = exo::obsolescencia::epoch_utc_de_iso8601(&corte).unwrap() + 1;
+    if ahora() <= tras_corte {
         eprintln!("reloj de pared retrocedió; se omite");
         return;
     }
 
+    // Entre el corte y el primer registro del tramo 2: es del tramo 2.
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(&fx.repo)
+        .args([
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "commit del tramo dos",
+        ])
+        .env(
+            "GIT_COMMITTER_DATE",
+            exo::obsolescencia::formatea_rfc3339_utc(tras_corte),
+        )
+        .status()
+        .unwrap();
+    assert!(o.success());
     fx.edita("s1", "src/b.txt", Some(true));
-    std::fs::write(fx.repo.join("dos.txt"), "x").unwrap();
-    git(&fx.repo, &["add", "dos.txt"]);
-    git(&fx.repo, &["commit", "-q", "-m", "commit del tramo dos"]);
     fx.bash("s1");
     fx.stop("s1", "cierre dos");
     fx.cierra("s1");
@@ -1272,6 +1292,15 @@ fn consolidacion_sin_apuntes_auto_no_tiene_datos_y_no_invalida() {
         ),
         (0, "sin-datos", "sin-datos")
     );
+    // Sin KB tampoco: ni un veredicto vacío.
+    let sin_kb = entorno(
+        &fx.en.state_dir,
+        Some(&fx.dir.path().join("no")),
+        1800,
+        None,
+    );
+    let t = captura::tasa(&sin_kb, 14, ahora());
+    assert_eq!(t.consolidacion.veredicto, "sin-datos");
 }
 
 #[test]
