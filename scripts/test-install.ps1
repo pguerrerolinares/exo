@@ -4,7 +4,7 @@
   Gate de install.ps1, sin red: fabrica una "release" falsa en disco y la
   sirve por file:///, que Invoke-WebRequest sabe leer.
 .DESCRIPTION
-  Casos 1 y 2 como scripts/test-install.sh (3-12 son propios de Windows; el 12 solo en CI):
+  Casos 1 y 2 como scripts/test-install.sh (3-14 son propios de Windows; el 12 solo en CI):
     1. checksum correcto -> instala, el binario queda en el -Dir pedido.
     2. checksum manipulado -> ABORTA y NO deja binario (ni crea el destino).
   El caso 2 es el que importa: un instalador que verifica el hash y sigue
@@ -59,10 +59,10 @@ function New-Release {
     # porque `shasum` no existe en el bash de windows-latest) y los de Linux y
     # macOS los firma `shasum`. Un instalador que solo entienda uno rechaza su
     # propio binario: paso de verdad contra la release real el 2026-09-11.
-    param([string]$Dir, [switch]$FormatoSha256sum)
+    param([string]$Dir, [switch]$FormatoSha256sum, [byte[]]$Bytes = $payloadBytes)
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
     $destAsset = Join-Path $Dir $asset
-    [System.IO.File]::WriteAllBytes($destAsset, $payloadBytes)
+    [System.IO.File]::WriteAllBytes($destAsset, $Bytes)
     $hash = (Get-FileHash -Path $destAsset -Algorithm SHA256).Hash.ToLower()
     if ($FormatoSha256sum) {
         $linea = "$hash *$asset"
@@ -528,6 +528,54 @@ if ($pwsh13) {
         $fallos = 1
     } else {
         Write-Output "test-install: OK - install.ps1 parsea en pwsh 7 con el texto que entrega irm"
+    }
+}
+
+# --- Caso 14: un asset bien firmado que no arranca aborta ANTES de copiar y
+# deja intacto el exo.exe previo (#333, paridad con el caso 8 de
+# test-install.sh). Dos formas de no arrancar, porque PowerShell las senala
+# distinto: un proceso que sale != 0 solo deja $LASTEXITCODE; un fichero que no
+# es un PE valido lanza una excepcion.
+$exeRoto = Join-Path $tmp 'roto.exe'
+Add-Type -TypeDefinition 'class ExoRoto { static int Main() { return 3; } }' -OutputType ConsoleApplication -OutputAssembly $exeRoto
+$rotos = @{
+    'exit3' = [System.IO.File]::ReadAllBytes($exeRoto)
+    'no-pe' = [System.Text.Encoding]::ASCII.GetBytes('esto no es un ejecutable')
+}
+foreach ($variante in $rotos.Keys) {
+    $rel14 = Join-Path $tmp "release-roto-$variante"
+    $dest14 = Join-Path $tmp "bin-roto-$variante"
+    New-Release -Dir $rel14 -Bytes $rotos[$variante]
+    New-Item -ItemType Directory -Force -Path $dest14 | Out-Null
+    $previo14 = Join-Path $dest14 'exo.exe'
+    [System.IO.File]::WriteAllBytes($previo14, $payloadBytes)
+    $hashPrevio = (Get-FileHash -Path $previo14 -Algorithm SHA256).Hash
+    $env:EXO_BASE_URL = Get-FileUrl -Dir $rel14
+    $env:EXO_DIR = $dest14
+    $log14 = Join-Path $tmp "roto-$variante.log"
+    $ErrorActionPreference = 'Continue'
+    & $psExe -NoProfile -ExecutionPolicy Bypass -File $installScript *> $log14
+    $ec14 = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    $quedan14 = @(Get-ChildItem -Force $dest14 | ForEach-Object { $_.Name }) -join ','
+    if ($ec14 -eq 0) {
+        Write-Output "test-install: FALLO - binario que no arranca ($variante) salio 0"
+        Get-Content $log14
+        $fallos = 1
+    } elseif ((Get-FileHash -Path $previo14 -Algorithm SHA256).Hash -ne $hashPrevio) {
+        Write-Output "test-install: FALLO - binario que no arranca ($variante) piso el exo.exe previo"
+        Get-Content $log14
+        $fallos = 1
+    } elseif ($quedan14 -ne 'exo.exe') {
+        Write-Output "test-install: FALLO - binario que no arranca ($variante) dejo restos en ${dest14}: $quedan14"
+        $fallos = 1
+    } elseif (((Get-Content $log14 -Raw) -replace '\s', '') -notlike '*descargadonoarranca*') {
+        # Sin espacios: PowerShell parte el mensaje del throw al ancho de la consola.
+        Write-Output "test-install: FALLO - binario que no arranca ($variante) aborto por otra causa"
+        Get-Content $log14
+        $fallos = 1
+    } else {
+        Write-Output "test-install: OK - binario que no arranca ($variante) aborta y deja intacto el exo.exe previo"
     }
 }
 
