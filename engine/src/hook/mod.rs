@@ -1,5 +1,6 @@
 pub mod claude;
 pub mod codex;
+pub mod dirs_commit;
 pub mod evento;
 pub mod guards;
 pub mod journal;

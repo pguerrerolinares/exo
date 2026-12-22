@@ -40,7 +40,9 @@ entorno_base() {
 entorno() {
   entorno_base
   exo init --kb "$T/kb" --name kbprueba >"$T/init.log" 2>&1 || { cat "$T/init.log"; echo "exo init falló" >&2; exit 2; }
-  git init -q "$T/repo" && git -C "$T/repo" commit -q --allow-empty -m inicio
+  # Fechado en el pasado: hecho en el mismo segundo que la sesión, contaría como trabajo suyo (#336).
+  git init -q "$T/repo" && GIT_AUTHOR_DATE=2020-01-01T00:00:00Z GIT_COMMITTER_DATE=2020-01-01T00:00:00Z \
+    git -C "$T/repo" commit -q --allow-empty -m inicio
   # La KB tiene que estar bajo $T: nunca la real.
   local CFG; CFG="$(exo config 2>&1)"; grep -q "kb.path *$T/kb" <<<"$CFG" || { echo "$CFG"; echo "la config no apunta a \$T/kb" >&2; exit 2; }
   [ -n "${1:-}" ] && export EXO_CAPTURA_OCIOSA_S="$1"

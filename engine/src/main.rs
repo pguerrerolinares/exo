@@ -1098,9 +1098,7 @@ fn write_append_cmd(args: ArgsWriteAppend) -> Result<()> {
             let rel = format!("{dir}/{slug_nota}.md");
 
             if !kb.join(&rel).exists() {
-                // Antes de crear: si `escribe_append` va a rechazar por secreto,
-                // la bitácora no puede quedar creada y vacía.
-                exo::escritor::gate_secretos(&texto)?;
+                exo::escritor::valida_entrada_append(&texto, args.force)?;
                 // Walk de confirmación antes de crear. El check de arriba
                 // solo mira la ruta CANÓNICA; con índice rancio, la bitácora
                 // real puede vivir bajo OTRO nombre de fichero con el mismo

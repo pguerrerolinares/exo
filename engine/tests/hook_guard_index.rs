@@ -1,3 +1,6 @@
+#[cfg(unix)]
+mod common;
+
 use exo::hook::evento::{Decision, Entorno, Evento, EventoKind, Harness};
 use exo::hook::reflex::lee_cola;
 use std::path::{Path, PathBuf};
@@ -45,7 +48,6 @@ fn payloads(en: &Entorno) -> Vec<String> {
 mod unix {
     use super::*;
     use std::io::{Read, Write};
-    use std::os::unix::fs::PermissionsExt;
 
     /// Stub: se bloquea leyendo la fifo `go`, vuelca sus args a stdout (= el log)
     /// y avisa por la fifo `done`. Ambas las controla el test, no hay reloj.
@@ -65,8 +67,7 @@ mod unix {
             go.display(),
             done.display()
         );
-        std::fs::write(&bin, script).unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::common::ejecutable(&bin, &script);
         (bin, go, done)
     }
 

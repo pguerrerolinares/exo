@@ -15,7 +15,8 @@ compilarlo y ponerlo el primero del PATH con un HOME y un estado temporales (rec
     mkdir -p $HOME
     git config --global user.email ana@example.com; git config --global user.name Ana
     exo init --kb $T/kb --name kbprueba
-    git init -q $T/repo && git -C $T/repo commit -q --allow-empty -m inicio
+    git init -q $T/repo && GIT_AUTHOR_DATE=2020-01-01T00:00:00Z GIT_COMMITTER_DATE=2020-01-01T00:00:00Z \
+      git -C $T/repo commit -q --allow-empty -m inicio
     export EXO_CAPTURA_OCIOSA_S=1
     exo config            # la KB tiene que colgar de $T, nunca de ~/.exo ni de wisdom-paul
 

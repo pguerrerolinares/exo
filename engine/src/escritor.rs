@@ -439,8 +439,6 @@ pub fn escribe_nueva(n: &NuevaNota) -> Result<Escritura> {
 /// Para leer el `tier` toca el head del fichero; para las cabeceras recorre la
 /// nota línea a línea con `BufRead`, sin cargarla entera.
 pub fn escribe_append(kb: &Path, ruta_rel: &str, texto: &str, forzar: bool) -> Result<Escritura> {
-    // Primero y fuera de `!forzar`: un PEM largo debe salir como secreto, no
-    // como `CuerpoLargo` (cuyo mensaje ofrece `--force`).
     gate_secretos(texto)?;
 
     let ruta_abs = kb.join(ruta_rel);
@@ -524,6 +522,18 @@ fn tema_de_cabecera(linea: &str) -> Option<&str> {
         });
     let tema = tema.trim();
     (fecha_ok && !tema.is_empty()).then_some(tema)
+}
+
+/// Los gates del append que solo miran el texto. `write append --create` los pasa antes de
+/// crear la bitácora: un rechazo posterior la dejaría creada y vacía.
+pub fn valida_entrada_append(texto: &str, forzar: bool) -> Result<()> {
+    // Primero y fuera de `!forzar`: un PEM largo debe salir como secreto, no
+    // como `CuerpoLargo` (cuyo mensaje ofrece `--force`).
+    gate_secretos(texto)?;
+    if forzar {
+        return Ok(());
+    }
+    valida_formato_append(texto)
 }
 
 /// Gate de forma del append: tope de líneas y cabeceras `## AAAA-MM-DD — tema`
