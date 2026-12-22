@@ -272,7 +272,8 @@ chk_mezcla() { # skill-dir
     echo x >"$r/producto"; git -C "$r" add -A; git -C "$r" commit -qm trabajo
     [ "$forma" = en_la_rama ] || { git -C "$r" checkout -q version; git -C "$r" merge -q --no-edit tarea; }
     [ -n "$(cd "$r/.fabrica" && bash -c "$tiene")" ] || { echo "$forma: no ve el plan tras la mezcla"; malo=1; }
-    (cd "$r" && bash -ec "$sacar") >"$r.log" 2>&1 || { echo "$forma: la receta falla: $(tail -1 "$r.log")"; malo=1; }
+    (cd "$r" && bash -ec "$sacar") >"$r.log" 2>&1
+    grep -qx "base: $plan" "$r.log" || { echo "$forma: la receta falla: $(tail -1 "$r.log")"; malo=1; }
     if [ "$(git -C "$r" diff --name-only "$plan" HEAD)" != producto ] || ! git -C "$r" merge-base --is-ancestor "$plan" HEAD; then
       echo "$forma: tras sacar la mezcla no quedan el plan y el trabajo, y nada más: $(git -C "$r" log --format=%s | tr '\n' ',')"; malo=1
     fi
@@ -339,7 +340,7 @@ sed -i 's/ && git reset --keep "\$PLAN" &&$//; s/^     git cherry-pick \$(.*/   
 mutante receta_con_rebase_onto chk_mezcla "$M" 'por_una_tarea: tras sacar la mezcla'
 
 M="$(copia_skill)"
-sed -i 's/^   PUNTA=.*/   PUNTA=archivo\/<rama>/; s/ && git reset --keep/; git reset --keep/' "$M/campana.md"
+sed -i 's/^   PUNTA=.*/   PUNTA=archivo\/<rama>/; s/branch -f/branch/; s/ && git reset --keep/; git reset --keep/' "$M/campana.md"
 mutante receta_con_archivo_fijo chk_mezcla "$M" 'por segunda vez'
 
 printf '\n%d pass, %d fail\n' "$PASS" "$FAIL"

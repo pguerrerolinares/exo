@@ -110,15 +110,17 @@ usuario diga.
    ```
    PLAN=$(git log --full-history --no-merges --diff-filter=AM --format=%H HEAD --not <principal> origin/<principal> -- :/.fabrica/plan-vN.json | tail -1)
    PUNTA=archivo/<rama>-$(git rev-parse --short HEAD)
-   git branch "$PUNTA" && git reset --keep "$PLAN" &&
+   git branch -f "$PUNTA" && git reset --keep "$PLAN" &&
      git cherry-pick $(git rev-list --reverse --topo-order --no-merges "$PLAN..$PUNTA" --not <principal> origin/<principal>)
+   echo "base: $PLAN"
    ```
 
    Los conflictos que resolvió una integración hay que resolverlos otra vez; si
    para en un commit que queda vacío (el que devolvía un congelado), `git
    cherry-pick --skip`. Relanza con `continuar` sin `desde` ni `congelados` y con
-   el plan como base, que la de antes puede llevar la mezcla dentro (`jq --arg p
-   "$PLAN" 'del(.desde, .congelados) | .base = $p'`): se evalúa entera otra vez.
+   el plan como base, que la de antes puede llevar la mezcla dentro (`jq
+   'del(.desde, .congelados) | .base = "<sha que imprimió la receta>"'`; `$PLAN`
+   no sobrevive a otra llamada de Bash): se evalúa entera otra vez.
 5. **Decide.** `pasan/total` no se compara entre versiones: los escenarios
    cambian. La regla es `mergeable`: arranca, sin hallazgos abiertos de
    pérdida de datos, seguridad, regresión ni roto, evaluado limpio, sin
@@ -137,7 +139,7 @@ usuario diga.
      en el tag que es posterior al commit evaluado. Si chocan `.fabrica/notas.md` o
      `.fabrica/arreglos.md` de dos campañas, se quedan las dos partes: solo
      crecen. Con `merge: auto` o en repo personal: mergea a la principal y
-     etiqueta `fabrica/vN` sobre ese commit exacto, con `pasan/total` y los
+     etiqueta `fabrica/vN` sobre ese commit exacto (si chocó, sobre la mezcla), con `pasan/total` y los
      fallos abiertos en el mensaje del tag. Nunca push sin `push: si`. Después
      del tag copia los guiones en verde a `e2e/fabrica/vN/` y commitea: son la
      regresión de la versión siguiente.
