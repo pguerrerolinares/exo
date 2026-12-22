@@ -71,6 +71,7 @@
 - Falla: `memauto-v1/comun.sh` y `todos.sh` llevaban un `realpath`/`cd ../../..` distinto del congelado, y `.fabrica/arreglos.md` había perdido sus líneas INVARIANTE de memauto (el merge con main las dejó solo en `memauto-arreglos.md`).
 - Causa: se tocó la medida para que corriera desde el symlink de `~/.fabrica/...` (aba207a) y se resolvió el conflicto de `arreglos.md` a favor de main, que lo usa para otra campaña.
 - INVARIANTE: los guiones de `e2e/fabrica/memauto-v1/` son los de 250cc18; fuera del repo se invocan con `EXO_W=<raíz>` (no con `realpath`). `arreglos.md` conserva las líneas INVARIANTE de memauto-v1/v2 de arriba.
+- Excepción (#336): el commit `inicio` de `comun.sh` va fechado en 2020, a propósito. No lo restaures: con la fecha real cae en el segundo de la sesión, cuenta como trabajo y E4 falla.
 - Cambio: `comun.sh`/`todos.sh` restaurados a aba207a^ (E1 y E12 pasan con `todos.sh E1 E12`); `arreglos.md` vuelve al de 21c7c52 y se añade esta entrada. Las INVARIANTE de la campaña exo:fabrica de main (Cierre en lista; versión del plugin, hoy 1.38.3 y no 1.38.0) siguen en git: `git show ca58580:.fabrica/arreglos.md`.
 
 ## Valor opaco en prosa: llegaba a la bandeja y, con el opt-in, al arranque de otra sesión (reincidente)

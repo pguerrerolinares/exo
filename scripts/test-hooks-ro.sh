@@ -125,7 +125,7 @@ bytes_estado() { find "$T/base/state" -type f -exec cat {} + 2>/dev/null | wc -c
 
 # Recorre un hooks.json; devuelve el número de hooks que fallan P7.
 revisa() { # $1 hooks.json
-  local n=0 ev matcher cmd tool rc0 b0 antes
+  local n=0 ev matcher cmd tool rc0 b0 antes id
   # Separador \x1f: con tabulador, `read` colapsa el campo matcher vacío.
   while IFS=$'\x1f' read -r ev matcher cmd; do
     tool=""
@@ -142,6 +142,14 @@ revisa() { # $1 hooks.json
     if [ "$(bytes_estado)" = "$antes" ]; then
       bad "$ev/${tool:-*}: no escribió estado en base, así que ro/nx no ejercitan su logging: $cmd (dale en payload_propio un payload que alcance su rama de logging; si no tiene ninguna, exceptúalo aquí con su motivo)"
       n=$((n+1))
+    elif [ "$(payload_propio "$cmd")" != "{}" ]; then
+      # Un hook con payload propio loguea con su nombre: crecer no basta, porque
+      # document-remind.sh también escribe por otra rama (el testigo de reglas).
+      id="$(basename "$cmd" .sh)"
+      if ! grep -q "\"reflex\":\"$id\"" "$T/base/state/reflex-log.jsonl"; then
+        bad "$ev/${tool:-*}: escribió estado en base pero no la línea «$id» del reflex-log: su payload_propio ya no alcanza esa rama: $cmd"
+        n=$((n+1))
+      fi
     fi
     for modo in ro nx; do
       corre "$cmd" "$(payload "$ev" "$tool" "$modo" "$cmd")" "$modo"
