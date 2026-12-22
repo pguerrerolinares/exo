@@ -1425,6 +1425,11 @@ fn cinco_commits_del_barrendero_no_tapan_el_de_la_sesion() {
 
 // ── Commits en otro repo (#310) ────────────────────────────────────────────────────────────
 
+/// Ruta como se escribe en Bash: en Windows, con `/` (la `\` es un escape).
+fn en_bash(p: &std::path::Path) -> String {
+    p.display().to_string().replace('\\', "/")
+}
+
 /// Sesión con cwd en `repo` que lanza `cmd` y commitea en `donde`; el asiento de su barrido.
 fn commit_fuera(fx: &Fx, donde: &std::path::Path, cmd: &str) -> Asiento {
     // El primer registro abre el tramo: un commit anterior no sería suyo.
@@ -1448,7 +1453,7 @@ fn un_commit_en_otro_repo_es_trabajo_y_el_apunte_lleva_ese_repo() {
     ] {
         let fx = Fx::nuevo(1800);
         let otro = fx.otro_repo("otro");
-        let a = commit_fuera(&fx, &otro, &cmd.replace("DIR", &otro.display().to_string()));
+        let a = commit_fuera(&fx, &otro, &cmd.replace("DIR", &en_bash(&otro)));
         assert_eq!(
             (a.trabajo, a.memoria.as_str()),
             (true, "auto"),
@@ -1465,7 +1470,7 @@ fn un_commit_en_otro_repo_es_trabajo_y_el_apunte_lleva_ese_repo() {
 fn leer_otro_repo_no_atribuye_sus_commits() {
     let fx = Fx::nuevo(1800);
     let otro = fx.otro_repo("otro");
-    let a = commit_fuera(&fx, &otro, &format!("git -C {} log", otro.display()));
+    let a = commit_fuera(&fx, &otro, &format!("git -C {} log", en_bash(&otro)));
     assert_eq!((a.trabajo, a.razon.as_deref()), (false, Some("solo-shell")));
 }
 
@@ -1477,7 +1482,7 @@ fn con_trabajo_en_el_repo_del_cwd_los_commits_de_otro_se_anaden_con_su_nombre() 
     commit_fuera(
         &fx,
         &otro,
-        &format!("git -C {} commit -m x", otro.display()),
+        &format!("git -C {} commit -m x", en_bash(&otro)),
     );
     let b = fx.bandeja();
     assert!(b.contains(" en repo\n"), "{b}");
@@ -1489,13 +1494,13 @@ fn con_trabajo_en_el_repo_del_cwd_los_commits_de_otro_se_anaden_con_su_nombre() 
 #[test]
 fn un_commit_en_la_kb_por_git_c_solo_es_manual_sin_mas_trabajo() {
     let fx = Fx::nuevo(1800);
-    let cmd = format!("git -C {} commit -m x", fx.kb.display());
+    let cmd = format!("git -C {} commit -m x", en_bash(&fx.kb));
     let a = commit_fuera(&fx, &fx.kb, &cmd);
     assert_eq!((a.trabajo, a.memoria.as_str()), (true, "manual"), "{a:?}");
 
     let fx = Fx::nuevo(1800);
     fx.edita("s1", "src/a.txt", Some(true));
-    let cmd = format!("git -C {} commit -m x", fx.kb.display());
+    let cmd = format!("git -C {} commit -m x", en_bash(&fx.kb));
     let a = commit_fuera(&fx, &fx.kb, &cmd);
     assert_eq!(a.memoria, "auto", "{a:?}");
     assert!(!fx.bandeja().contains("arreglo en el otro repo"));
@@ -1550,7 +1555,7 @@ fn un_worktree_del_mismo_repo_no_duplica_asuntos() {
         &fx.repo,
         &["worktree", "add", "-q", &wt.display().to_string()],
     );
-    let a = commit_fuera(&fx, &wt, &format!("git -C {} commit -m x", wt.display()));
+    let a = commit_fuera(&fx, &wt, &format!("git -C {} commit -m x", en_bash(&wt)));
     assert_eq!(a.memoria, "auto");
     let b = fx.bandeja();
     assert_eq!(b.matches("comun").count(), 1, "{b}");
