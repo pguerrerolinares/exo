@@ -65,7 +65,7 @@ dedicado al literal (`hook_fallback_binary`).
 |---|---|---|
 | `jq` | No lo instala: tiene que estar ya (`jq --version`) | Si no hay un jq real en el PATH, deja un `jq.exe` oficial (jq 1.7.1, SHA256 fijado en el script) junto a `exo.exe`; el alias de WindowsApps no cuenta como jq |
 | PATH | No lo toca: avisa si `~/.local/bin` no está | Antepone el directorio al PATH de **usuario**, conservando los `%VAR%` (REG_EXPAND_SZ) |
-| Binario que no arranca | Prueba `--version` del descargado ANTES de copiarlo: si falla (p. ej. `GLIBC_2.43 not found`), aborta con el error y deja intacto el `exo` previo | Copia y luego prueba `--version` (paridad pendiente: #333) |
+| Binario que no arranca | Prueba `--version` del descargado ANTES de copiarlo: si falla (p. ej. `GLIBC_2.43 not found`), aborta con el error y deja intacto el `exo` previo | Igual: prueba `--version` del descargado ANTES de copiarlo; si falla, aborta con el error y deja intacto el `exo.exe` previo |
 | superpowers | No lo toca: se desactiva a mano (§5) | Lo desactiva en el scope de usuario si está habilitado (`claude plugin disable <clave> --scope user`, nunca uninstall) y dice cómo revertirlo (`claude plugin enable <clave>`). Opt-out: `-KeepSuperpowers` o `EXO_DISABLE_SUPERPOWERS=0` (el entorno es lo que llega por `irm \| iex`). Sin `claude` en el PATH, imprime el comando y sigue |
 
 Variables que leen los instaladores:

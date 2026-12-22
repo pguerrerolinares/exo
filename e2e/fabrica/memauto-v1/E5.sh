@@ -26,7 +26,8 @@ unset EXO_KB EXO_INDEX EXO_DB EXO_BIN EXO_CAPTURA HF_HOME
 export PATH="$BIN_DIR:$PATH" EXO_CAPTURA_OCIOSA_S=1
 mkdir -p "$HOME"
 git config --global user.email ana@example.com; git config --global user.name Ana
-git init -q "$T/repo" && git -C "$T/repo" commit -q --allow-empty -m inicio
+git init -q "$T/repo" && GIT_AUTHOR_DATE=2020-01-01T00:00:00Z GIT_COMMITTER_DATE=2020-01-01T00:00:00Z \
+  git -C "$T/repo" commit -q --allow-empty -m inicio
 touch "$T/marca"
 sF=$(uuidgen)
 json_o_vacio() { [ -z "$1" ] || jq -e . >/dev/null 2>&1 <<<"$1"; }
