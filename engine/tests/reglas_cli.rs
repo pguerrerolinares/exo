@@ -894,3 +894,43 @@ fn check_con_todas_las_rutas_existentes_no_avisa() {
     );
     assert_eq!(data(&m.rules(&r))["missing_checks"], serde_json::json!([]));
 }
+
+/// En texto, la regla de un check que falta se cita entera si es corta y con `…` si se corta.
+#[test]
+fn el_aviso_de_check_que_falta_marca_la_regla_recortada() {
+    let m = Mundo::nuevo();
+    let r = m.repo("foo");
+    let larga = "x".repeat(61);
+    m.nota(
+        "projects/foo.md",
+        &format!("## Reglas duras\n- corta\n  check: no/a.sh\n- {larga}\n  check: no/b.sh\n"),
+    );
+    let o = Command::new(bin())
+        .args(["rules", "--kb"])
+        .arg(m.kb())
+        .arg("--cwd")
+        .arg(&r)
+        .output()
+        .unwrap();
+    let err = String::from_utf8(o.stderr).unwrap();
+    assert!(err.contains("«corta»"), "{err}");
+    assert!(err.contains(&format!("«{}…»", "x".repeat(60))), "{err}");
+}
+
+#[test]
+fn recall_mapa_no_se_combina_con_query_ni_con_content() {
+    let m = Mundo::nuevo();
+    m.nota("a.md", "---\ntitle: a\n---\nx\n");
+    for extra in [&["--query", "x"][..], &["--content"]] {
+        let o = Command::new(bin())
+            .args(["recall", "--mapa", "--kb"])
+            .arg(m.kb())
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&o.stderr).contains("--mapa no se combina"),
+            "{extra:?}"
+        );
+    }
+}

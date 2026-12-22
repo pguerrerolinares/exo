@@ -663,3 +663,91 @@ fn el_cierre_solo_se_entrega_con_el_opt_in_y_con_commit_real() {
         assert!(v.bloque.len() <= 800, "caso {i}");
     }
 }
+
+#[test]
+fn de_una_bandeja_con_varias_entradas_del_mismo_dia_salen_las_ultimas() {
+    let m = Mundo::nuevo();
+    let mut b = CAB.to_string();
+    for i in 0..5 {
+        m.fichero(&format!("f{i}.txt"));
+        b.push_str(&entrada(
+            HOY,
+            &format!("aaaaaaa{i}"),
+            &[],
+            &format!("f{i}.txt"),
+            None,
+        ));
+    }
+    m.bandeja("ana", &b);
+    assert_eq!(m.vista("z").ficheros, ["f4.txt", "f3.txt", "f2.txt"]);
+}
+
+#[test]
+fn la_lista_de_ficheros_pierde_el_recuento_del_final_y_nada_mas() {
+    let m = Mundo::nuevo();
+    m.fichero("a.txt");
+    m.fichero("raro (+b.txt");
+    for (lista, sale) in [("a.txt (+3)", "a.txt"), ("raro (+b.txt", "raro (+b.txt")] {
+        m.bandeja(
+            "ana",
+            &format!("{CAB}{}", entrada(HOY, "aaaaaaaa", &[], lista, None)),
+        );
+        assert_eq!(m.vista("z").ficheros, [sale]);
+    }
+}
+
+/// `hitos:` también es una lista con guiones, y es texto del modelo: no son commits.
+#[test]
+fn los_hitos_no_se_leen_como_commits() {
+    let m = Mundo::nuevo();
+    m.commit("arreglo real");
+    m.fichero("a.txt");
+    let e = entrada(HOY, "aaaaaaaa", &["inventado"], "", None);
+    m.bandeja(
+        "ana",
+        &format!(
+            "{CAB}{}hitos:\n- arreglo real\nficheros: a.txt\n",
+            e.trim_end_matches('\n').to_string() + "\n"
+        ),
+    );
+    let v = m.vista("z");
+    assert_eq!(v.entregadas, 1);
+    assert!(!v.bloque.contains("arreglo real"), "{}", v.bloque);
+}
+
+#[test]
+fn una_cabecera_sin_sesion_o_sin_repo_no_es_una_entrada() {
+    let m = Mundo::nuevo();
+    m.fichero("a.txt");
+    m.bandeja(
+        "ana",
+        &format!("{CAB}{}", entrada(HOY, "", &[], "a.txt", None)),
+    );
+    assert_eq!(m.vista("z").razon.as_deref(), Some("sin-apuntes"));
+}
+
+#[test]
+fn una_bandeja_de_mas_de_1_mib_se_salta_entera() {
+    let m = Mundo::nuevo();
+    m.fichero("a.txt");
+    let e = entrada(HOY, "aaaaaaaa", &[], "a.txt", None);
+    let relleno = |n: usize| format!("{e}{}", "x".repeat(n - e.len()));
+    m.bandeja("ana", &relleno(1 << 20));
+    assert_eq!(m.vista("z").candidatas, 1);
+    m.bandeja("ana", &relleno((1 << 20) + 1));
+    assert_eq!(m.vista("z").candidatas, 0);
+}
+
+/// Sin commits que conciliar no se pregunta a git: fuera de un repo no hay timeout que declarar.
+#[test]
+fn fuera_de_un_repo_una_entrada_sin_commits_no_da_timeout_git() {
+    let m = Mundo::nuevo();
+    m.fichero("a.txt");
+    std::fs::remove_dir_all(m.repo.join(".git")).unwrap();
+    m.bandeja(
+        "ana",
+        &format!("{CAB}{}", entrada(HOY, "aaaaaaaa", &[], "a.txt", None)),
+    );
+    let v = m.vista("z");
+    assert_eq!((v.entregadas, v.razon), (1, None));
+}

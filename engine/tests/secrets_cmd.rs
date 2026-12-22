@@ -277,6 +277,8 @@ fn append_create(entrada: &str, extra: &[&str]) -> (Option<i32>, bool) {
         .env("EXO_CONFIG", &config)
         .output()
         .unwrap();
+    // Sin `--json`, el rechazo no saca el envelope.
+    assert!(o.status.success() || out(&o).is_empty(), "{}", out(&o));
     (
         o.status.code(),
         d.path().join("log/proyecto-bitacora.md").exists(),
@@ -294,6 +296,23 @@ fn write_append_create_con_entrada_rechazada_no_crea_la_bitacora() {
     assert_eq!(append_create(&larga, &[]), (Some(3), false));
     // `--force` salta el formato, no los secretos.
     assert_eq!(append_create(&larga, &["--force"]), (Some(0), true));
+}
+
+/// Dos ficheros con líneas de número seguido no son un bloque: el hallazgo es del suyo.
+#[test]
+fn secrets_staged_atribuye_el_hallazgo_a_su_fichero() {
+    let d = repo();
+    fs::write(d.path().join("b.md"), "base\n").unwrap();
+    commitea(d.path());
+    fs::write(d.path().join("a.md"), "limpia\n").unwrap();
+    fs::write(d.path().join("b.md"), format!("base\n{}\n", token())).unwrap();
+    git(d.path(), &["add", "-A"]);
+    let o = exo(&["secrets", "--staged", "--json"], d.path());
+    let f = &json(&o)["findings"][0];
+    assert_eq!(
+        (f["path"].as_str(), f["line"].as_u64()),
+        (Some("b.md"), Some(2))
+    );
 }
 
 /// Repo con la KB en un subdirectorio: un token staged dentro (`kb/sub/n.md`)

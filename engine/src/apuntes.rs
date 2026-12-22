@@ -26,8 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const VENTANA_DIAS: i64 = 14;
 const ENTRADAS_MAX: usize = 3;
@@ -185,15 +184,12 @@ fn parsea_bandeja(texto: &str, autor: &str, repo: &str) -> Vec<Entrada> {
             seccion = None;
         }
     }
-    let n = todas.len();
     todas
         .into_iter()
+        .rev()
         .enumerate()
         .filter(|(_, (ok, _))| *ok)
-        .map(|(i, (_, mut e))| {
-            e.dist = n - 1 - i;
-            e
-        })
+        .map(|(dist, (_, e))| Entrada { dist, ..e })
         .collect()
 }
 
@@ -224,54 +220,8 @@ fn ajusta(s: &str, max: usize) -> String {
     if s.len() <= max {
         return s.to_string();
     }
-    let mut fin = max.saturating_sub('…'.len_utf8());
-    while !s.is_char_boundary(fin) {
-        fin -= 1;
-    }
+    let fin = s.floor_char_boundary(max.saturating_sub('…'.len_utf8()));
     format!("{}…", &s[..fin])
-}
-
-/// `git -C <dir> <args>` con deadline. `None` si no arranca, vence o falla.
-fn git_salida(dir: &Path, args: &[&str], plazo: Duration) -> Option<String> {
-    let mut hijo = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_INDEX_FILE")
-        .env_remove("GIT_WORK_TREE")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut out = hijo.stdout.take()?;
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut b = Vec::new();
-        let _ = out.read_to_end(&mut b);
-        let _ = tx.send(b);
-    });
-    let hasta = Instant::now() + plazo;
-    loop {
-        match hijo.try_wait() {
-            Ok(Some(st)) => {
-                let b = rx
-                    .recv_timeout(hasta.saturating_duration_since(Instant::now()))
-                    .ok()?;
-                return st
-                    .success()
-                    .then(|| String::from_utf8_lossy(&b).into_owned());
-            }
-            Ok(None) if Instant::now() < hasta => std::thread::sleep(Duration::from_millis(5)),
-            _ => {
-                let _ = hijo.kill();
-                let _ = hijo.wait();
-                return None;
-            }
-        }
-    }
 }
 
 /// Ruta relativa, sin `..`, que existe y que resuelta queda bajo la raíz (un symlink hacia
@@ -403,7 +353,8 @@ fn compone_linea(a: &Admitida, tope: usize, hot: &[String]) -> Option<(String, V
     if let Some(c) = a.commits.first() {
         let etiqueta = "commits: ";
         let hueco = tope.saturating_sub(l.len() + sep(n).len() + etiqueta.len());
-        if hueco > 1 {
+        // Menos no da ni para el `…` de `ajusta`.
+        if hueco >= '…'.len_utf8() {
             let t = ajusta(&recorta_chars(c, ASUNTO_MAX_CHARS), hueco);
             l = format!("{l}{}{etiqueta}{t}", sep(n));
             n += 1;
@@ -477,7 +428,7 @@ fn ensambla(repo: &str, adm: &[Admitida], hot: &[(String, usize)]) -> (String, V
     if let Some(h) = hot_linea {
         bloque = format!("{bloque}\n{h}");
     }
-    let mut lineas = 0;
+    let mut vacio = true;
     for a in adm {
         if let Some((l, f)) = compone_linea(a, tope, &hot_rutas) {
             bloque = format!("{bloque}\n{l}");
@@ -486,10 +437,10 @@ fn ensambla(repo: &str, adm: &[Admitida], hot: &[(String, usize)]) -> (String, V
                     ficheros.push(p);
                 }
             }
-            lineas += 1;
+            vacio = false;
         }
     }
-    if lineas == 0 {
+    if vacio {
         return (String::new(), Vec::new());
     }
     (bloque, ficheros)
@@ -511,17 +462,7 @@ pub fn para_sesion(
     };
     let Repo { nombre, raiz } = captura::repo_de(cwd, plazo);
     let raiz = fs::canonicalize(&raiz).unwrap_or(raiz);
-    let sid8: String = sid
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .take(8)
-        .collect();
+    let sid8: String = captura::limpio(sid).chars().take(8).collect();
     let entradas = lee_entradas(kb, &nombre, &sid8, ahora);
     v.candidatas = entradas.len();
     if entradas.is_empty() {
@@ -539,11 +480,11 @@ pub fn para_sesion(
         if e.con_cierre {
             v.cierres_candidatos += 1;
         }
-        let commits: Vec<String> = if e.commits.is_empty() || !git_ok {
+        let commits: Vec<String> = if e.commits.is_empty() {
             Vec::new()
         } else {
             let conocidos = asuntos.get_or_insert_with(|| {
-                match git_salida(
+                match captura::git_salida(
                     &raiz,
                     &[
                         "log",
@@ -620,4 +561,96 @@ pub fn para_sesion(
         v.razon.get_or_insert_with(|| "nada-admitido".into());
     }
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn admitida<'a>(e: &'a Entrada, commit: &str, ficheros: &[&str], cierre: &str) -> Admitida<'a> {
+        let uno = |t: &str| (!t.is_empty()).then(|| t.to_string());
+        Admitida {
+            e,
+            commits: uno(commit).into_iter().collect(),
+            ficheros: ficheros.iter().map(|f| f.to_string()).collect(),
+            cierre: uno(cierre),
+        }
+    }
+
+    fn ana() -> Entrada {
+        Entrada {
+            fecha: "2026-12-17".into(),
+            autor: "ana".into(),
+            ..Entrada::default()
+        }
+    }
+
+    /// Cada pieza llena el tope justo y ninguna lo pasa: el bloque entero se reparte 800 B.
+    #[test]
+    fn compone_linea_aprovecha_el_tope_y_no_lo_pasa() {
+        let e = ana();
+        let largo = "x".repeat(70);
+        let linea = |a: &Admitida, tope| compone_linea(a, tope, &[]).map(|(l, _)| l);
+
+        let l = linea(&admitida(&e, &largo, &[], ""), 60).unwrap();
+        assert!(l.len() == 60 && l.ends_with('…'), "{l}");
+        // `- 2026-12-17 ana:` son 17 B y ` commits: `, 10: con 2 B libres no cabe ni el `…`.
+        assert_eq!(linea(&admitida(&e, &largo, &[], ""), 29), None);
+
+        let l = linea(&admitida(&e, "", &[], &largo), 60).unwrap();
+        assert!(l.len() == 60 && l.contains(" cierre: x"), "{l}");
+        let l = linea(&admitida(&e, "arreglo", &[], &largo), 80).unwrap();
+        assert!(l.len() == 80 && l.contains("; cierre: x"), "{l}");
+        // El cierre pide 30 B libres.
+        assert!(linea(&admitida(&e, "", &[], &largo), 17 + 30).is_some());
+        assert_eq!(linea(&admitida(&e, "", &[], &largo), 17 + 29), None);
+
+        for commit in ["", "arreglo"] {
+            let a = admitida(&e, commit, &["src/a.rs"], "");
+            let entera = linea(&a, 200).unwrap();
+            assert!(entera.ends_with("ficheros: src/a.rs"), "{entera}");
+            assert_eq!(linea(&a, entera.len()).as_ref(), Some(&entera));
+            assert_ne!(linea(&a, entera.len() - 1), Some(entera));
+        }
+        assert_eq!(linea(&admitida(&e, "", &[], ""), 200), None);
+    }
+
+    #[test]
+    fn compone_linea_solo_repite_una_ruta_caliente_si_no_tiene_otra_cosa() {
+        let e = ana();
+        let hot = ["a.txt".to_string()];
+        let (l, sacados) =
+            compone_linea(&admitida(&e, "arreglo", &["a.txt"], ""), 200, &hot).unwrap();
+        assert_eq!(l, "- 2026-12-17 ana: commits: arreglo");
+        assert!(sacados.is_empty());
+        let (l, _) = compone_linea(&admitida(&e, "", &["a.txt"], ""), 200, &hot).unwrap();
+        assert_eq!(l, "- 2026-12-17 ana: ficheros: a.txt");
+    }
+
+    #[test]
+    fn linea_calientes_llega_a_160_bytes_y_no_mas() {
+        let base = "Ficheros calientes (14 d): ".len() + " ×2".len();
+        let ruta = |total: usize| [("r".repeat(total - base), 2)];
+        assert_eq!(linea_calientes(&ruta(160)).unwrap().0.len(), 160);
+        assert!(linea_calientes(&ruta(161)).is_none());
+        assert!(linea_calientes(&[]).is_none());
+    }
+
+    /// Con las tres líneas llenas el bloque llega a 800 B justos para algún nombre de repo (el
+    /// reparto redondea hacia abajo) y no los pasa para ninguno.
+    #[test]
+    fn ensambla_reparte_los_800_bytes_sin_pasarse() {
+        let e = ana();
+        for hot in [vec![], vec![("f.rs".to_string(), 2)]] {
+            let mut tamanos = Vec::new();
+            for n in 1..=6 {
+                for asunto in [71, 72] {
+                    let adm = [0; 3]
+                        .map(|_| admitida(&e, &"m".repeat(asunto), &["f.rs"], &"ñ".repeat(100)));
+                    tamanos.push(ensambla(&"r".repeat(n), &adm, &hot).0.len());
+                }
+            }
+            assert_eq!(tamanos.iter().max(), Some(&800), "{tamanos:?}");
+        }
+    }
 }

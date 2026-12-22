@@ -162,7 +162,7 @@ fn ruta_libro(en: &Entorno) -> PathBuf {
     en.state_dir.join("memoria-log.jsonl")
 }
 
-fn limpio(s: &str) -> String {
+pub(crate) fn limpio(s: &str) -> String {
     s.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
@@ -199,11 +199,7 @@ fn escribe_atomico(destino: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 fn trunca_utf8(s: &str, max: usize) -> &str {
-    let mut fin = s.len().min(max);
-    while !s.is_char_boundary(fin) {
-        fin -= 1;
-    }
-    &s[..fin]
+    &s[..s.floor_char_boundary(max)]
 }
 
 pub(crate) fn kb_de(en: &Entorno) -> Option<PathBuf> {
@@ -250,9 +246,9 @@ pub fn anota_borrador(en: &Entorno, ev: &Evento) -> std::io::Result<()> {
             .map(|m| trunca_utf8(m, TURNO_MENSAJE_BYTES).to_string())
             .unwrap_or_default(),
     });
+    // El último siempre queda: su mensaje (`TURNO_MENSAJE_BYTES`) no llega solo al techo.
     while turnos.len() > TURNOS_MAX
-        || (turnos.len() > 1
-            && turnos.iter().map(|t| t.mensaje.len()).sum::<usize>() > TURNOS_MAX_BYTES)
+        || turnos.iter().map(|t| t.mensaje.len()).sum::<usize>() > TURNOS_MAX_BYTES
     {
         turnos.remove(0);
     }
@@ -349,7 +345,7 @@ fn mono_ahora() -> Option<f64> {
 /// herramienta y prompt, subagentes incluidos) solo cuenta si es POSTERIOR al último `Stop`:
 /// hay un turno en curso y sin él se barrería a medias. Si no, el tiempo desde el `Stop` es
 /// el mayor entre el de pared y el monotónico: un salto atrás del reloj de pared no lo
-/// retrasa. El monotónico no vale tras un reinicio (la marca guardada es mayor que la actual).
+/// retrasa. Tras un reinicio el monotónico sale negativo y nunca gana.
 fn elegible(en: &Entorno, b: &Borrador, ahora: i64, ociosa_s: u64) -> bool {
     if b.cerrada {
         return true;
@@ -363,7 +359,7 @@ fn elegible(en: &Entorno, b: &Borrador, ahora: i64, ociosa_s: u64) -> bool {
         return ahora - journal >= ociosa;
     }
     let mono = match (b.mono_stop, mono_ahora()) {
-        (Some(antes), Some(ahora_m)) if ahora_m >= antes => (ahora_m - antes) as i64,
+        (Some(antes), Some(ahora_m)) => (ahora_m - antes) as i64,
         _ => i64::MIN,
     };
     (ahora - ultimo).max(mono) >= ociosa
@@ -1257,10 +1253,14 @@ pub struct Repo {
     pub raiz: PathBuf,
 }
 
+/// Stdout de un git que sale con 0, sin recortar. `None` si no arranca, vence o falla.
+pub(crate) fn git_salida(cwd: &Path, args: &[&str], plazo: Duration) -> Option<String> {
+    corre_git(cwd, args, plazo).filter(|s| s.ok).map(|s| s.out)
+}
+
 fn git_lee(cwd: &Path, args: &[&str], plazo: Duration) -> Option<String> {
-    corre_git(cwd, args, plazo)
-        .filter(|s| s.ok)
-        .map(|s| s.out.trim().to_string())
+    git_salida(cwd, args, plazo)
+        .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }
 
@@ -1732,6 +1732,11 @@ pub fn tasa(en: &Entorno, dias: i64, ahora: i64) -> Tasa {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn limpio_solo_deja_lo_que_vale_en_un_nombre_de_fichero() {
+        assert_eq!(limpio("aZ9_-/.ñ"), "aZ9_-___");
+    }
 
     #[cfg(unix)]
     #[test]
