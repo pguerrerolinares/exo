@@ -12,6 +12,25 @@
 use std::io::Write;
 use std::path::Path;
 
+/// Escribe un script ejecutable desde un proceso `sh` hijo. Con `fs::write`, otro hilo de la
+/// suite que haga `fork` en ese instante hereda el descriptor de escritura hasta su `exec`, y
+/// lanzar el script da `ETXTBSY` (#299).
+#[cfg(unix)]
+pub fn ejecutable(ruta: &Path, texto: &str) {
+    let mut sh = std::process::Command::new("sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(ruta)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    sh.stdin
+        .take()
+        .unwrap()
+        .write_all(texto.as_bytes())
+        .unwrap();
+    assert!(sh.wait().unwrap().success());
+}
+
 /// El entorno es global al proceso y cargo corre los tests de un binario en
 /// hilos paralelos. Todo test que toque `EXO_CONFIG` toma este candado durante
 /// toda su vida. `unwrap_or_else(|e| e.into_inner())` porque un test que panica
