@@ -25,7 +25,21 @@ usuario diga.
    (`git merge --ff-only <principal>`): los worktrees nacen del remoto y la
    versión anterior solo está mergeada en local. Comprueba también el sentido
    contrario: `git fetch` y, si `git merge-base --is-ancestor origin/<principal>
-   HEAD` falla, mezcla `origin/<principal>` en la rama antes de planificar. La primera vez, copia los dos
+   HEAD` falla, mezcla `origin/<principal>` en la rama, pero solo si la versión
+   aún no tiene plan. Lo tiene si esto lista algo:
+
+   ```
+   git log --full-history --no-merges --oneline HEAD --not <principal> origin/<principal> -- :/.fabrica/plan-vN.json
+   ```
+
+   (Sin remoto, quita `origin/<principal>` de este comando y de la receta del
+   paso 4: un error no es una lista vacía.)
+
+   Con plan, la principal no se mezcla hasta el PR (paso 5): lo que trae cuenta
+   como congelado tocado y tumba los escenarios que miden el diff de la versión.
+   Si ya está mezclada, sácala antes de relanzar (receta al final del paso 4).
+   Si la versión necesita algo que acaba de entrar en la principal, tira la rama
+   y replanifica desde ella. La primera vez, copia los dos
    scripts de `workflows/` a tu scratchpad (Workflow rechaza un `scriptPath`
    dentro del directorio del plugin) y sella la versión. `P` es el directorio
    base que el Skill invocado te dio, nunca uno sacado de `ls` sobre la caché
@@ -54,7 +68,8 @@ usuario diga.
    jq '(.result // .) | if type=="string" then fromjson else . end'
    ```
 
-   `.plan` a `.fabrica/plan-vN.json`, `.escenarios` a
+   `.plan` a `.fabrica/plan-vN.json`, commiteado (de ese commit depende el paso
+   1), `.escenarios` a
    `~/.fabrica/<repo>/escenarios-vN.json` (`<repo>` es el nombre del
    directorio raíz del repo; créalo con `mkdir -p`; queda fuera del repo:
    quien construye no los ve ni los edita). Lee `.contraste`: `sin_aplicar` son sospechas sin
@@ -85,6 +100,27 @@ usuario diga.
      bloqueo), con `tareas` = las `pendientes` de `.build` y `continuar` = el
      que devolvió. Sin `pendientes`, va sin `tareas`. Si dejas una tarea
      fuera, quítala de `tareas` y anótalo.
+
+   Si `corte` dice «mezcla de fuera de la versión», alguien mezcló la principal
+   con el plan ya hecho. Devolver los ficheros con otro commit, o con `git
+   revert`, le quitaría esos cambios a la principal al mergear: rehaz la rama
+   desde el plan solo con los commits de la versión (un `git rebase --onto`
+   puede perder el plan si la mezcla entró por una tarea):
+
+   ```
+   PLAN=$(git log --full-history --no-merges --diff-filter=AM --format=%H HEAD --not <principal> origin/<principal> -- :/.fabrica/plan-vN.json | tail -1)
+   PUNTA=archivo/<rama>-$(git rev-parse --short HEAD)
+   git branch -f "$PUNTA" && git reset --keep "$PLAN" &&
+     git cherry-pick $(git rev-list --reverse --topo-order --no-merges "$PLAN..$PUNTA" --not <principal> origin/<principal>)
+   echo "base: $PLAN"
+   ```
+
+   Los conflictos que resolvió una integración hay que resolverlos otra vez; si
+   para en un commit que queda vacío (el que devolvía un congelado), `git
+   cherry-pick --skip`. Relanza con `continuar` sin `desde` ni `congelados` y con
+   el plan como base, que la de antes puede llevar la mezcla dentro (`jq
+   'del(.desde, .congelados) | .base = "<sha que imprimió la receta>"'`; `$PLAN`
+   no sobrevive a otra llamada de Bash): se evalúa entera otra vez.
 5. **Decide.** `pasan/total` no se compara entre versiones: los escenarios
    cambian. La regla es `mergeable`: arranca, sin hallazgos abiertos de
    pérdida de datos, seguridad, regresión ni roto, evaluado limpio, sin
@@ -97,8 +133,13 @@ usuario diga.
    - `mergeable` y `git rev-parse HEAD` = `commit_evaluado`. Con `merge: pr`
      (por defecto): abre el PR con `pasan/total` y los fallos abiertos, y no
      etiquetes hasta que se mergee; el tag `fabrica/vN` va después sobre ese
-     commit. Con `merge: auto` o en repo personal: mergea a la principal y
-     etiqueta `fabrica/vN` sobre ese commit exacto, con `pasan/total` y los
+     commit. Solo si choca con la principal (en el PR, o al mergear tú con
+     `merge: auto`), mézclala ahora: corre `verificacion` y los guiones sobre la
+     mezcla, arregla ahí lo que salga rojo, no relances `build.js`, y di en el PR o
+     en el tag que es posterior al commit evaluado. Si chocan `.fabrica/notas.md` o
+     `.fabrica/arreglos.md` de dos campañas, se quedan las dos partes: solo
+     crecen. Con `merge: auto` o en repo personal: mergea a la principal y
+     etiqueta `fabrica/vN` sobre ese commit exacto (si chocó, sobre la mezcla), con `pasan/total` y los
      fallos abiertos en el mensaje del tag. Nunca push sin `push: si`. Después
      del tag copia los guiones en verde a `e2e/fabrica/vN/` y commitea: son la
      regresión de la versión siguiente.
