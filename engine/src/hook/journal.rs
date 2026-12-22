@@ -3,7 +3,8 @@
 //! Cada registro es una única `write()` sobre un fichero `O_APPEND`: así varios
 //! procesos del hook (uno por evento) no entrelazan líneas. No hay lock.
 
-use super::evento::{Entorno, Evento, Harness};
+use super::dirs_commit::dirs_de_commit;
+use super::evento::{Clase, Entorno, Evento, Harness};
 use crate::obsolescencia::formatea_rfc3339_utc;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
@@ -28,6 +29,14 @@ pub struct Registro {
     pub ok: Option<bool>,
     pub agent_id: String,
     pub code: String,
+    /// Dónde creó commits el comando (`dirs_commit`), relativo a `cwd` o absoluto. Sale del
+    /// comando entero: `cmd` va cortado.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub git_dirs: Vec<String>,
+    /// cwd del evento. Solo se guarda con `git_dirs`, que es quien lo necesita: en cada línea
+    /// gastaría la ventana de `LECTURA_MAX_BYTES`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub cwd: String,
 }
 
 pub struct Lectura {
@@ -116,6 +125,18 @@ fn escribe(
     let epoch = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
+    let git_dirs = ev
+        .tool
+        .as_ref()
+        .filter(|t| kind == "tool" && t.clase == Clase::Shell)
+        .and_then(|t| Some((t, t.command.as_deref()?)))
+        .map(|(t, c)| dirs_de_commit(c, &en.rutas.home, t.nombre == "PowerShell"))
+        .unwrap_or_default();
+    let cwd = if git_dirs.is_empty() {
+        String::new()
+    } else {
+        ev.cwd.clone()
+    };
     let reg = Registro {
         ts: formatea_rfc3339_utc(epoch),
         kind: kind.into(),
@@ -143,6 +164,8 @@ fn escribe(
         ok,
         agent_id: ev.agent_id.clone(),
         code: code.into(),
+        git_dirs,
+        cwd,
     };
     let mut linea = serde_json::to_vec(&reg).map_err(std::io::Error::other)?;
     linea.push(b'\n');

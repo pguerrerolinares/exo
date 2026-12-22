@@ -613,15 +613,21 @@ fn promueve(en: &Entorno, b: &Borrador, ahora: i64) -> Asiento {
         (Some(hasta), false) => commits_propios(Path::new(&b.cwd), &inicio, hasta, GIT_LECTURA),
         _ => Vec::new(),
     };
-    a.trabajo = !ediciones.is_empty() || !commits.is_empty();
+    let (otros, dir_ausente) = match &a.corte {
+        Some(hasta) => commits_en_otros_repos(b, &registros, &inicio, hasta),
+        None => Default::default(),
+    };
+    let (en_kb, otros): (Vec<_>, Vec<_>) = otros.into_iter().partition(|o| es_la_kb(b, &o.0.raiz));
+    let trabajo_fuera_de_kb = !ediciones.is_empty() || !commits.is_empty() || !otros.is_empty();
+    a.trabajo = trabajo_fuera_de_kb || !en_kb.is_empty();
     if !a.trabajo {
         let shell = registros
             .iter()
             .any(|r| r.kind == "tool" && r.clase == Clase::Shell.nombre());
-        // Sin el cwd (worktree borrado antes del barrido) no se pueden mirar sus commits: se
+        // Sin el directorio (worktree borrado antes del barrido) no se pueden mirar sus commits: se
         // dice, en vez de darlo por una sesión sin trabajo.
         a.razon = Some(
-            if shell && !Path::new(&b.cwd).is_dir() {
+            if shell && (dir_ausente || !Path::new(&b.cwd).is_dir()) {
                 "cwd-ausente"
             } else if shell {
                 "solo-shell"
@@ -637,6 +643,9 @@ fn promueve(en: &Entorno, b: &Borrador, ahora: i64) -> Asiento {
         .iter()
         .any(|r| r.kind == "mark" && r.code == "kb-escrita")
         || (!commits.is_empty() && cwd_en_kb(b))
+        // Con más trabajo, un `git -C <kb> commit` no documenta la sesión (retocar una regla
+        // no cuenta; ver `guards::captura::marca_kb`): el apunte se escribe igual.
+        || !trabajo_fuera_de_kb
     {
         a.memoria = "manual".into();
         return a;
@@ -666,7 +675,34 @@ fn promueve(en: &Entorno, b: &Borrador, ahora: i64) -> Asiento {
         }
     }
     let ts_ediciones: Vec<&str> = ediciones.iter().map(|r| r.ts.as_str()).collect();
-    let e = compone_entrada(b, tramo, &commits, &rutas_editadas, &ts_ediciones);
+    // Sin nada en el repo del cwd, el apunte es del repo donde se commiteó: titulado con el del
+    // cwd no lo encontraría nadie, y la entrega descarta commits que ese repo no tiene.
+    let mut donde = Path::new(&b.cwd);
+    let mut commits = commits;
+    let mut otros = otros.as_slice();
+    if ediciones.is_empty()
+        && commits.is_empty()
+        && let Some(((repo, propios), resto)) = otros.split_first()
+    {
+        donde = &repo.raiz;
+        commits = propios.clone();
+        otros = resto;
+    }
+    // Un worktree del mismo repo repite asuntos (historia común) y no necesita apellido.
+    let nombre = repo_de(donde, GIT_LECTURA).nombre;
+    for (repo, ajenos) in otros {
+        for c in ajenos {
+            let c = if repo.nombre == nombre {
+                c.clone()
+            } else {
+                format!("en {}: {c}", repo.nombre)
+            };
+            if !commits.contains(&c) {
+                commits.push(c);
+            }
+        }
+    }
+    let e = compone_entrada(b, donde, tramo, &commits, &rutas_editadas, &ts_ediciones);
     a.secreto_omitido = e.secreto_omitido;
     a.contenido = Some(e.contenido.into());
 
@@ -787,15 +823,57 @@ fn commits_propios(cwd: &Path, desde: &str, hasta: &str, plazo: Duration) -> Vec
     .unwrap_or_default()
 }
 
+/// Commits propios del tramo en los repos donde sus comandos los crearon (`git_dirs` del
+/// journal) y que no son el del cwd del `Stop`. El journal solo dice dónde mirar; quien decide
+/// si hubo commit es `git log`, así que un comando que falló también cuenta (`git commit &&
+/// git push` falla con el commit hecho). El booleano: algún directorio ya no existe.
+fn commits_en_otros_repos(
+    b: &Borrador,
+    registros: &[journal::Registro],
+    desde: &str,
+    hasta: &str,
+) -> (Vec<(Repo, Vec<String>)>, bool) {
+    let mut ausente = false;
+    let mut dirs: BTreeSet<PathBuf> = BTreeSet::new();
+    for r in registros {
+        let cwd = Path::new(if r.cwd.is_empty() { &b.cwd } else { &r.cwd });
+        for d in &r.git_dirs {
+            let p = cwd.join(d);
+            if p.is_dir() {
+                dirs.insert(p);
+            } else {
+                ausente = true;
+            }
+        }
+    }
+    let raiz = |d: &Path| {
+        git_lee(d, &["rev-parse", "--show-toplevel"], GIT_LECTURA)
+            .map(|r| fs::canonicalize(&r).unwrap_or_else(|_| PathBuf::from(r)))
+    };
+    let mut vistas: BTreeSet<PathBuf> = raiz(Path::new(&b.cwd)).into_iter().collect();
+    let mut v = Vec::new();
+    for d in dirs {
+        if raiz(&d).is_none_or(|r| !vistas.insert(r)) {
+            continue;
+        }
+        let commits = commits_propios(&d, desde, hasta, GIT_LECTURA);
+        if !commits.is_empty() {
+            v.push((repo_de(&d, GIT_LECTURA), commits));
+        }
+    }
+    (v, ausente)
+}
+
 /// ¿La sesión trabajaba dentro de su propia KB? Ahí un commit propio es escribir la memoria a
 /// mano (`/distill` o `/document` hechos por shell), no trabajo que apuntar.
 fn cwd_en_kb(b: &Borrador) -> bool {
-    let Some(kb) = b.kb.as_deref() else {
-        return false;
-    };
-    let raiz = repo_de(Path::new(&b.cwd), GIT_LECTURA).raiz;
+    es_la_kb(b, &repo_de(Path::new(&b.cwd), GIT_LECTURA).raiz)
+}
+
+fn es_la_kb(b: &Borrador, raiz: &Path) -> bool {
     let canon = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    canon(&raiz) == canon(Path::new(kb))
+    b.kb.as_deref()
+        .is_some_and(|kb| canon(raiz) == canon(Path::new(kb)))
 }
 
 /// Crea la bandeja si falta y la rota si pasa del techo. Añade a `rutas_git` lo que la
@@ -1261,14 +1339,15 @@ fn hitos_de(
         .collect()
 }
 
+/// `cwd`: el directorio del repo del que habla el apunte.
 fn compone_entrada(
     b: &Borrador,
+    cwd: &Path,
     tramo: u32,
     commits: &[String],
     editadas: &[String],
     ts_ediciones: &[&str],
 ) -> EntradaComp {
-    let cwd = Path::new(&b.cwd);
     let mut omitido = false;
     let git = |args: &[&str]| git_lee(cwd, args, GIT_LECTURA);
     let Repo { nombre, raiz } = repo_de(cwd, GIT_LECTURA);

@@ -579,9 +579,12 @@ fuera de la KB; `SessionEnd` lo cierra y lanza, desacoplado, el barrendero
 (`exo captura barre`), que promueve los borradores cerrados u ociosos a la
 bandeja `log/sesiones-<autor>.md` (tier log) con `escribe_append` y un commit
 scoped. Un tramo tiene trabajo si editó algún fichero o si hay commits del autor
-del repo del cwd, alcanzables desde `HEAD`, dentro del tramo (cubre el trabajo
-hecho solo por shell, que el journal no permite reconocer: corta los comandos a
-200 B); con el cwd en la propia KB esos commits son memoria manual. Un tramo sin
+del repo del cwd, o de otro repo donde un comando del tramo creó commits
+(`git -C <otro> commit`, `cd <otro> && git commit`), alcanzables desde `HEAD` y
+dentro del tramo. El journal corta los comandos a 200 B, así que el hook apunta
+esos directorios aparte (`git_dirs`, `hook/dirs_commit.rs`); solo leer otro repo
+no cuenta. Con el cwd en la propia KB esos commits son memoria manual, y también
+un `git -C <kb> commit` si el tramo no hizo nada más. Un tramo sin
 trabajo con comandos de shell queda con razón `solo-shell`, contado aparte. El
 guard marca-kb anota una marca `kb-escrita` en el journal por cada edición bajo
 `log/` de la KB o `exo write new|append` (el barrendero la busca por tramo, y un

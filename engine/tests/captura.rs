@@ -1416,3 +1416,132 @@ fn cinco_commits_del_barrendero_no_tapan_el_de_la_sesion() {
         "{a:?}"
     );
 }
+
+// ── Commits en otro repo (#310) ────────────────────────────────────────────────────────────
+
+/// Sesión con cwd en `repo` que lanza `cmd` y commitea en `donde`; el asiento de su barrido.
+fn commit_fuera(fx: &Fx, donde: &std::path::Path, cmd: &str) -> Asiento {
+    fx::commit_en(donde, "c.txt", "arreglo en el otro repo", None);
+    fx.shell("s1", cmd);
+    fx.stop("s1", "");
+    fx.cierra("s1");
+    captura::barre(&fx.en, ahora()).remove(0)
+}
+
+#[test]
+fn un_commit_en_otro_repo_es_trabajo_y_el_apunte_lleva_ese_repo() {
+    let largo = "x".repeat(300);
+    for cmd in [
+        "git -C DIR commit -m x".to_string(),
+        "cd DIR && git commit -m x".to_string(),
+        // El `-C` cae pasado el corte de 200 B del journal.
+        format!("W=DIR\necho {largo}\ngit -C $W commit -m x"),
+    ] {
+        let fx = Fx::nuevo(1800);
+        let otro = fx.otro_repo("otro");
+        let a = commit_fuera(&fx, &otro, &cmd.replace("DIR", &otro.display().to_string()));
+        assert_eq!(
+            (a.trabajo, a.memoria.as_str()),
+            (true, "auto"),
+            "{cmd}: {a:?}"
+        );
+        let b = fx.bandeja();
+        assert!(b.contains(" en otro\n"), "{b}");
+        assert!(b.contains("- arreglo en el otro repo"), "{b}");
+    }
+}
+
+/// Mirar otro repo mientras otra sesión commitea en él no es trabajo de esta.
+#[test]
+fn leer_otro_repo_no_atribuye_sus_commits() {
+    let fx = Fx::nuevo(1800);
+    let otro = fx.otro_repo("otro");
+    let a = commit_fuera(&fx, &otro, &format!("git -C {} log", otro.display()));
+    assert_eq!((a.trabajo, a.razon.as_deref()), (false, Some("solo-shell")));
+}
+
+#[test]
+fn con_trabajo_en_el_repo_del_cwd_los_commits_de_otro_se_anaden_con_su_nombre() {
+    let fx = Fx::nuevo(1800);
+    let otro = fx.otro_repo("otro");
+    fx.edita("s1", "src/a.txt", Some(true));
+    commit_fuera(
+        &fx,
+        &otro,
+        &format!("git -C {} commit -m x", otro.display()),
+    );
+    let b = fx.bandeja();
+    assert!(b.contains(" en repo\n"), "{b}");
+    assert!(b.contains("- en otro: arreglo en el otro repo"), "{b}");
+}
+
+/// Un commit en la KB es memoria manual, salvo que la sesión hiciera algo más: entonces el
+/// apunte se escribe igual (retocar una regla no documenta la sesión).
+#[test]
+fn un_commit_en_la_kb_por_git_c_solo_es_manual_sin_mas_trabajo() {
+    let fx = Fx::nuevo(1800);
+    let cmd = format!("git -C {} commit -m x", fx.kb.display());
+    let a = commit_fuera(&fx, &fx.kb, &cmd);
+    assert_eq!((a.trabajo, a.memoria.as_str()), (true, "manual"), "{a:?}");
+
+    let fx = Fx::nuevo(1800);
+    fx.edita("s1", "src/a.txt", Some(true));
+    let cmd = format!("git -C {} commit -m x", fx.kb.display());
+    let a = commit_fuera(&fx, &fx.kb, &cmd);
+    assert_eq!(a.memoria, "auto", "{a:?}");
+    assert!(!fx.bandeja().contains("arreglo en el otro repo"));
+}
+
+#[test]
+fn con_el_otro_repo_borrado_antes_del_barrido_la_razon_lo_dice() {
+    let fx = Fx::nuevo(1800);
+    fx.shell("s1", "git -C /no/existe commit -m x");
+    fx.stop("s1", "");
+    fx.cierra("s1");
+    let a = captura::barre(&fx.en, ahora());
+    assert_eq!(a[0].razon.as_deref(), Some("cwd-ausente"));
+}
+
+/// El cwd de `PostToolUse` ya es el de después del `cd`: `cd ..` no se aplica dos veces.
+#[test]
+fn un_cd_relativo_se_mira_en_el_cwd_del_evento() {
+    let fx = Fx::nuevo(1800);
+    let otro = fx.otro_repo("otro");
+    fx.otro_repo("otro/sub");
+    fx::commit_en(&otro.join("sub"), "c.txt", "dentro", None);
+    fx::commit_en(&otro, "d.txt", "ajeno, fuera", None);
+    let mut ev = fx.evento(
+        exo::hook::evento::EventoKind::PostToolUse,
+        "s1",
+        Some((
+            "Bash",
+            serde_json::json!({"command": "cd .. && git commit -m x"}),
+        )),
+        "",
+    );
+    ev.cwd = otro.join("sub").display().to_string();
+    exo::hook::journal::registra_tool(&fx.en, &ev, Some(true)).unwrap();
+    fx.stop("s1", "");
+    fx.cierra("s1");
+    captura::barre(&fx.en, ahora());
+    let b = fx.bandeja();
+    assert!(b.contains("- dentro"), "{b}");
+    assert!(!b.contains("ajeno, fuera"), "{b}");
+}
+
+/// La historia común de dos worktrees no sale dos veces.
+#[test]
+fn un_worktree_del_mismo_repo_no_duplica_asuntos() {
+    let fx = Fx::nuevo(1800);
+    fx::commit_en(&fx.repo, "a.txt", "comun", None);
+    let wt = fx.dir.path().join("wt");
+    fx::git(
+        &fx.repo,
+        &["worktree", "add", "-q", &wt.display().to_string()],
+    );
+    let a = commit_fuera(&fx, &wt, &format!("git -C {} commit -m x", wt.display()));
+    assert_eq!(a.memoria, "auto");
+    let b = fx.bandeja();
+    assert_eq!(b.matches("comun").count(), 1, "{b}");
+    assert!(b.contains("- arreglo en el otro repo"), "{b}");
+}
