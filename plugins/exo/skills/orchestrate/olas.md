@@ -8,7 +8,10 @@ consume, directa o transitivamente, algo que produce la otra (`Interfaces`).
 ## Calcular
 
 - `scripts/task-dag PLAN` imprime `{"olas": [[ids]…], "avisos": [...]}`. Cada
-  aviso se copia tal cual al ledger:
+  aviso se copia tal cual al ledger. Los IDs son los de los encabezados: enteros
+  como número y el resto como cadena (`"6b"`, `"A1"`, `"2.1"`). Una subtarea
+  (`#### Task 7a` bajo `### Task 7`) no sale: va en el brief de su madre, con
+  sus `Files` y `Consumes`. Avisos:
   - `DAG: secuencial (<motivo>)`: formato antiguo, Files ilegibles, `Consumes`
     sin `@Task M` o con `@Task` inexistente. Una tarea por ola.
   - `DAG: reordenado (Task i consume Task j posterior)`: consumo hacia delante
@@ -100,10 +103,12 @@ Cada hallazgo se resuelve con un Ruling ledgerizado, junto a su fila.
    comandos de `## Cierre de ola` del ledger (`bash -c` en la raíz, sin pipe) y
    escribe él las líneas `Ola K: cierre — <cmd>: exit=N (<última línea>)` y
    `Ola K: cierre — verde (n/n) @<sha>` o `— ROJO (m/n)`; exit = nº de rojos. Tú
-   no escribes esas líneas ni eliges comandos «según lo que toca la ola». Roja
+   no escribes esas líneas ni eliges comandos «según lo que toca la ola». Un K que
+   no es una ola de `task-dag` sale con 2 sin correr nada. Roja
    ⇒ NO se abre la siguiente ola; fix dispatch con el output completo y
    `wave-close` otra vez (manda el último resumen). `task-brief` se niega (exit 4)
-   a emitir una tarea de la ola K+1 sin `Ola K: cierre — verde`.
+   a emitir una tarea de la ola K+1 sin `Ola K: cierre — verde`, y también un ID
+   que `task-dag` no lista (una subtarea: pide su madre).
    Ese output, literal, más los Rulings de la ola, es el único mensaje de la
    ola al humano; no lo reescribas ni añadas estado por tarea.
 3. Conflicto de merge ⇒ executor de integración con los dos diffs. Si no
