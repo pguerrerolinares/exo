@@ -54,7 +54,9 @@
 > **Notas nuevas solo por partición**, con las mismas reglas que el auto-distill:
 > el título de cada hija pasa el test de arriba (por género o por tema), la
 > madre enlaza a las hijas en `## Relations` y cada hija a la madre (ambos
-> sentidos), la madre queda como **puerta de routing**, y `[[core-index]]` las
+> sentidos), la hija lleva `anexo: true` en el frontmatter si la madre está en
+> `projects/`, y solo entonces (sin esa clave, `exo doctor` avisa de esa hija en
+> `rules_coverage`), la madre queda como **puerta de routing**, y `[[core-index]]` las
 > lista solo si la madre es `core` (las de un proyecto las enlaza su ficha). Los criterios (techo, 60 %) miden la **familia** (madre + hijas), no solo
 > la madre. Ninguna otra pasada crea notas.
 

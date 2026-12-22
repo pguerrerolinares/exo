@@ -47,9 +47,10 @@ standalone, o decisión que merece nota canónica propia. No crees "una
 nota por sesión" cuando el proyecto ya tiene bitácora.
 
 **Gate previo (antes de editar un canon).** Mide la ruta ganadora con
-`wc -c <ruta>`; no uses `exo budget`, que no lista las notas por debajo del 85 %.
-Techo = `kbx_budget_max` del frontmatter si existe; si no, el nominal del tier
-(core 8.500 B, stable 12.500 B). Si el tamaño es ≥ 85 % del techo, **al canon
+`wc -c <ruta>`; no uses `exo budget`, que no da el techo de todas las notas.
+Techo = `kbx_budget_max` del frontmatter si existe; si no, el nominal del `tier`
+del frontmatter (core 8.500 B, stable 12.500 B). El directorio no fija el tier:
+una nota de `core/` con `tier: stable` tiene techo 12.500 B. Si el tamaño es ≥ 85 % del techo, **al canon
 solo va la línea de estado, sustituyendo a la anterior; todo el detalle va a la
 bitácora.** El número decide, no tú. Nunca evicción en caliente: borrar del
 canon para hacer sitio es trabajo de `/distill`, offline y con juicio. Por

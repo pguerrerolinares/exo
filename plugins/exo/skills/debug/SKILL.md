@@ -1,6 +1,6 @@
 ---
 name: debug
-description: Dos puertas — (1) ante cualquier bug, test que falla o comportamiento inesperado, antes de proponer fixes; (2) cuando estás atascado — mismo error ≥3 veces, terreno desconocido, time-box quemándose — o antes de grindear en solitario algo no familiar; invócala directo cuando notes que das vueltas. Root cause y recon antes de computar.
+description: Dos puertas — (1) ante cualquier bug, test que falla o comportamiento inesperado, antes de proponer fixes; (2) cuando estás atascado — mismo error ≥3 veces, dos fixes con la misma premisa que fallan el mismo gate, terreno desconocido, time-box quemándose — o antes de grindear en solitario algo no familiar; invócala directo cuando notes que das vueltas. Root cause y recon antes de computar.
 ---
 
 # debug
@@ -37,6 +37,15 @@ Gate: ≥3 intentos contra el mismo error, terreno desconocido, o time-box
 quemándose sin señal — con priors sólidos y avanzando, no te frenes por
 ritual. Anti-patrón: cambiar una variable y reintentar a ciegas ante el
 mismo error — repetir no es progreso.
+
+**Premisa compartida.** Si dos fixes que descansan en la misma premisa fallan
+el mismo gate, no hay tercero todavía: escribe esa premisa en una frase y
+busca la prueba más barata que la tumbaría. Salta en el segundo intento aunque
+el mensaje de error haya cambiado, y tener priors sólidos no exime: el prior
+es lo que está en duda. Si la premisa cae, vuelve a la hipótesis (Puerta 1,
+fase 3); si aguanta con evidencia, el fallo está en otro supuesto: sigue por
+los pasos de abajo. (Idea inspirada en `unclebob/ub-mode`, «Attack the
+Premise»; redacción propia.)
 
 1. Para de reintentar; nombra explícitamente qué intentaste y por qué
    falló — si no sabes por qué, ese es el problema.
