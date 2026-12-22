@@ -29,8 +29,11 @@ usuario diga.
    aún no tiene plan. Lo tiene si esto lista algo:
 
    ```
-   git log --full-history --oneline HEAD --not <principal> origin/<principal> -- .fabrica/plan-vN.json
+   git log --full-history --no-merges --oneline HEAD --not <principal> origin/<principal> -- :/.fabrica/plan-vN.json
    ```
+
+   (Sin remoto, quita `origin/<principal>` de este comando y de la receta del
+   paso 4: un error no es una lista vacía.)
 
    Con plan, la principal no se mezcla hasta el PR (paso 5): lo que trae cuenta
    como congelado tocado y tumba los escenarios que miden el diff de la versión.
@@ -105,15 +108,17 @@ usuario diga.
    puede perder el plan si la mezcla entró por una tarea):
 
    ```
-   PLAN=$(git log --full-history --diff-filter=AM --format=%H HEAD --not <principal> origin/<principal> -- .fabrica/plan-vN.json | tail -1)
-   git branch archivo/<rama>
-   git reset --keep $PLAN
-   git cherry-pick $(git rev-list --reverse --topo-order --no-merges $PLAN..archivo/<rama> --not <principal> origin/<principal>)
+   PLAN=$(git log --full-history --no-merges --diff-filter=AM --format=%H HEAD --not <principal> origin/<principal> -- :/.fabrica/plan-vN.json | tail -1)
+   PUNTA=archivo/<rama>-$(git rev-parse --short HEAD)
+   git branch "$PUNTA" && git reset --keep "$PLAN" &&
+     git cherry-pick $(git rev-list --reverse --topo-order --no-merges "$PLAN..$PUNTA" --not <principal> origin/<principal>)
    ```
 
-   Los conflictos que resolvió una integración hay que resolverlos otra vez.
-   Relanza con `continuar` sin `desde` ni `congelados` (`jq 'del(.desde,
-   .congelados)'`): se evalúa entera otra vez.
+   Los conflictos que resolvió una integración hay que resolverlos otra vez; si
+   para en un commit que queda vacío (el que devolvía un congelado), `git
+   cherry-pick --skip`. Relanza con `continuar` sin `desde` ni `congelados` y con
+   el plan como base, que la de antes puede llevar la mezcla dentro (`jq --arg p
+   "$PLAN" 'del(.desde, .congelados) | .base = $p'`): se evalúa entera otra vez.
 5. **Decide.** `pasan/total` no se compara entre versiones: los escenarios
    cambian. La regla es `mergeable`: arranca, sin hallazgos abiertos de
    pérdida de datos, seguridad, regresión ni roto, evaluado limpio, sin
@@ -126,9 +131,10 @@ usuario diga.
    - `mergeable` y `git rev-parse HEAD` = `commit_evaluado`. Con `merge: pr`
      (por defecto): abre el PR con `pasan/total` y los fallos abiertos, y no
      etiquetes hasta que se mergee; el tag `fabrica/vN` va después sobre ese
-     commit. Solo si el PR choca con la principal, mézclala ahora: corre
-     `verificacion` y los guiones sobre la mezcla, no relances `build.js`, y di en
-     el PR que es posterior al commit evaluado. Si chocan `.fabrica/notas.md` o
+     commit. Solo si choca con la principal (en el PR, o al mergear tú con
+     `merge: auto`), mézclala ahora: corre `verificacion` y los guiones sobre la
+     mezcla, arregla ahí lo que salga rojo, no relances `build.js`, y di en el PR o
+     en el tag que es posterior al commit evaluado. Si chocan `.fabrica/notas.md` o
      `.fabrica/arreglos.md` de dos campañas, se quedan las dos partes: solo
      crecen. Con `merge: auto` o en repo personal: mergea a la principal y
      etiqueta `fabrica/vN` sobre ese commit exacto, con `pasan/total` y los

@@ -242,8 +242,8 @@ bloque_con() { # campana.md texto → el bloque de código que lo contiene, con 
 
 chk_mezcla() { # skill-dir
   local sk="$1" tiene sacar forma r malo=0 plan
-  tiene="$(bloque_con "$sk/campana.md" '--oneline HEAD --not')"
-  sacar="$(bloque_con "$sk/campana.md" 'git branch archivo/')"
+  tiene="$(bloque_con "$sk/campana.md" '--no-merges --oneline HEAD')"
+  sacar="$(bloque_con "$sk/campana.md" 'PUNTA=archivo/')"
   if [ -z "$tiene" ] || [ -z "$sacar" ]; then echo "campana.md perdió el comando que mira si hay plan o la receta que saca la mezcla"; return 1; fi
   local -x GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@exo.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@exo.invalid
   for forma in en_la_rama por_una_tarea; do
@@ -254,6 +254,12 @@ chk_mezcla() { # skill-dir
     git -C "$r" update-ref refs/remotes/origin/principal principal
     git -C "$r" checkout -q -b version
     [ -z "$(cd "$r" && bash -c "$tiene")" ] || { echo "$forma: dice que hay plan en una rama nueva"; malo=1; }
+    # Sin plan propio, una mezcla que trae el de otra campaña tampoco cuenta.
+    git -C "$r" checkout -q -b ajena; echo ajeno >"$r/.fabrica/plan-v1.json"; git -C "$r" commit -qam ajeno
+    git -C "$r" checkout -q -b sinplan version; echo y >"$r/otro"; git -C "$r" add otro; git -C "$r" commit -qm otro
+    git -C "$r" update-ref refs/remotes/origin/principal ajena; git -C "$r" merge -q --no-edit ajena
+    [ -z "$(cd "$r" && bash -c "$tiene")" ] || { echo "$forma: toma por propio el plan que trajo una mezcla"; malo=1; }
+    git -C "$r" update-ref refs/remotes/origin/principal principal; git -C "$r" checkout -q version
     echo nuevo >"$r/.fabrica/plan-v1.json"; git -C "$r" commit -qam plan; plan="$(git -C "$r" rev-parse HEAD)"
     git -C "$r" checkout -q principal; echo b >"$r/congelado"; git -C "$r" commit -qam "cambia la principal"
     git -C "$r" update-ref refs/remotes/origin/principal principal
@@ -265,11 +271,15 @@ chk_mezcla() { # skill-dir
     git -C "$r" merge -q --no-edit "$([ "$forma" = en_la_rama ] && echo principal || echo version)"
     echo x >"$r/producto"; git -C "$r" add -A; git -C "$r" commit -qm trabajo
     [ "$forma" = en_la_rama ] || { git -C "$r" checkout -q version; git -C "$r" merge -q --no-edit tarea; }
-    [ -n "$(cd "$r" && bash -c "$tiene")" ] || { echo "$forma: no ve el plan tras la mezcla"; malo=1; }
+    [ -n "$(cd "$r/.fabrica" && bash -c "$tiene")" ] || { echo "$forma: no ve el plan tras la mezcla"; malo=1; }
     (cd "$r" && bash -ec "$sacar") >"$r.log" 2>&1 || { echo "$forma: la receta falla: $(tail -1 "$r.log")"; malo=1; }
     if [ "$(git -C "$r" diff --name-only "$plan" HEAD)" != producto ] || ! git -C "$r" merge-base --is-ancestor "$plan" HEAD; then
       echo "$forma: tras sacar la mezcla no quedan el plan y el trabajo, y nada más: $(git -C "$r" log --format=%s | tr '\n' ',')"; malo=1
     fi
+    # La segunda vez no puede partir del archivo de la primera: perdería lo hecho entre medias.
+    echo z >"$r/segundo"; git -C "$r" add segundo; git -C "$r" commit -qm segundo; git -C "$r" merge -q --no-edit principal
+    (cd "$r" && bash -c "$sacar") >"$r.log" 2>&1
+    [ "$(git -C "$r" diff --name-only "$plan" HEAD | tr '\n' ' ')" = 'producto segundo ' ] || { echo "$forma: la receta por segunda vez pierde trabajo o deja la mezcla"; malo=1; }
   done
   [ "$malo" = 0 ]
 }
@@ -325,8 +335,12 @@ mutante sin_linea_jq_en_campana chk_cadena "$M" 'perdió el comando jq'
 
 M="$(copia_skill)"
 # shellcheck disable=SC2016 # el $PLAN y el $( son literales de la receta
-sed -i '/^   git reset --keep \$PLAN$/d; s/^   git cherry-pick \$(.*/   M=$(git rev-list --merges -1 HEAD); git rebase --onto $M^ $M/' "$M/campana.md"
+sed -i 's/ && git reset --keep "\$PLAN" &&$//; s/^     git cherry-pick \$(.*/   M=$(git rev-list --merges -1 HEAD); git rebase --onto $M^ $M/' "$M/campana.md"
 mutante receta_con_rebase_onto chk_mezcla "$M" 'por_una_tarea: tras sacar la mezcla'
+
+M="$(copia_skill)"
+sed -i 's/^   PUNTA=.*/   PUNTA=archivo\/<rama>/; s/ && git reset --keep/; git reset --keep/' "$M/campana.md"
+mutante receta_con_archivo_fijo chk_mezcla "$M" 'por segunda vez'
 
 printf '\n%d pass, %d fail\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -104,12 +104,12 @@ check contraste_lleva_mas_simple '["v",0]' "$(jq -c '.result.contraste | [.mas_s
 jq -nc '{"scout:fuera": {hallazgos: [
   {nombre: "con", veredicto: "adoptar", coste: "3 deps, 2 MB, un 10 %, reversible sí"},
   {nombre: "sin", veredicto: "adoptar"}, {nombre: "vacio", veredicto: "adoptar", coste: " "},
-  {nombre: "sindato", veredicto: "adoptar", coste: "Sin dato."}, {nombre: "otro", veredicto: "inspirarse"}]},
+  {nombre: "sindato", veredicto: "adoptar", coste: "Sin  dato: no lo miré"}, {nombre: "na", veredicto: "adoptar", coste: "N/A"}, {nombre: "parcial", veredicto: "adoptar", coste: "sin dato de tamaño; 3 deps"}, {nombre: "otro", veredicto: "inspirarse"}]},
   "scout:repo": {hallazgos: []}}' >"$TMP/guion-coste.json"
 sandbox "$WF" plan.js "$TMP/coste.json" --args "$ARGS_PLAN" --guion "$TMP/guion-coste.json"
-check planner_recibe_adoptar_solo_con_coste '[["con","adoptar","3 deps, 2 MB, un 10 %, reversible sí"],["sin",false],["vacio",false],["sindato",false],["otro","inspirarse",null]]' \
+check planner_recibe_adoptar_solo_con_coste '[["con","adoptar","3 deps, 2 MB, un 10 %, reversible sí"],["sin",false],["vacio",false],["sindato",false],["na",false],["parcial","adoptar","sin dato de tamaño; 3 deps"],["otro","inspirarse",null]]' \
   "$(jq -c '.prompts[] | select(.label == "planner") | .prompt | capture("Prior art:\n(?<j>\\[.*?\n\\])"; "m").j | fromjson
-    | map(if (.nombre | IN("sin", "vacio", "sindato")) then [.nombre, .veredicto == "adoptar"] else [.nombre, .veredicto, .coste] end)' "$TMP/coste.json")"
+    | map(if (.nombre | IN("sin", "vacio", "sindato", "na")) then [.nombre, .veredicto == "adoptar"] else [.nombre, .veredicto, .coste] end)' "$TMP/coste.json")"
 
 # --- build.js
 sandbox "$WF" build.js "$TMP/verde.json" --args "$ARGS_BUILD" --guion "$DATA/build-verde.json"; rc=$?

@@ -186,7 +186,7 @@ const scouts = await parallel(SCOUTS.map(s => () =>
   agent(`${s.prompt}\n\n${contexto}\n\nDevuelve como mucho ${s.max} hallazgos, los más útiles primero. Distingue lo que leíste de lo que supones.\n\n${LIMITES}`,
     { label: `scout:${s.key}`, phase: 'Prior art', schema: PRIOR_ART, model: MODELOS.scout, effort: 'low' })))
 // Un `adoptar` sin coste no es un veredicto: el planner no podría distinguir la opción simple de la sobredimensionada.
-const sinCoste = h => h.veredicto === 'adoptar' && /^\W*(sin dato)?\W*$/i.test(h.coste || '')
+const sinCoste = h => h.veredicto === 'adoptar' && /^\W*(sin\s+datos?\b[^,;]*|n\/?a|desconocid[oa])?\W*$/i.test(h.coste || '')
 const hallazgos = scouts.filter(Boolean).flatMap(r => r.hallazgos)
   .map(h => (sinCoste(h) ? { ...h, veredicto: 'sin veredicto: decía adoptar y no trae el coste' } : h))
 if (scouts.some(r => !r)) log('Prior art: algún scout no devolvió resultado; el plan sale con lo que hay')
