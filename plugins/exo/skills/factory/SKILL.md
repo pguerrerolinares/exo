@@ -139,8 +139,9 @@ Prompts en `agentes.md`.
    paquete que aquí no existen) recibe el brief y el diff en un fichero. El
    evaluador recibe `## Aceptación`. Ninguno recibe tu conversación.
 6. **Arregla tú** los Critical/Important y los escenarios que fallan, y
-   re-corre sus tests. De los Minor, los que cuesten una línea; el resto, y
-   lo que el reviewer no pudo juzgar, al informe. Cada punto de la
+   re-corre sus tests. De los Minor, los que cuesten una línea y lo que
+   sobra (se quita, o se queda con un Ruling); el resto, y lo que el reviewer
+   no pudo juzgar, al informe. Cada punto de la
    «Impresión» del evaluador se decide: defecto de este cambio (se arregla),
    defecto que ya estaba (issue) o gusto (informe). Si el fix cambia lógica
    más allá de lo señalado, el mismo reviewer revisa ese segundo diff; el
