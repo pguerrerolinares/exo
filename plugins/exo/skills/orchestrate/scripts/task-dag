@@ -154,8 +154,8 @@ awk -v nodeps="$nodeps" "$awk_ids"'
   /^```/ { infence = !infence; next }
   infence { next }
   (id = id_encabezado($0)) != "" {
-    sec = ""
-    if (cur && es_subtarea(id, nivel($0), ids[cur], niv)) { madre[id] = ids[cur]; next }
+    sec = ""; ensub = 0
+    if (cur && es_subtarea(id, nivel($0), ids[cur], niv)) { madre[id] = ids[cur]; ensub = 1; next }
     if (id in idx) dupid = id
     n++; ids[n] = id; idx[id] = n; hasfiles[n] = 0; nf[n] = 0
     cur = n; niv = nivel($0)
@@ -185,18 +185,21 @@ awk -v nodeps="$nodeps" "$awk_ids"'
     while (match(l, /@Task[ \t]+/)) {
       l = substr(l, RSTART + RLENGTH)
       m = id_inicial(l)
-      if (m != "") { nd[cur]++; dep[cur, nd[cur]] = m; got = 1 }
+      if (m != "") { nd[cur]++; dep[cur, nd[cur]] = m; desub[cur, nd[cur]] = ensub; got = 1 }
     }
     if (!got) badcons[cur] = 1
   }
   function json_id(id) { return id ~ /^(0|[1-9][0-9]*)$/ ? id : "\"" id "\"" }
-  # `@Task 7a` (subtarea) pasa a su madre; si la consume la propia madre, no es dependencia.
-  function resuelve_subtareas(   i, d, k, m) {
+  # `@Task 7a` (subtarea) pasa a su madre. Entre una madre y sus subtareas no hay dependencia,
+  # en ningún sentido; el autoconsumo es solo el que declara la tarea sobre su propio ID.
+  function resuelve_subtareas(   i, d, k, m, s) {
     for (i = 1; i <= n; i++) {
       k = 0
       for (d = 1; d <= nd[i]; d++) {
         m = dep[i, d]
-        if (!(m in idx) && (m in madre)) { m = madre[m]; if (m == ids[i]) continue }
+        s = desub[i, d]
+        if (!(m in idx) && (m in madre)) { m = madre[m]; s = 1 }
+        if (s && m == ids[i]) continue
         dep[i, ++k] = m
       }
       nd[i] = k

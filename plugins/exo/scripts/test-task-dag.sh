@@ -86,6 +86,7 @@ check_plan encabezado_sin_id_no_es_tarea "# P\n\n### Task Overview\n\nprosa\n\n#
 # la subtarea aporta sus Files a la madre (Task 8 pisa `b`, que solo declara 7a) y consumirla es consumir a la madre
 check_plan subtarea_en_su_madre "# P\n\n### Task 7: a${F}a\`\n\n#### Task 7a: s${F}b\`\n\n#### Task 7b: t\n\n**Interfaces:**\n- Consumes: x @Task 7a\n\n### Task 8: c${F}b\`\n\n### Task 9: d${F}d\`\n\n**Interfaces:**\n- Consumes: x @Task 7a\n" \
   '{"olas":[[7],[8,9]],"avisos":[]}'
+check_plan subtarea_consume_a_su_madre "# P\\n\\n### Task 7: a${F}a\\`\\n\\n#### Task 7a: s\\n\\n**Interfaces:**\\n- Consumes: x @Task 7\\n" '{"olas":[[7]],"avisos":[]}'
 
 # json_valido en todas las fixtures + plan sin tareas
 ok=1
