@@ -27,12 +27,12 @@ static PS_ENV: LazyLock<Regex> = LazyLock::new(|| {
 /// Filtros que solo dejan pasar nombres o un recuento, nunca un valor.
 static SOLO_NOMBRES: LazyLock<Regex> = LazyLock::new(|| {
     re(
-        r#"^\s*(?:wc\b|grep\s(?:.*\s)?-[a-zA-Z]*[cq]|cut\s(?:.*\s)?-d\s*['"]?=['"]?\s(?:.*\s)?-f\s*1(?:\s|$)|sed\s.*=\.\*/|awk\s.*-F\s*['"]?=.*print\s*\S?1\b)"#,
+        r#"^\s*(?:wc\b|grep\s(?:.*\s)?-[a-zA-Z]*[cq]|cut\s(?:.*\s)?-d\s*['"]?=['"]?\s(?:.*\s)?-f\s*1(?:['"\s]|$)|cut\s(?:.*\s)?-f\s*1\s(?:.*\s)?-d\s*['"]?=|sed\s.*s/[^/]*=\.\*/|awk\s.*-F\s*['"]?=.*print\s*\S?1\s*\})"#,
     )
 });
 
 /// `| grep NOMBRE`: es la forma normal de mirar una variable y no lista el entorno.
-static GREP: LazyLock<Regex> = LazyLock::new(|| re(r"^\s*[ef]?grep\s(.*)$"));
+static GREP: LazyLock<Regex> = LazyLock::new(|| re(r"^\s*(?:[ef]?grep|rg)\s(.*)$"));
 static INVIERTE: LazyLock<Regex> =
     LazyLock::new(|| re(r"(?:^|\s)(?:-[a-zA-Z]*v[a-zA-Z]*|--invert-match)(?:\s|$)"));
 static NOMBRE: LazyLock<Regex> = LazyLock::new(|| re(r"(?:^|[^-\w])\w*[A-Za-z]\w"));
@@ -46,6 +46,8 @@ fn elige_por_nombre(seg: &str) -> bool {
         !INVIERTE.is_match(&c[1]) && NOMBRE.is_match(&c[1]) && !CREDENCIAL.is_match(&c[1])
     })
 }
+
+static VARIABLE: LazyLock<Regex> = LazyLock::new(|| re(r"^\$(?:\w+|\{\w+\})$"));
 
 struct Segmento {
     texto: String,
@@ -66,7 +68,7 @@ fn hasta_el_siguiente(c: &[char]) -> String {
 }
 
 /// Parte en comandos. No lo son la etiqueta de un `case` (`env) …`: un `)` sin su `(`) ni el
-/// argumento de una llamada (`Counter(set)`, Python que recibe un heredoc por ssh).
+/// argumento de una llamada (`Counter(set)`, Python que recibe un heredoc por ssh) o un array.
 fn segmentos(s: &str) -> Vec<Segmento> {
     let c: Vec<char> = s.chars().collect();
     let (mut out, mut buf, mut abiertos) = (vec![], String::new(), 0usize);
@@ -95,7 +97,7 @@ fn segmentos(s: &str) -> Vec<Segmento> {
                 entero: hasta_el_siguiente(&c[desde..]),
             });
         }
-        llamada = c[i] == '(' && i > 0 && (c[i - 1].is_alphanumeric() || c[i - 1] == '_');
+        llamada = c[i] == '(' && i > 0 && (c[i - 1].is_alphanumeric() || "_=".contains(c[i - 1]));
         i += if doble { 2 } else { 1 };
         desde = i;
     }
@@ -112,17 +114,47 @@ fn vacio(a: &[&str]) -> bool {
     a.iter().all(|x| *x == MARCADOR)
 }
 
+/// `export $V` con V vacía es la misma fuga en dos pasos. En `env $V` no se mira: V suele ser
+/// el comando.
+fn vacio_o_variable(a: &[&str]) -> bool {
+    a.iter().all(|x| *x == MARCADOR || VARIABLE.is_match(x))
+}
+
+/// El último argumento es `env`, y no lo que mira otro comando (`ls env`, `which env`).
+fn acaba_en_env(a: &[&str]) -> bool {
+    matches!(a, [.., previo, x] if es_env(x)
+        && !matches!(*previo, "ls" | "cat" | "which" | "type" | "-v" | "cd" | "rm" | "stat"))
+}
+
+/// Salta lo que va delante del comando: asignaciones, envoltorios y sus opciones.
+fn sin_envoltorios<'a, 'b>(mut t: &'b [&'a str]) -> &'b [&'a str] {
+    while let Some((x, resto)) = t.split_first() {
+        t = match *x {
+            "sudo" => match resto {
+                ["-u" | "-g", _, r @ ..] => r,
+                [o, r @ ..] if o.starts_with('-') => r,
+                _ => resto,
+            },
+            "timeout" => {
+                let i = resto.iter().position(|x| !x.starts_with('-'));
+                i.map_or(&[], |i| &resto[i + 1..])
+            }
+            "env" => return t,
+            x if x == "builtin" || ENVOLTORIOS.contains(&x) || ASIGNACION.is_match(x) => resto,
+            _ => return t,
+        };
+    }
+    t
+}
+
 fn es_env(x: &str) -> bool {
     matches!(x.trim_matches(['"', '\'']), "env" | "printenv")
 }
 
 /// El comando que vuelca el entorno en este segmento, si lo hay.
 fn vuelca(t: &[&str]) -> Option<&'static str> {
-    let i = t.iter().position(|x| {
-        !ASIGNACION.is_match(x) && (*x == "env" || !ENVOLTORIOS.contains(x)) && *x != "builtin"
-    })?;
-    let a = &t[i + 1..];
-    let cmd = t[i].trim_matches(['"', '\'']);
+    let (cmd, a) = sin_envoltorios(t).split_first()?;
+    let cmd = cmd.trim_matches(['"', '\'']);
     match cmd.rsplit('/').next().unwrap_or(cmd) {
         "env" => {
             let mut j = 0;
@@ -149,9 +181,9 @@ fn vuelca(t: &[&str]) -> Option<&'static str> {
             .then_some("printenv"),
         "export" => {
             let a: Vec<&str> = a.iter().copied().filter(|x| *x != "-p").collect();
-            vacio(&a).then_some("export")
+            vacio_o_variable(&a).then_some("export")
         }
-        "set" => vacio(a).then_some("set"),
+        "set" => vacio_o_variable(a).then_some("set"),
         "declare" | "typeset" => a
             .iter()
             .all(|x| matches!(*x, "-p" | "-x" | "-px" | "-xp"))
@@ -161,12 +193,18 @@ fn vuelca(t: &[&str]) -> Option<&'static str> {
             .any(|x| PROC_ENVIRON.is_match(x))
             .then_some("/proc/<pid>/environ"),
         // El entorno de un contenedor o de otra máquina lleva las mismas claves.
-        "docker" | "podman" | "kubectl" | "docker-compose" => (a.last().is_some_and(|x| es_env(x))
-            && a.iter().any(|x| matches!(*x, "exec" | "run")))
-        .then_some("env"),
-        "ssh" => (a.len() > 1 && a.last().is_some_and(|x| es_env(x))).then_some("env"),
+        "docker" | "podman" | "kubectl" | "docker-compose" => {
+            (acaba_en_env(a) && a.iter().any(|x| matches!(*x, "exec" | "run"))).then_some("env")
+        }
+        "ssh" => acaba_en_env(a).then_some("env"),
         "sh" | "bash" | "zsh" | "dash" => match a {
-            [.., c, x] if c.starts_with('-') && c.ends_with('c') && es_env(x) => Some("env"),
+            [.., c, x]
+                if c.starts_with('-')
+                    && c.ends_with('c')
+                    && (es_env(x) || matches!(x.trim_matches(['"', '\'']), "set" | "export")) =>
+            {
+                Some("env")
+            }
             _ => None,
         },
         _ => None,

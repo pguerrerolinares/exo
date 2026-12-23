@@ -69,7 +69,9 @@ lo hizo 41 veces). Nada más lanzarlo:
 2. `detach_session`: deja de avisarte y de archivarse contigo. No tiene vuelta
    atrás.
 3. Espera su PR en segundo plano, sin sondear a mano:
-   `until gh pr list --head <rama> --state all --json number --jq '.[].number' | grep .; do sleep 120; done`
+   `for i in $(seq 180); do gh pr list --head <rama> --state all --json number --jq '.[].number' | grep . && break; sleep 120; done`.
+   Tiene tope (6 h): si acaba sin número, mira la sesión con `get_session`.
+   Su brief dice que no renombre la rama, o esta espera no la encuentra.
 
 Díselo al usuario al lanzarlo: si esa sesión se bloquea o pregunta algo, lo
 verá en su barra lateral, no por ti. Los lotes de carril pequeño no se
@@ -88,7 +90,8 @@ La nota de una hija es un dato por comprobar, no un hecho. Antes de contarla:
   Dice por PR si está abierto, sobre la principal, con la CI en verde, sin
   commits sin subir y sin conflictos con los anteriores. Los limpios van
   primero; a la hija que tendrá que adaptarse, avísala con el orden y qué
-  conservar.
+  conservar. `--sin-ci <n>` solo para el PR del que has comprobado que su CI
+  no cubre esas rutas, no para uno que aún no ha arrancado.
 - **El cuerpo y los ficheros** de cada PR los lees tú: el script no juzga si
   hace lo pedido ni si se salió de su frontera.
 - **El árbol combinado**: que no haya conflictos solo dice que los textos

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# tanda check [--sin-ci] <n>...     ¿se pueden mergear estos PR, en este orden?
-# tanda merge [--sin-ci] --base <sha> --arbol <sha> <n>:<sha>...
-#                                   los mergea en ese orden y para al primer fallo
+# tanda check [--sin-ci <n>]... <n>...   ¿se pueden mergear estos PR, en este orden?
+# tanda merge [--sin-ci <n>]... --base <sha> --arbol <sha> <n>:<sha>...
+#                                        los mergea en ese orden y para al primer fallo
 #
 # `check` no toca nada: por PR mira estado, base, CI y trabajo sin subir en su worktree, y los
 # combina con `git merge-tree` sobre la principal remota. Si todo está bien imprime el commit
@@ -9,34 +9,43 @@
 # `merge` exige esos sha. Si la protección de rama pide la rama al día, la actualiza, comprueba
 # que el commit nuevo es solo ese merge y espera su CI. Al final compara con el árbol de `check`.
 #
-# Un PR sin ningún check no pasa: puede que la CI aún no haya arrancado. `--sin-ci` lo acepta
-# cuando ya se sabe que el repo no tiene CI o que no cubre esas rutas. Un fichero sin commitear
+# Un PR sin ningún check no pasa: puede que la CI aún no haya arrancado. `--sin-ci <n>`
+# lo acepta en ese PR cuando ya se sabe que no la tiene o que no cubre sus rutas. Un fichero sin commitear
 # en el worktree solo avisa; un commit sin subir bloquea, porque el PR está incompleto.
 #
 # Exit 0 bien, 1 algo no está listo o se paró, 2 uso o entorno. Corre en el repo de los PR.
-# TANDA_PAUSA (10) segundos entre consultas; TANDA_MAX (2400) segundos de espera por PR.
+# TANDA_PAUSA (10) segundos entre consultas; TANDA_MAX (2400) segundos de espera por PR;
+# TANDA_GRACIA (180) segundos que se espera a un PR bloqueado con la CI ya en verde.
 set -uo pipefail
 
 die() { printf 'tanda: %s\n' "$1" >&2; exit 2; }
 g() { git -c core.quotePath=false -c user.name=tanda -c user.email=tanda@localhost "$@"; }
 
-SIN_CI=0
-PAUSA="${TANDA_PAUSA:-10}"; MAX="${TANDA_MAX:-2400}"
-case "$PAUSA$MAX" in *[!0-9]*) die "TANDA_PAUSA y TANDA_MAX son segundos enteros" ;; esac
+SIN_CI=" "
+PAUSA="${TANDA_PAUSA:-10}"; MAX="${TANDA_MAX:-2400}"; GRACIA="${TANDA_GRACIA:-180}"
+case "$PAUSA$MAX$GRACIA" in *[!0-9]*) die "TANDA_PAUSA, TANDA_MAX y TANDA_GRACIA son segundos enteros" ;; esac
+
+exenta() { case "$1" in ''|*[!0-9]*) die "--sin-ci pide un número de PR" ;; esac; SIN_CI="$SIN_CI$1 "; }
 
 entorno() {
   command -v gh >/dev/null || die "falta gh"
   git rev-parse --git-dir >/dev/null 2>&1 || die "fuera de un repo git"
   g merge-tree --write-tree HEAD HEAD >/dev/null 2>&1 || die "git merge-tree --write-tree pide git 2.38 o más"
-  PRINCIPAL="$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)" || die "gh no lee el repo"
+  local l merge_ok
+  l="$(gh repo view --json defaultBranchRef,mergeCommitAllowed --jq '.defaultBranchRef.name+" "+(.mergeCommitAllowed|tostring)')" || die "gh no lee el repo"
+  read -r PRINCIPAL merge_ok <<< "$l"
   [ -n "$PRINCIPAL" ] || die "gh no dice cuál es la rama principal"
-  trae
+  [ "$merge_ok" != false ] || die "este repo no admite merge commits y tanda solo sabe mergear así: mergea a mano"
+  # Con permisos de admin GitHub deja saltarse «rama al día»: se exige aquí. Sin ellos la API
+  # no contesta y lo impone el servidor.
+  ESTRICTA="$(gh api "repos/{owner}/{repo}/branches/$PRINCIPAL/protection/required_status_checks" --jq .strict 2>/dev/null)" || ESTRICTA=""
+  trae || die "no puedo traer origin/$PRINCIPAL"
 }
 
 # trae: refresca la principal remota y deja su sha en PUNTA.
 trae() {
-  g fetch -q origin "+refs/heads/$PRINCIPAL:refs/remotes/origin/$PRINCIPAL" || die "git fetch falló"
-  PUNTA="$(g rev-parse "refs/remotes/origin/$PRINCIPAL")" || die "sin origin/$PRINCIPAL"
+  g fetch -q origin "+refs/heads/$PRINCIPAL:refs/remotes/origin/$PRINCIPAL" \
+    && PUNTA="$(g rev-parse "refs/remotes/origin/$PRINCIPAL")"
 }
 
 # lee_pr <n>: ESTADO DRAFT BASE SHA RAMA MERGE. Falla si gh no contesta.
@@ -58,7 +67,7 @@ lee_ci() {
   elif printf '%s\n' "$out" | grep -E '^pending ' >/dev/null; then CI=pendiente
   elif [ -n "$out" ]; then CI=verde
   elif [ "$rc" -eq 0 ] || grep -i 'no checks reported' "$err" >/dev/null; then
-    CI=ninguna; [ "$SIN_CI" -eq 0 ] || CI=verde
+    CI=ninguna; case "$SIN_CI" in *" $1 "*) CI=verde ;; esac
   else CI=error; ROJOS="$(head -n 1 "$err")"; fi
   rm -f "$err"
 }
@@ -68,22 +77,35 @@ trae_pr() { # <n> <sha>
   g cat-file -e "$2^{commit}" 2>/dev/null
 }
 
-# worktree_de <rama>: ruta del worktree local que tiene esa rama, si lo hay.
-worktree_de() {
-  local l w=""
+# locales <rama> <sha>: por worktree con esa rama, «sucio <n> <ruta>»; por cada copia local con
+# commits que no están en ningún remoto, «delante <n> <dónde>». Mira la rama y los worktrees en
+# detached HEAD que parten de <sha>.
+locales() {
+  local l w="" h="" n
   while IFS= read -r l; do
     case "$l" in
       "worktree "*) w="${l#worktree }" ;;
-      "branch refs/heads/$1") printf '%s\n' "$w"; return ;;
+      "HEAD "*) h="${l#HEAD }" ;;
+      "branch refs/heads/$1")
+        n="$(git -C "$w" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+        [ "$n" = 0 ] || echo "sucio $n $w" ;;
+      detached)
+        if [ "$h" != "$2" ] && g merge-base --is-ancestor "$2" "$h" 2>/dev/null; then
+          n="$(g rev-list --count "$h" --not --remotes)"
+          [ "$n" = 0 ] || echo "delante $n $w"
+        fi ;;
     esac
   done < <(git worktree list --porcelain)
+  if g show-ref -q --verify "refs/heads/$1"; then
+    n="$(g rev-list --count "refs/heads/$1" --not --remotes)"
+    [ "$n" = 0 ] || echo "delante $n la rama local $1"
+  fi
 }
 
 cmd_check() {
-  [ "${1:-}" != --sin-ci ] || { SIN_CI=1; shift; }
-  [ $# -gt 0 ] || die "uso: tanda check [--sin-ci] <n>..."
-  local n mal=0 comb arbol lista="" w sucio delante pega flag=""
-  [ "$SIN_CI" -eq 0 ] || flag=" --sin-ci"
+  local n mal=0 comb arbol lista="" que cuantos donde pega flag=""
+  while [ "${1:-}" = --sin-ci ]; do exenta "${2:-}"; flag="$flag --sin-ci $2"; shift 2; done
+  [ $# -gt 0 ] || die "uso: tanda check [--sin-ci <n>]... <n>..."
   for n in "$@"; do case "$n" in ''|*[!0-9]*) die "no es un número de PR: $n" ;; esac; done
   entorno
   comb="$PUNTA"
@@ -97,23 +119,27 @@ cmd_check() {
     [ "$BASE" = "$PRINCIPAL" ] || pega="$pega; su base es $BASE (gh pr edit $n --base $PRINCIPAL)"
     case "$CI" in
       verde) ;;
-      ninguna) pega="$pega; no tiene ningún check: o aún no han arrancado o su CI no cubre esas rutas (entonces, --sin-ci)" ;;
+      ninguna) pega="$pega; no tiene ningún check: o aún no han arrancado o su CI no cubre esas rutas (entonces, --sin-ci $n)" ;;
       *) pega="$pega; CI $CI${ROJOS:+ ($ROJOS)}" ;;
     esac
-    w="$(worktree_de "$RAMA")"
-    if [ -n "$w" ]; then
-      sucio="$(git -C "$w" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
-      delante="$(git -C "$w" log --oneline HEAD --not --remotes 2>/dev/null | wc -l | tr -d ' ')"
-      [ "$sucio" = 0 ] || echo "aviso $n: $sucio ficheros sin commitear en $w"
-      [ "$delante" = 0 ] || pega="$pega; $delante commits sin subir en $w"
+    if [ "$MERGE" = BLOCKED ] && [ "$CI" = verde ]; then
+      pega="$pega; GitHub lo bloquea con la CI en verde: falta una aprobación o un check obligatorio que no ha informado"
     fi
     if ! trae_pr "$n" "$SHA"; then
       pega="$pega; no puedo traer su commit $SHA"
+    elif g merge-base --is-ancestor "$SHA" "$comb"; then
+      pega="$pega; ya está dentro de la principal o de un PR anterior de la lista: ponlo antes o quítalo"
     elif arbol="$(g merge-tree --write-tree --name-only --no-messages "$comb" "$SHA")"; then
       comb="$(g commit-tree "$arbol" -p "$comb" -p "$SHA" -m "tanda: combinado con #$n")" || die "git commit-tree falló"
     else
       pega="$pega; conflicto en $(printf '%s\n' "$arbol" | sed 1d | paste -sd, -)"
     fi
+    while read -r que cuantos donde; do
+      case "$que" in
+        sucio) echo "aviso $n: $cuantos ficheros sin commitear en $donde" ;;
+        delante) pega="$pega; $cuantos commits sin subir en $donde" ;;
+      esac
+    done < <(locales "$RAMA" "$SHA")
     if [ -n "$pega" ]; then mal=1; echo "NO $n $SHA${pega/;/:}"; else echo "OK $n $SHA"; fi
     lista="$lista $n:$SHA"
   done
@@ -136,7 +162,7 @@ al_dia() {
   arbol="$(g merge-tree --write-tree "$PUNTA" "$ESPERADO")" || para "$n" "conflicto con $PRINCIPAL al ponerlo al día"
   echo "$n: pide la rama al día, la actualizo"
   gh pr update-branch "$n" >/dev/null || para "$n" "gh pr update-branch falló"
-  while lee_pr "$n" && [ "$SHA" = "$ESPERADO" ]; do
+  until lee_pr "$n" && [ "$SHA" != "$ESPERADO" ]; do
     [ $((SECONDS - t0)) -lt "$MAX" ] || para "$n" "la rama no se actualiza"
     sleep "$PAUSA"
   done
@@ -149,18 +175,29 @@ al_dia() {
 
 # espera_listo <n>: vuelve cuando se puede mergear ESPERADO; para si algo cambió o falló.
 espera_listo() {
-  local n="$1" t0=$SECONDS dicho=""
+  local n="$1" t0=$SECONDS dicho="" fallos=0 bloq=""
   while :; do
-    lee_pr "$n" || para "$n" "gh no lo lee"
+    if ! lee_pr "$n"; then
+      fallos=$((fallos+1)); [ "$fallos" -lt 5 ] || para "$n" "gh no lo lee tras $fallos intentos"
+      sleep "$PAUSA"; continue
+    fi
+    fallos=0
     [ "$ESTADO" = OPEN ] || para "$n" "está $ESTADO"
     [ "$DRAFT" = false ] || para "$n" "es borrador"
     [ "$BASE" = "$PRINCIPAL" ] || para "$n" "su base es $BASE"
     [ "$SHA" = "$ESPERADO" ] || para "$n" "su commit es $SHA y se verificó $ESPERADO"
     lee_ci "$n"
     [ "$CI" != roja ] || para "$n" "CI roja ($ROJOS)"
+    [ "$MERGE" != DIRTY ] || para "$n" "tiene conflictos"
+    # Si ya lleva la punta, un BEHIND es GitHub sin recalcular: se espera.
+    if { [ "$MERGE" = BEHIND ] || [ "$ESTRICTA" = true ]; } && ! g merge-base --is-ancestor "$PUNTA" "$ESPERADO"; then
+      al_dia "$n"; t0=$SECONDS; continue
+    fi
+    if [ "$MERGE" = BLOCKED ] && [ "$CI" = verde ]; then
+      bloq="${bloq:-$SECONDS}"
+      [ $((SECONDS - bloq)) -lt "$GRACIA" ] || para "$n" "GitHub lo bloquea con la CI en verde: falta una aprobación o un check obligatorio que no ha informado"
+    else bloq=""; fi
     case "$MERGE" in
-      DIRTY) para "$n" "tiene conflictos" ;;
-      BEHIND) al_dia "$n"; t0=$SECONDS; continue ;;
       CLEAN|UNSTABLE|HAS_HOOKS) [ "$CI" != verde ] || return 0 ;;
     esac
     [ $((SECONDS - t0)) -lt "$MAX" ] || para "$n" "sin estar listo tras ${MAX}s (merge $MERGE, CI $CI)"
@@ -174,7 +211,7 @@ cmd_merge() {
   local base="" arbol="" x n antes prs=()
   while [ $# -gt 0 ]; do
     case "$1" in
-      --sin-ci) SIN_CI=1; shift ;;
+      --sin-ci) exenta "${2:-}"; shift 2 ;;
       --base) [ $# -ge 2 ] || die "--base pide un sha"; base="$2"; shift 2 ;;
       --arbol) [ $# -ge 2 ] || die "--arbol pide un sha"; arbol="$2"; shift 2 ;;
       -*) die "opción desconocida: $1" ;;
@@ -190,10 +227,11 @@ cmd_merge() {
   for x in "${prs[@]}"; do
     n="${x%%:*}"; ESPERADO="${x##*:}"
     espera_listo "$n"
-    antes="$PUNTA"; trae
+    antes="$PUNTA"
+    trae || para "$n" "no puedo traer origin/$PRINCIPAL; no he intentado mergearlo"
     [ "$PUNTA" = "$antes" ] || para "$n" "$PRINCIPAL se ha movido a $PUNTA"
     gh pr merge "$n" --merge --match-head-commit "$ESPERADO" >/dev/null || para "$n" "gh pr merge falló"
-    trae
+    trae || para "$n" "mergeado según gh, pero no puedo traer origin/$PRINCIPAL para comprobarlo"
     [ "$(g rev-parse "$PUNTA^1" "$PUNTA^2" 2>/dev/null)" = "$antes"$'\n'"$ESPERADO" ] \
       || para "$n" "la punta $PUNTA no es el merge de $ESPERADO sobre $antes: mira si entró"
     HECHOS="${HECHOS:+$HECHOS }$n"
@@ -210,5 +248,5 @@ cmd_merge() {
 case "${1:-}" in
   check) shift; cmd_check "$@" ;;
   merge) shift; cmd_merge "$@" ;;
-  *) die "uso: tanda check [--sin-ci] <n>... | tanda merge [--sin-ci] --base <sha> --arbol <sha> <n>:<sha>..." ;;
+  *) die "uso: tanda check [--sin-ci <n>]... <n>... | tanda merge [--sin-ci <n>]... --base <sha> --arbol <sha> <n>:<sha>..." ;;
 esac
