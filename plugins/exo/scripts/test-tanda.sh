@@ -28,7 +28,7 @@ n="$3"; d="$FAKE/$n"
 [ -d "$d" ] || { echo "no existe" >&2; exit 1; }
 r="$(cat "$d/rama")"
 case "$2" in
-  view) echo "$(cat "$d/state") $(cat "$d/draft") $(cat "$d/base") $(o rev-parse "$r") $r $(cat "$d/merge")" ;;
+  view) echo "hint: pista de gh" >&2; echo "$(cat "$d/state") $(cat "$d/draft") $(cat "$d/base") $(o rev-parse "$r") $r $(cat "$d/merge")" ;;
   checks)
     [ -s "$d/checks" ] || { echo "no checks reported on the '$r' branch" >&2; exit 1; }
     cat "$d/checks"
@@ -39,6 +39,9 @@ case "$2" in
     c="$(o commit-tree "$t" -p "$r" -p main -m aldia)"
     o update-ref "refs/heads/$r" "$c"; o update-ref "refs/pull/$n/head" "$c"
     echo CLEAN > "$d/merge"; touch "$FAKE/caido"
+    if [ -e "$d/semueve" ]; then
+      o update-ref refs/heads/main "$(o commit-tree main^{tree} -p main -m otro)"; echo BEHIND > "$d/merge"
+    fi
     [ ! -e "$d/cisinarrancar" ] || : > "$d/checks" ;;
   merge)
     [ "$4 $5" = "--merge --match-head-commit" ] && [ "$6" = "$(o rev-parse "$r")" ] || { echo "sha" >&2; exit 1; }
@@ -86,6 +89,7 @@ orden() { corre check "$@"; read -r -a M <<< "$(printf '%s\n' "$OUT" | sed -n 's
 nuevo; corre check 1 2
 espera "check: dos PR listos proponen el merge" 0 "mergear:   tanda merge --base "
 estado "check no mergea" ""
+case "$OUT" in *hint:*) fail "calla las pistas de gh" "$OUT" ;; *) pass "calla las pistas de gh" ;; esac
 orden 1 2; corre "${M[@]}"
 espera "merge: la orden que imprime check funciona tal cual" 0 "es el árbol comprobado"
 estado "merge: entran los dos" 12
@@ -128,6 +132,9 @@ espera "check: commits sin subir en un worktree en detached HEAD" 1 "1 commits s
 nuevo; G checkout -q ra; echo x > c; G commit -qam x; G checkout -q --detach origin/main; corre check 1
 espera "check: rama local adelantada sin worktree" 1 "sin subir en la rama local ra"
 
+nuevo; corre check 1 2; git worktree add -q --detach "$TMP/c$N" "$(printf '%s\n' "$OUT" | sed -n 's/^combinado: //p')"
+corre check 1 2; espera "check: el worktree del combinado no cuenta como trabajo sin subir" 0 "mergear:"
+
 nuevo; orden 1 2; G checkout -q rb; echo 2 > b; G commit -qam mas; G push -q origin rb rb:refs/pull/2/head; corre "${M[@]}"
 espera "merge: para si un PR cambió desde check" 1 "se verificó"
 estado "merge: lo anterior al fallo queda mergeado y lo dice" 1
@@ -152,6 +159,8 @@ estado "merge: con rama al día entran los dos" 12
 nuevo; touch "$FAKE/estricto" "$FAKE/2/cuela"; orden 1 2; corre "${M[@]}"
 espera "merge: un commit de actualización que no es solo el merge, para" 1 "no es solo el merge"
 estado "merge: ese PR no entra" 1
+nuevo; touch "$FAKE/estricto" "$FAKE/2/semueve"; orden 1 2; corre "${M[@]}"
+espera "merge: la principal se mueve mientras espera, lo dice" 1 "PARA en 2: main se ha movido"
 nuevo; touch "$FAKE/estricto" "$FAKE/desfase"; orden 1 2; corre "${M[@]}"
 espera "merge: estricta y GitHub aún dice CLEAN, la pone al día igual" 0 "2: pide la rama al día"
 nuevo; touch "$FAKE/estricto" "$FAKE/2/cisinarrancar"; orden 1 2; TANDA_MAX=1 corre "${M[@]}"

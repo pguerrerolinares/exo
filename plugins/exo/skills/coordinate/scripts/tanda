@@ -50,9 +50,14 @@ trae() {
 
 # lee_pr <n>: ESTADO DRAFT BASE SHA RAMA MERGE. Falla si gh no contesta.
 lee_pr() {
-  local l
-  l="$(gh pr view "$1" --json state,isDraft,baseRefName,headRefOid,headRefName,mergeStateStatus \
-    --jq '[.state,(.isDraft|tostring),.baseRefName,.headRefOid,.headRefName,.mergeStateStatus]|join(" ")')" || return 1
+  local l err
+  err="$(mktemp)"
+  # gh escribe pistas en stderr en cada consulta: solo se enseña si falla, y sin ellas.
+  if ! l="$(gh pr view "$1" --json state,isDraft,baseRefName,headRefOid,headRefName,mergeStateStatus \
+    --jq '[.state,(.isDraft|tostring),.baseRefName,.headRefOid,.headRefName,.mergeStateStatus]|join(" ")' 2>"$err")"; then
+    grep -vE '^(hint:|  )' "$err" >&2; rm -f "$err"; return 1
+  fi
+  rm -f "$err"
   read -r ESTADO DRAFT BASE SHA RAMA MERGE <<< "$l"
   [ -n "${MERGE:-}" ]
 }
@@ -68,7 +73,7 @@ lee_ci() {
   elif [ -n "$out" ]; then CI=verde
   elif [ "$rc" -eq 0 ] || grep -i 'no checks reported' "$err" >/dev/null; then
     CI=ninguna; case "$SIN_CI" in *" $1 "*) CI=verde ;; esac
-  else CI=error; ROJOS="$(head -n 1 "$err")"; fi
+  else CI=error; ROJOS="$(grep -vE '^(hint:|  )' "$err" | head -n 1)"; fi
   rm -f "$err"
 }
 
@@ -90,6 +95,8 @@ locales() {
         n="$(git -C "$w" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
         [ "$n" = 0 ] || echo "sucio $n $w" ;;
       detached)
+        # El worktree donde se prueba el combinado de `check` no es trabajo de nadie.
+        [ "$(g show -s --format=%ae "$h" 2>/dev/null)" != tanda@localhost ] || continue
         if [ "$h" != "$2" ] && g merge-base --is-ancestor "$2" "$h" 2>/dev/null; then
           n="$(g rev-list --count "$h" --not --remotes)"
           [ "$n" = 0 ] || echo "delante $n $w"
@@ -189,9 +196,12 @@ espera_listo() {
     lee_ci "$n"
     [ "$CI" != roja ] || para "$n" "CI roja ($ROJOS)"
     [ "$MERGE" != DIRTY ] || para "$n" "tiene conflictos"
-    # Si ya lleva la punta, un BEHIND es GitHub sin recalcular: se espera.
+    # Si ya lleva la punta, un BEHIND es que la principal se movió o GitHub sin recalcular.
     if { [ "$MERGE" = BEHIND ] || [ "$ESTRICTA" = true ]; } && ! g merge-base --is-ancestor "$PUNTA" "$ESPERADO"; then
       al_dia "$n"; t0=$SECONDS; continue
+    elif [ "$MERGE" = BEHIND ]; then
+      local vista="$PUNTA"
+      if trae && [ "$PUNTA" != "$vista" ]; then para "$n" "$PRINCIPAL se ha movido a $PUNTA: repite tanda check"; fi
     fi
     if [ "$MERGE" = BLOCKED ] && [ "$CI" = verde ]; then
       bloq="${bloq:-$SECONDS}"
