@@ -1,5 +1,6 @@
 pub mod captura;
 pub mod compromiso;
+pub mod entorno_volcado;
 pub mod estado_compartido;
 pub mod git_c;
 pub mod index;

@@ -8,8 +8,12 @@
 //! práctica recomendada (`https://u:$TOKEN@…`, `Bearer TU_API_KEY`) y con números que pasan
 //! Luhn por azar. Las líneas que la marca silenció se registran (`secretos-permitida`): la marca
 //! la escribe el propio agente. Ni la razón ni el log llevan el valor.
+//!
+//! También deniega los comandos que imprimen el entorno entero (`entorno_volcado`): `Deny` y no
+//! `Ask` porque una sesión desatendida se quedaría parada esperando la confirmación.
 
-use crate::hook::evento::{Decision, Entorno, Evento};
+use super::entorno_volcado::volcado;
+use crate::hook::evento::{Clase, Decision, Entorno, Evento};
 use crate::hook::reflex::registra;
 use crate::secretos::{Hallazgo, MARCA_PERMITE, es_prefijo, escanea};
 use serde_json::Value;
@@ -57,6 +61,17 @@ pub fn secretos(ev: &Evento, en: &Entorno) -> Decision {
     let t = texto(&tool.nombre, &tool.input);
     if t.is_empty() {
         return Decision::Allow;
+    }
+    if tool.clase == Clase::Shell
+        && let Some(que) = volcado(&t, tool.nombre == "PowerShell")
+    {
+        if !t.contains(MARCA_PERMITE) {
+            registra(en, "secretos-entorno-deny", ev, que);
+            return Decision::Deny(format!(
+                "Reflejo secretos: este comando imprime el entorno entero (`{que}`), con las claves, y la salida se queda en el transcript. Una variable: `printenv NOMBRE`. Solo los nombres: `env | cut -s -d= -f1`. Cargar un .env: `set -a; . ./.env; set +a`, no `export $(…)`, que si sale vacío lista todo. Si el usuario pidió verlo, añade `# {MARCA_PERMITE}` al comando."
+            ));
+        }
+        registra(en, "secretos-permitida", ev, que);
     }
     let e = escanea(&t);
     if e.permitidas > 0 {

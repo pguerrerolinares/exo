@@ -29,10 +29,16 @@ tiene que ver toda la tanda, y una rama más que nadie revisa.
 3. Agrupa el resto en lotes cuyos **ficheros no se pisan** (si la tanda es
    simplificar un repo entero, el reparto es un mapa de `exo:sections`). El reparto por
    ficheros manda sobre el reparto por tema. Anota qué directorios lleva cada
-   lote: es la frontera que pondrás en los briefs.
+   lote: es la frontera que pondrás en los briefs. Dos issues que tocan el
+   mismo fichero van en el mismo lote. Si un lote cambia un contrato (API,
+   esquema, formato), busca con `git grep` lo que está atado a él (cliente
+   generado, fixtures de salida real) y mételo en su frontera: si cae en la de
+   otro, no podrá dejar la CI en verde.
 4. Dimensiona por la máquina: cuánto pesa cada lote en su pico (emuladores,
    builds) y cuántos caben a la vez. Dilo en el brief («como mucho dos
    emuladores; mira antes de arrancar el tuyo»).
+5. Si el repo versiona cada PR, reserva un número por lote y ponlo en su
+   brief; el orden de merge sigue el de los números.
 
 ## 2. Lanza
 
@@ -40,13 +46,36 @@ Cada lote en su propia sesión (`start_session`, `user_asked`, `fresh`,
 worktree propio). El brief es todo el contexto que tendrá:
 
 - Qué hacer, con el skill (`exo:factory`, carril pequeño por defecto) y las
-  decisiones del usuario **citadas literalmente** («no se discute»).
+  decisiones del usuario **citadas literalmente** («no se discute»). Tu
+  interpretación va aparte y dicha como tuya, sobre todo en lo visual: una
+  issue que traduce mal lo que pidió se construye entera, en verde, y se
+  rehace.
+- Que compruebe la issue contra el código antes de adoptar el arreglo que
+  propone.
 - Primer paso: `git fetch origin` y avanzar a `origin/<principal>`.
 - Qué directorios llevan otras sesiones en marcha, para no pisarse.
 - Las reglas duras del repo que muerden en ese lote (datos de producción,
-  dispositivos, APIs de pago, BD de test propia).
+  dispositivos, APIs de pago, BD de test propia), y siempre: no imprimir el
+  entorno (`env`, `set`, `export` sin argumentos o `export $(…)`, que si sale
+  vacío lo lista). El guard de `exo` corta las formas conocidas, no todas.
 - «Hecho cuando»: PR con CI en verde, Rulings y qué no ha visto correr.
   Mergear lo decide el usuario. Si el merge despliega algo, dilo.
+
+**Un lote que irá por `exo:orchestrate`, suéltalo.** Cierra un turno cada vez
+que espera a un subagente, y cada uno te despierta para nada (una sola feature
+lo hizo 41 veces). Nada más lanzarlo:
+
+1. `get_session` y apunta su rama.
+2. `detach_session`: deja de avisarte y de archivarse contigo. No tiene vuelta
+   atrás.
+3. Espera su PR en segundo plano, sin sondear a mano:
+   `for i in $(seq 180); do gh pr list --head <rama> --state all --json number --jq '.[].number' | grep . && break; sleep 120; done`.
+   Tiene tope (6 h): si acaba sin número, mira la sesión con `get_session`.
+   Su brief dice que no renombre la rama, o esta espera no la encuentra.
+
+Díselo al usuario al lanzarlo: si esa sesión se bloquea o pregunta algo, lo
+verá en su barra lateral, no por ti. Los lotes de carril pequeño no se
+sueltan: avisan pocas veces y casi siempre con algo que comprobar.
 
 Si el usuario quiere estar en la conversación («créala y acompaño»), la sesión
 es de diálogo, no de fábrica: que investigue, enseñe ejemplos reales y no
@@ -56,23 +85,37 @@ construya hasta que él decida.
 
 La nota de una hija es un dato por comprobar, no un hecho. Antes de contarla:
 
-- **PR**: estado, `mergeable`, checks (`gh pr checks`), ficheros y cuerpo.
-- **Conflictos entre PR abiertos**: `git merge-tree --write-tree` encadenado
-  sobre `origin/<principal>`, sin tocar ningún checkout. De ahí sale el orden:
-  los que entran limpios primero; a la hija que tendrá que adaptarse, avísala
-  con el orden y qué conservar.
-- **PR apilado**: antes de mergearlo, redirige su base a la principal
-  (`gh pr edit <n> --base <principal>`), o se mergea en la rama de su base.
+- **Los PR, en el orden en que los mergearías**: `scripts/tanda check <n>...`
+  (ruta absoluta: el directorio base de este skill). No toca ningún checkout.
+  Dice por PR si está abierto, sobre la principal, con la CI en verde, sin
+  commits sin subir y sin conflictos con los anteriores. Los limpios van
+  primero; a la hija que tendrá que adaptarse, avísala con el orden y qué
+  conservar. `--sin-ci <n>` solo para el PR del que has comprobado que su CI
+  no cubre esas rutas, no para uno que aún no ha arrancado.
+- **El cuerpo y los ficheros** de cada PR los lees tú: el script no juzga si
+  hace lo pedido ni si se salió de su frontera.
+- **El árbol combinado**: que no haya conflictos solo dice que los textos
+  encajan. Corre la suite del repo en un worktree temporal del commit
+  `combinado` que imprime `check`. Prepara antes lo que el repo pida (build,
+  dependencias): un rojo por eso no es del código.
+- **Una issue partida por la frontera** deja media solución en la principal:
+  el resto es un segundo encargo a la misma hija, tras el merge.
 - **Producción**: desplegado o encendido se mira en producción (un endpoint,
   un campo nuevo en la respuesta), no en el texto del PR.
 - **Trabajo sin subir**: `git log HEAD --not --remotes` y `git status` en el
-  worktree de cada hija antes de archivarla.
+  worktree de cada hija, otra vez, justo antes de archivarla.
 
 ## 4. Cierra
 
-- **Merge**: solo con el sí del usuario para esos PR concretos, y en el orden
-  comprobado. `gh pr merge <n> --merge --match-head-commit <sha>` con el sha
-  que verificaste; si cambió, para. Después mira la CI de la principal.
+- **Merge**: solo con el sí del usuario para esos PR concretos. Entonces, la
+  orden `tanda merge …` tal cual la imprimió `check`: lleva fijados los sha y
+  para al primer fallo diciendo qué entró. No escribas ese bucle a mano. Si la
+  rama tiene que estar al día para mergear, la actualiza y espera su CI: con
+  varios PR pasa de diez minutos, lánzala en segundo plano. Si para, lee la
+  razón y repite `check`; no la rodees con permisos de admin.
+- **CI de la principal**: mira qué jobs corrieron en cada merge, no solo el
+  último commit en verde: con filtros por ruta, la punta puede no haber
+  probado lo que entró antes.
 - **Issues**: cierra con comentario y evidencia las que el merge resolvió y no
   se cerraron solas. Las que quedan a medias, dilo.
 - **Archiva** la sesión cuya rama está mergeada y no tiene nada sin subir.
@@ -87,8 +130,9 @@ La nota de una hija es un dato por comprobar, no un hecho. Antes de contarla:
   leído, y decir «no se sabe» cuando está en dos lecturas, son el mismo fallo.
   Si no lo has mirado, di que no lo has mirado.
 - **Solo hablas cuando cambia algo para el usuario**: PR listo, decisión,
-  bloqueo, algo roto. Un turno intermedio de una hija («sigue corriendo») no es
-  noticia: no lo cuentes.
+  bloqueo, algo roto. Ante un turno intermedio de una hija («sigue corriendo»)
+  contesta «Sin novedad.» y nada más. Si una te despierta tres veces así,
+  suéltala como un lote de `exo:orchestrate`.
 - Una pregunta por turno, la decisión sola, con tu recomendación primero.
 - Cuando el usuario corrige una regla, pásale la corrección **con sus
   palabras** a la hija que tiene el contexto (`SendMessage`), no abras otra.
