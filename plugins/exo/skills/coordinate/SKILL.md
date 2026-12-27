@@ -108,8 +108,8 @@ La nota de una hija es un dato por comprobar, no un hecho. Antes de contarla:
   el resto es un segundo encargo a la misma hija, tras el merge.
 - **Producción**: desplegado o encendido se mira en producción (un endpoint,
   un campo nuevo en la respuesta), no en el texto del PR. Si mergear despliega,
-  guarda antes del merge la salida de esas mismas órdenes, avisos del panel
-  incluidos: sin ella no sabrás si algo raro es nuevo. Solo prueba el cambio lo
+  guarda antes del merge la salida de lo que vas a mirar después, alertas
+  incluidas: sin ella no sabrás si algo raro es nuevo. Solo prueba el cambio lo
   ocurrido después de la hora en que acabó el deploy.
 - **Trabajo sin subir**: `git log HEAD --not --remotes` y `git status` en el
   worktree de cada hija, otra vez, justo antes de archivarla.

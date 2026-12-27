@@ -4,9 +4,9 @@
 delante, con `scripts/factory-dispatch.sh`. No viaja con el plugin: está en el
 repo de exo; sácalo de su `origin/main`, no de un checkout atrasado. Lee el
 script entero antes de elegir: qué issues rechaza, qué recibe el agente (título
-y cuerpo, no los comentarios) y qué no puede tocar. Todo `coordinate` sigue
-valiendo, auditar incluido, porque estas corridas no las mira nadie. Aquí solo
-va lo que se añade.
+y cuerpo, no los comentarios) y qué no puede tocar. Cambia el lanzamiento: no
+hay sesiones hijas. El resto de `coordinate` sigue valiendo, auditar incluido,
+porque estas corridas no las mira nadie.
 
 ## Antes de lanzar
 
@@ -20,8 +20,9 @@ va lo que se añade.
   escribas tu hipótesis en la issue.
 - **El acierto, por escrito y ahora**: qué contaría como bien resuelto en cada
   issue, y con qué resultado dejaríais de usar la fábrica.
-- **El sí del usuario** cubre también lo público: el script etiqueta y comenta
-  en las issues, también en el cebo.
+- **Propón la lista y espera el sí del usuario.** Sin él no se lanza, etiqueta
+  ni edita nada. Dile qué será público: el script etiqueta y comenta en las
+  issues, también en el cebo.
 
 Lánzalas en serie, con `FACTORY_TIMEOUT` y `FACTORY_BUDGET_USD` explícitos (son
 por issue). Sigue con la siguiente solo si la anterior dejó la URL de un PR o un
