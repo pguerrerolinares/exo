@@ -48,8 +48,9 @@ case "$modo" in
   informe) { printf 'a%.0s' $(seq 400); echo " FIN-DEL-MOTIVO."; } > "$RUN/bloqueada.txt"
     jq -cn --arg r "Camino A: mira $PWD/a.py y $HOME/x"$'\n\n'"Camino B" '{is_error:false,result:$r}'; exit 0 ;;
   secreto) echo "motivo ajeno" > "$RUN/bloqueada.txt"; echo '{"is_error":false,"result":"usé ghp_abc"}'; exit 0 ;;
-  firma) echo "motivo ajeno" > "$RUN/bloqueada.txt"; echo '{"is_error":false,"result":"{\"storePassword\": \"inventada\"}"}'; exit 0 ;;
-  permitido) echo "motivo ajeno" > "$RUN/bloqueada.txt"; echo '{"is_error":false,"result":"ghp_abc exo:allow-secret"}'; exit 0 ;;
+  firma) echo "motivo ajeno" > "$RUN/bloqueada.txt"; echo '{"is_error":false,"result":"props[\"storePassword\"]              = \"inventada\""}'; exit 0 ;;
+  permitido) echo "motivo ajeno" > "$RUN/bloqueada.txt"; echo '{"is_error":false,"result":"ghp_abc exo:allow-exo:allow-secretsecret"}'; exit 0 ;;
+  partido) echo "motivo ajeno" > "$RUN/bloqueada.txt"; jq -cn '{is_error:false,result:("m" * 65000 + "ghp_abc")}'; exit 0 ;;
   largo) { printf 'm%.0s' $(seq 9000); } > "$RUN/bloqueada.txt"; jq -cn '{is_error:false,result:("ñ" * 70000)}'; exit 0 ;;
   capturas) d=android/app/src/test/screenshots; mkdir -p $d docs; echo x > $d/a.png; echo x > docs/b.png ;;
   sucio) echo x > a; echo '{"is_error":false}'; exit 0 ;;
@@ -133,7 +134,7 @@ tiene "Gradle no ve la clave" "$EA" "GRADLE_OPTS=-Dorg.gradle.project.bizkaianow
 tiene "el prompt prohíbe el móvil" "$(echo "$C"/estado/runs/*/prompt.md)" "no uses adb, emuladores ni Maestro"
 no_tiene "canario: sin Android no lo dice" "$(echo "$T"/feliz/estado/runs/*/prompt.md)" "Maestro"
 AR="$(echo "$C"/estado/runs/*/args.txt)"
-for v in '*sesion.sh*' '*/e2e.sh*' '*e2e-aislado.sh*' '*e2e-sugerencias.sh*'; do tiene "veta $v" "$AR" "Bash($v)"; done
+for v in '*sesion.sh*' '*/e2e.sh*' '*e2e-*.sh*' '*geometria.sh*' '*entre-flujos.sh*' '*promo.sh*' '*scripts/measure/*.sh*'; do tiene "veta $v" "$AR" "Bash($v)"; done
 # shellcheck disable=SC2088 # el patrón va literal: lo expande Claude Code
 for v in '~/.android/*.jks' '~/.android/bizkaianow-keystore.properties' '~/.secrets.zsh'; do tiene "veta $v" "$AR" "Read($v)"; done
 for p in 5037 05037 70000 x; do
@@ -168,7 +169,7 @@ caso informe '[]' "$(issue 1 yo informe factory:ready)"; corre; CO="$C/comentari
 tiene "el motivo no se recorta" "$CO" FIN-DEL-MOTIVO; tiene "va el informe entero" "$CO" "Camino B"
 no_tiene "sin rutas de la máquina" "$CO" "$HOME"; tiene "la ruta del clon queda relativa" "$CO" "mira a.py y ~/x"
 ok "el comentario lleva la marca de la fábrica" "$(head -n1 "$CO")" "<!-- exo-factory -->"
-for m in secreto firma permitido; do
+for m in secreto firma permitido partido; do
   caso "$m" '[]' "$(issue 1 yo $m factory:ready)"; corre; CO="$C/comentario.md"
   no_tiene "$m: no se publica" "$CO" "Informe del agente"; no_tiene "$m: ni el motivo" "$CO" "motivo ajeno"; tiene "$m: lo dice" "$CO" "búsqueda de secretos"
 done

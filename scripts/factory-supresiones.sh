@@ -66,11 +66,18 @@ nombres() { # nombres <+|->
          t && match($0, /fn[[:space:]]+[A-Za-z0-9_]+/) { s = substr($0, RSTART, RLENGTH); sub(/^fn[[:space:]]+/, "", s); print s; t = 0 }
          t { t-- }' <<<"$lineas"
     awk -v s="$1" '/^diff --git / { kt = /src\/(test|androidTest)\/.*\.kt"?$/; next }
-         kt && substr($0, 1, 1) == s && !/private |\/\/.*fun / && match($0, /fun (`[^`]+`|[[:alnum:]_]+)\(\)/) {
+         kt && substr($0, 1, 1) == s && !/^.[[:space:]]*\/\/|private / && match($0, /fun (`[^`]+`|[[:alnum:]_]+)\(\)/) {
            n = substr($0, RSTART + 4, RLENGTH - 6); gsub(/`/, "", n); print n }' <<<"$DIFF"
   } | sort -u
 }
 QUITADOS="$(comm -23 <(nombres -) <(nombres +))"
+# Quitar o comentar solo el `@Test` apaga el test y deja la función donde estaba.
+# Sin restar los añadidos: un test nuevo taparía al apagado.
+SIN_TEST="$(awk '
+  /^diff --git / { f = $0; sub(/^.* b\//, "", f); sub(/"$/, "", f); kt = f ~ /src\/(test|androidTest)\/.*\.kt$/; next }
+  kt && /^[-+][[:space:]]*@([[:alnum:]_]+\.)*Test([^[:alnum:]_]|$)/ { if (/^-/) q[f]++; else m[f]++ }
+  END { for (f in q) printf "%s: %d @Test quitados y %d añadidos\n", f, q[f], m[f] }' <<<"$DIFF" | sort)"
+QUITADOS="$(printf '%s\n%s' "$QUITADOS" "$SIN_TEST" | sed '/^$/d')"
 
 # El cuerpo de un PR tiene tope de tamaño: una lista sin fin haría fallar el
 # `gh pr create` y un aviso acabaría bloqueando.
