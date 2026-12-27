@@ -157,7 +157,7 @@ la última fila.
 | 4 | Contrato de respuestas de la API (cabeceras, nunca 5xx con entradas tipadas) | piloto | 1 fichero | Cubre 43, 44 y el `%00`; sin medir aún |
 | 5 | Ratchet de pyright: `error` en `src/` con baseline | piloto | Config + 36 entradas | Solo si aparece un fallo que un tipo habría parado; hoy no hay ninguno |
 
-**La rebanada, tal como quedó.** El contrato pasa cada fuente de
+**La rebanada, tal como quedó** (pguerrerolinares/ai-news-platform#80). El contrato pasa cada fuente de
 `EXTRACTOR_REGISTRY` por `run_extraction` en tres casos: fallo total (el
 contador de errores sube 1 y el breaker se abre), fallo parcial y respuesta
 vacía (ninguna de las dos cosas). Medido:
