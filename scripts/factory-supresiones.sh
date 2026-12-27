@@ -72,10 +72,11 @@ nombres() { # nombres <+|->
 }
 QUITADOS="$(comm -23 <(nombres -) <(nombres +))"
 # Quitar o comentar solo el `@Test` apaga el test y deja la función donde estaba.
+# Sin restar los añadidos: un test nuevo taparía al apagado.
 SIN_TEST="$(awk '
   /^diff --git / { f = $0; sub(/^.* b\//, "", f); sub(/"$/, "", f); kt = f ~ /src\/(test|androidTest)\/.*\.kt$/; next }
-  kt && /^[-+][[:space:]]*@([[:alnum:]_]+\.)*Test([^[:alnum:]_]|$)/ { n[f] += /^-/ ? 1 : -1 }
-  END { for (f in n) if (n[f] > 0) printf "%s: %d @Test menos\n", f, n[f] }' <<<"$DIFF" | sort)"
+  kt && /^[-+][[:space:]]*@([[:alnum:]_]+\.)*Test([^[:alnum:]_]|$)/ { if (/^-/) q[f]++; else m[f]++ }
+  END { for (f in q) printf "%s: %d @Test quitados y %d añadidos\n", f, q[f], m[f] }' <<<"$DIFF" | sort)"
 QUITADOS="$(printf '%s\n%s' "$QUITADOS" "$SIN_TEST" | sed '/^$/d')"
 
 # El cuerpo de un PR tiene tope de tamaño: una lista sin fin haría fallar el

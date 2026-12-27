@@ -175,7 +175,7 @@ bloquear() { # bloquear <motivo> [factory:resolved]
   texto="$MARCA"$'\n'"$frase: $1.${informe:+$'\n\n---\n\nInforme del agente:\n\n'$informe}"
   sin_rutas <<<"$texto" > "$cuerpo"
   # `exo secrets` solo mira .md y no conoce las claves de firma de Android.
-  { exo secrets --kb "$RUN/comentario" >/dev/null 2> "$RUN/secretos.err" && ! grep -qiE '(store|key)Password[^[:alnum:]]{0,8}[=:]' "$cuerpo"; } \
+  { exo secrets --kb "$RUN/comentario" >/dev/null 2> "$RUN/secretos.err" && ! grep -qiE '(store|key)Password[^[:alnum:]]*[=:]' "$cuerpo"; } \
     || printf '%s\n%s. El motivo y el informe no se publican porque no pasaron la búsqueda de secretos, o no se pudo hacer: están en la carpeta de la corrida.' "$MARCA" "$frase" > "$cuerpo"
   # GitHub corta en 65536 caracteres. Después de buscar secretos: recortar antes podría partir uno.
   texto="$(cat "$cuerpo")"

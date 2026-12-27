@@ -48,7 +48,7 @@ case "$modo" in
   informe) { printf 'a%.0s' $(seq 400); echo " FIN-DEL-MOTIVO."; } > "$RUN/bloqueada.txt"
     jq -cn --arg r "Camino A: mira $RUN/src/a.py y $HOME/x"$'\n\n'"Camino B" '{is_error:false,result:$r}'; exit 0 ;;
   secreto) echo "motivo ajeno" > "$RUN/bloqueada.txt"; echo '{"is_error":false,"result":"usé ghp_abc"}'; exit 0 ;;
-  firma) echo "motivo ajeno" > "$RUN/bloqueada.txt"; echo '{"is_error":false,"result":"props[\"storePassword\"] = \"inventada\""}'; exit 0 ;;
+  firma) echo "motivo ajeno" > "$RUN/bloqueada.txt"; echo '{"is_error":false,"result":"props[\"storePassword\"]              = \"inventada\""}'; exit 0 ;;
   permitido) echo "motivo ajeno" > "$RUN/bloqueada.txt"; echo '{"is_error":false,"result":"ghp_abc exo:allow-exo:allow-secretsecret"}'; exit 0 ;;
   partido) echo "motivo ajeno" > "$RUN/bloqueada.txt"; jq -cn '{is_error:false,result:("m" * 65000 + "ghp_abc")}'; exit 0 ;;
   largo) { printf 'm%.0s' $(seq 9000); } > "$RUN/bloqueada.txt"; jq -cn '{is_error:false,result:("ñ" * 70000)}'; exit 0 ;;
