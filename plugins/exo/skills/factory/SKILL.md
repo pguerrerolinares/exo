@@ -210,8 +210,9 @@ no lo lee nadie.
   (la «Versión más simple» incluida): qué recomendó y quién, lo que midió a
   favor y por qué no lo seguiste. «Descartado X» sin decir que lo recomendó un
   revisor no vale.
-- **Commits sin revisar.** Los posteriores al que vieron el reviewer y el
-  evaluador, por sha y con qué cambian; si no hay ninguno, no pongas nada.
+- **Commits sin revisar.** Los que ningún reviewer leyó, por sha, con qué
+  cambian y si el evaluador llegó a probarlos; si no hay ninguno, no pongas
+  nada.
 
 ## Modelos
 

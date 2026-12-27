@@ -2,10 +2,14 @@
 """transcript <sesión.jsonl> [máximo de caracteres por bloque, 700]
 
 Un transcript de Claude Code en texto: hora, quién habla, cada herramienta (>>) y su resultado (<<).
-Lo recortado lo dice con «[+N]». Las horas son UTC. Córrelo con `python3 -I`: lee ficheros ajenos.
+Lo recortado lo dice con «[+N]»; el informe final de un subagente sale entero. Las horas son UTC. Córrelo con `python3 -I`: lee ficheros ajenos.
 """
 import json
+import signal
 import sys
+
+if hasattr(signal, "SIGPIPE"):  # que `| head` no acabe en traza
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
 
 if len(sys.argv) not in (2, 3) or sys.argv[1] in ("-h", "--help"):
     sys.exit(__doc__.strip())
@@ -20,6 +24,8 @@ for linea in open(sys.argv[1], encoding="utf-8", errors="replace"):
     try:
         entrada = json.loads(linea)
     except json.JSONDecodeError:  # la última línea de una sesión viva
+        continue
+    if entrada.get("type") not in ("user", "assistant", "attachment"):  # hay copias de los mismos bloques
         continue
     hora = entrada.get("timestamp", "")[11:19]
     mensaje = entrada.get("message")
@@ -36,7 +42,10 @@ for linea in open(sys.argv[1], encoding="utf-8", errors="replace"):
         if b["type"] == "text":
             print(hora, mensaje["role"], corta(b["text"]))
         elif b["type"] == "tool_use":
-            # El doble: los commits, los briefs y los informes de los subagentes van aquí.
+            if b["name"] == "SubagentHandback":
+                print(hora, ">> INFORME", b["input"].get("message", ""))
+                continue
+            # El doble: los commits y los briefs van aquí.
             print(hora, ">>", b["name"], corta(json.dumps(b["input"], ensure_ascii=False), MAX * 2))
         elif b["type"] == "tool_result":
             r = b.get("content") or ""

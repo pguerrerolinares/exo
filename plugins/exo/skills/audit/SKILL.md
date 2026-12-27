@@ -30,6 +30,7 @@ scratchpad.
   grep -rlE --include='*.jsonl' '"cwd":"[^"]*/<carpeta de la corrida o worktree>[/"]' ~/.claude/projects
   python3 -I <directorio base de este skill>/scripts/transcript <fichero> [máximo por bloque]
   ```
+  Si solo tienes la rama, busca `'"gitBranch":"<rama>"'`.
   `subagents/agent-*.meta.json` dice qué papel tenía cada subagente.
 - **El commit que juzgas**: apunta su sha. Si el PR se movió después de la
   corrida, separa lo que entregó la corrida de lo que vino luego.
@@ -44,7 +45,7 @@ scratchpad.
   X» sin contar que un revisor lo midió y lo recomendó es una omisión.
 - **Qué vio cada revisor.** Ordena por hora los commits y los informes; el
   transcript va en UTC, así que los commits también
-  (`TZ=UTC git log --date=iso-local`). Todo
+  (`TZ=UTC git log --date=iso-local --format='%h %cd %s'`). Todo
   commit posterior a la última review está sin revisar, y el PR debe decirlo.
 - Compara el informe final del agente con el PR: lo que solo está en el
   primero no lo ha leído nadie.
@@ -57,13 +58,14 @@ scratchpad.
   simuladas con el resultado observado, casos ambiguos incluidos.
 - **Dependencias colgadas.** Prueba el proveedor que no responde, no solo el
   que devuelve error: qué les pasa a los demás procesos mientras tanto y si
-  esa espera se ve en logs y métricas.
+  esa espera se ve en logs y métricas. Y el que va lento: si salta un límite de
+  tiempo, ¿el intento siguiente avanza o repite (y paga) todo?
 
 ## 4. ¿Hay una versión más simple?
 
 No la discutas, mídela: el mismo arnés sobre la rama principal, el PR y la
 alternativa, y los tests del propio PR contra la alternativa. Di también qué
-hace peor.
+hace peor. Si no ves ninguna candidata, dilo y sigue.
 
 ## 5. Si acabó bloqueada
 
@@ -86,11 +88,13 @@ haberse quedado en la carpeta.
 
 ## Informe
 
-Por PR, en este orden:
+Por PR o bloqueo, en este orden:
 
-1. **Veredicto**: mergear, mergear con cambios o no mergear, y la razón en una
-   frase.
+1. **Veredicto** y la razón en una frase. PR: mergear, mergear con cambios o no
+   mergear. Bloqueo: bien bloqueada (y qué decide el humano), relanzar (y qué
+   cambiar antes en la issue) o cerrar la issue.
 2. **Evidencia**, con ruta y línea o hora del transcript, separando lo que has
    ejecutado de lo que has leído.
-3. **El cambio exacto que pides**, en el código o en el cuerpo del PR.
+3. **El cambio exacto que pides**, en el código, en el cuerpo del PR o en la
+   issue.
 4. **Lo que no has comprobado.**
