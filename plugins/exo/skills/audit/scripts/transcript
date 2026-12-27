@@ -2,7 +2,8 @@
 """transcript <sesión.jsonl> [máximo de caracteres por bloque, 700]
 
 Un transcript de Claude Code en texto: hora, quién habla, cada herramienta (>>) y su resultado (<<).
-Lo recortado lo dice con «[+N]»; el informe final de un subagente sale entero. Las horas son UTC. Córrelo con `python3 -I`: lee ficheros ajenos.
+Lo recortado lo dice con «[+N]»; un `SubagentHandback` (en el
+transcript del subagente) sale entero. Las horas son UTC. Córrelo con `python3 -I`: lee ficheros ajenos.
 """
 import json
 import signal
