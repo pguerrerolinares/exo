@@ -158,7 +158,7 @@ Corres sin nadie delante: no preguntes, decide y deja el Ruling.
 
 Al terminar, con todo commiteado:
 1. $RUN/titulo.txt: el título del PR, en una línea, con el formato de commits del repo.
-2. $RUN/pr.md: el cuerpo del PR. Qué fallaba, qué cambia, los comandos que has corrido con su resultado real, los Rulings y qué no has visto correr. Es público: sin rutas de esta máquina ni datos personales.
+2. $RUN/pr.md: el cuerpo del PR. Qué fallaba, qué cambia, los comandos que has corrido con su resultado real, los Rulings y qué no has visto correr. Es público: sin rutas de esta máquina ni datos personales. No pongas «Closes» ni la línea «Generated with»: las añade quien te lanzó.
 PROMPT
 
 lanzar_agente() {
@@ -196,11 +196,15 @@ grep -qF -- "$HOME/" <<<"$(git -C "$ESPEJO" log -p --format=%B "$BASE_SHA..$RAMA
   && bloquear "el cambio lleva rutas de la máquina local"
 
 # ── Publicar ─────────────────────────────────────────────────────────────────
-{ sed "s#$HOME#~#g" "$RUN/pr.md"; printf '\n\nCloses #%s\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n' "$N"; } > "$RUN/pr-final.md"
+# El agente a veces añade el pie igualmente: se quita para no repetirlo.
+{ sed "s#$HOME#~#g" "$RUN/pr.md" | grep -vE "^(Closes #$N|🤖 Generated with .*)\$"; printf '\n\nCloses #%s\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n' "$N"; } > "$RUN/pr-final.md"
 git -C "$ESPEJO" push -q origin "refs/heads/$RAMA:refs/heads/$RAMA" || bloquear "no se pudo subir la rama"
 PR="$(gh pr create -R "$REPO" --base "$BASE" --head "$RAMA" \
   --title "$(head -n1 "$RUN/titulo.txt")" --body-file "$RUN/pr-final.md")" || bloquear "la rama está subida, pero no se pudo abrir el PR"
 HECHO=1
 gh issue edit "$N" -R "$REPO" --remove-label factory:running >/dev/null || di "no pude quitar factory:running de la #$N"
-di "PR abierto; coste declarado: $(jq -r '.total_cost_usd // "?"' "$RUN/resultado.json") USD, $(jq -r '((.duration_ms // 0) / 60000) | floor' "$RUN/resultado.json") min"
+# El clon (cientos de MB con su venv) ya está en GitHub; el resto se queda como registro.
+rm -rf "$SRC" "$RUN/tmp"
+# SECONDS y no duration_ms: ese campo solo cuenta el último tramo si hubo subagentes.
+di "PR abierto en $((SECONDS / 60)) min; coste declarado: $(jq -r '.total_cost_usd // "?"' "$RUN/resultado.json") USD"
 printf '%s\n' "$PR"

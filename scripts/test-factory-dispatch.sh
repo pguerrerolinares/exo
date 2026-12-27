@@ -26,7 +26,7 @@ cat > "$T/bin/claude" <<'CL'
 cat > /dev/null
 RUN="$(dirname "$PWD")"
 env | cut -d= -f1 | sort > "$RUN/env.txt"
-echo t > "$RUN/titulo.txt"; echo "cuerpo en $HOME/x" > "$RUN/pr.md"
+echo t > "$RUN/titulo.txt"; printf 'cuerpo en %s/x\n\nCloses #2\n' "$HOME" > "$RUN/pr.md"
 modo="$(sed -n 's/^modo: //p' "$RUN/issue.md")"
 case "$modo" in
   protegido) mkdir -p .github; echo x > .github/ci.yml ;;
@@ -71,7 +71,8 @@ ENVF="$(echo "$C"/estado/runs/*/env.txt)"
 ok "el agente no recibe secretos" "$(grep -cE 'ANTHROPIC|COOLIFY|GH_TOKEN' "$ENVF")" 0
 tiene "canario: el env del agente se capturó" "$ENVF" GH_CONFIG_DIR
 ok "el cuerpo no lleva la ruta local" "$(grep -c "$HOME" "$C"/estado/runs/*/pr-final.md)" 0
-tiene "el PR cierra la issue" "$(echo "$C"/estado/runs/*/pr-final.md)" "Closes #2"
+ok "el PR cierra la issue una sola vez" "$(grep -c '^Closes #2$' "$C"/estado/runs/*/pr-final.md)" 1
+ok "el clon se borra al publicar" "$(find "$C/estado/runs" -name src | wc -l | tr -d ' ')" 0
 
 for m in protegido ruta ruta-borrada bloqueada sucio error nada; do
   caso "no-$m" '[]' "$(issue 1 yo "$m" factory:ready)"; corre
