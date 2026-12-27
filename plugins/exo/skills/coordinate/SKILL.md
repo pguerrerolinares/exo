@@ -1,6 +1,6 @@
 ---
 name: coordinate
-description: Sesión coordinadora — el usuario te pide gestionar una tanda de trabajo repartida en sesiones (fábricas, diseños con él, investigaciones) sin programar nada tú. Agrupas el backlog en lotes de ficheros disjuntos, lanzas cada lote en su propia sesión, compruebas lo que vuelve (PR, CI, conflictos, producción), propones el orden de merge, cierras issues y archivas. Usa cuando pide «gestiona las sesiones», «agrupa las issues y lanza fábricas», «sé mi asistente para las sesiones» «lanza estas issues sin que yo esté» (`factory-dispatch.sh`) o una tanda de pre-release. Para construir un cambio tú mismo, exo:factory; para partir un repo entero por secciones en una campaña de simplificación, exo:sections.
+description: Sesión coordinadora — el usuario te pide gestionar una tanda de trabajo repartida en sesiones (fábricas, diseños con él, investigaciones) sin programar nada tú. Agrupas el backlog en lotes de ficheros disjuntos, lanzas cada lote en su propia sesión, compruebas lo que vuelve (PR, CI, conflictos, producción), propones el orden de merge, cierras issues y archivas. Usa cuando pide «gestiona las sesiones», «agrupa las issues y lanza fábricas», «sé mi asistente para las sesiones», «lanza estas issues sin que yo esté» (`factory-dispatch.sh`) o una tanda de pre-release. Para construir un cambio tú mismo, exo:factory; para partir un repo entero por secciones en una campaña de simplificación, exo:sections.
 ---
 
 # coordinate
