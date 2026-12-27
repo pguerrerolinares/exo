@@ -1,6 +1,6 @@
 ---
 name: coordinate
-description: Sesión coordinadora — el usuario te pide gestionar una tanda de trabajo repartida en sesiones (fábricas, diseños con él, investigaciones) sin programar nada tú. Agrupas el backlog en lotes de ficheros disjuntos, lanzas cada lote en su propia sesión, compruebas lo que vuelve (PR, CI, conflictos, producción), propones el orden de merge, cierras issues y archivas. Usa cuando pide «gestiona las sesiones», «agrupa las issues y lanza fábricas», «sé mi asistente para las sesiones» o una tanda de pre-release. Para construir un cambio tú mismo, exo:factory; para partir un repo entero por secciones en una campaña de simplificación, exo:sections.
+description: Sesión coordinadora — el usuario te pide gestionar una tanda de trabajo repartida en sesiones (fábricas, diseños con él, investigaciones) sin programar nada tú. Agrupas el backlog en lotes de ficheros disjuntos, lanzas cada lote en su propia sesión, compruebas lo que vuelve (PR, CI, conflictos, producción), propones el orden de merge, cierras issues y archivas. Usa cuando pide «gestiona las sesiones», «agrupa las issues y lanza fábricas», «sé mi asistente para las sesiones» «lanza estas issues sin que yo esté» (`factory-dispatch.sh`) o una tanda de pre-release. Para construir un cambio tú mismo, exo:factory; para partir un repo entero por secciones en una campaña de simplificación, exo:sections.
 ---
 
 # coordinate
@@ -18,6 +18,10 @@ de la KB y, si te lo piden, docs de despliegue.
 
 Por qué: cada línea que escribes tú es contexto de ejecutor en el hilo que
 tiene que ver toda la tanda, y una rama más que nadie revisa.
+
+Si la tanda la va a hacer el despachador desatendido
+(`scripts/factory-dispatch.sh`) y no sesiones, lee `desatendida.md`: cambia
+cómo se elige, se lanza y se comprueba.
 
 ## 1. Agrupa
 
@@ -103,7 +107,10 @@ La nota de una hija es un dato por comprobar, no un hecho. Antes de contarla:
 - **Una issue partida por la frontera** deja media solución en la principal:
   el resto es un segundo encargo a la misma hija, tras el merge.
 - **Producción**: desplegado o encendido se mira en producción (un endpoint,
-  un campo nuevo en la respuesta), no en el texto del PR.
+  un campo nuevo en la respuesta), no en el texto del PR. Si mergear despliega,
+  guarda antes del merge la salida de esas mismas órdenes, avisos del panel
+  incluidos: sin ella no sabrás si algo raro es nuevo. Solo prueba el cambio lo
+  ocurrido después de la hora en que acabó el deploy.
 - **Trabajo sin subir**: `git log HEAD --not --remotes` y `git status` en el
   worktree de cada hija, otra vez, justo antes de archivarla.
 

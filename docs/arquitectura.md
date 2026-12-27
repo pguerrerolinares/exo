@@ -725,7 +725,7 @@ propia; el reparto exacto está en `plugins/exo/README.md`. La lista de skills
 es la de `ls plugins/exo/skills`. `sections` parte un repo en secciones disjuntas y lanza
 una fábrica por sección en paralelo. `coordinate` lleva una tanda de
 issues repartida en sesiones (agrupar, lanzar, comprobar, ordenar merges) sin
-programar. `audit` juzga en solo lectura lo que entregó una corrida autónoma,
+programar, o lanzada en serie con `scripts/factory-dispatch.sh`. `audit` juzga en solo lectura lo que entregó una corrida autónoma,
 contrastando el PR con su transcript.
 
 **Agentes** (`plugins/exo/agents/`):
