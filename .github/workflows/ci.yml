@@ -113,6 +113,11 @@ jobs:
       - name: El desglose de tokens cuenta lo que debe
         if: always()
         run: bash scripts/test-tokens-uso.sh
+      # El despachador sube ramas y abre PRs sin nadie delante: si deja de filtrar
+      # el entorno, el autor o los ficheros protegidos, nada más lo avisaría.
+      - name: El despachador de la fábrica no publica lo que debe bloquear
+        if: always()
+        run: bash scripts/test-factory-dispatch.sh
       # `if: always()`, como los vecinos: un check de referencias roto no debe
       # esconder un test de upstream-sync roto, ni al revés.
       - name: Las referencias exo:<nombre> de skills y agents resuelven
