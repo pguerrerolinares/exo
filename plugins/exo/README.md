@@ -28,7 +28,7 @@ solo da el mapa.
 | document | Extrae decisiones, aprendizajes y patrones de la sesión y los guarda en la KB según el contrato de routing; commit scoped al cerrar. Si el gate de presupuesto muerde, lanza el subagente de `auto-distill.md`. |
 | distill | Consolidación offline de la KB (sleep-time compute manual): colapsa bitácoras en destilados, chequea presupuestos, promueve doctrina a core. |
 | sections | Parte un repo en secciones disjuntas (mapa de pathspecs de git en `docs/sections.md`, verificado por `sections-check`) y lanza una sesión de `exo:factory` por sección y por ola, en paralelo y sin pisarse ficheros. Re-entrante: el estado es `gh pr list`. Movimientos `mapa` y `lanzar`, con `plantilla.md`. Script en `skills/sections/scripts/`: `sections-check`. |
-| coordinate | Lleva una tanda de trabajo repartida en sesiones sin programar: agrupa issues en lotes de ficheros disjuntos, los lanza, comprueba lo que vuelve y propone el orden de merge. Script en `skills/coordinate/scripts/`: `tanda`. |
+| coordinate | Lleva una tanda de trabajo repartida en sesiones sin programar: agrupa issues en lotes de ficheros disjuntos, los lanza, comprueba lo que vuelve y propone el orden de merge. `desatendida.md` es la variante con `scripts/factory-dispatch.sh`, sin nadie delante. Script en `skills/coordinate/scripts/`: `tanda`. |
 | audit | Juzga en **solo lectura** lo que entregó una corrida autónoma: contrasta el PR con el transcript, muta el arreglo, mide una versión más simple y da un veredicto por PR o por bloqueo. Script en `skills/audit/scripts/`: `transcript`. |
 
 Solo `document` y `distill` escriben en la KB; el resto no la tocan.
