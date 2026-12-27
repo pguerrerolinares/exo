@@ -54,6 +54,8 @@ no_tiene "it.skip no es un test quitado" '- `uno`'
 no_tiene "split no es un test" '- `,`'
 no_tiene "emit no es un test" '- `done`'
 
+tiene "sin capturas lo dice" '- Ninguna.'
+
 "$X" "$T/r" HEAD~1 HEAD > "$T/out"
 ok "tope de entradas" "$(grep -c 'muchos.py' "$T/out")" 40
 tiene "dice cuántas faltan" '… y 20 más'
@@ -68,6 +70,31 @@ tiene "sin cambios dice ninguna" 'Supresiones nuevas: ninguna.'
 tiene "sin cambios dice ninguno" 'Tests quitados: ninguno.'
 "$X" "$T/r" noexiste HEAD > "$T/out" 2>/dev/null; ok "base inexistente sale 2" "$?" 2
 "$X" "$T/r" > "$T/out" 2>/dev/null; ok "sin argumentos sale 2" "$?" 2
+
+# Capturas de referencia: el PNG es binario y en el diff de texto no se ve.
+S=android/app/src/test/screenshots
+( cd "$T/r" && mkdir -p "$S" docs && printf 'a\0' > "$S/cambia.png" && printf 'b\0' > "$S/borra.png" )
+c capturas-base
+( cd "$T/r" && printf 'c\0' > "$S/cambia.png" && rm "$S/borra.png" && printf 'd\0' > "$S/año nuevo.png" && printf 'e\0' > docs/otra.png )
+c capturas
+"$X" "$T/r" HEAD~1 HEAD > "$T/out"
+tiene "captura cambiada" "- \`$S/cambia.png\` (cambiada)"
+tiene "captura borrada" "- \`$S/borra.png\` (borrada)"
+tiene "captura nueva, no ASCII y con espacios" "- \`$S/año nuevo.png\` (nueva)"
+no_tiene "un PNG fuera de los tests no sale" 'docs/otra.png'
+
+# Kotlin: el nombre del test no lleva prefijo y puede ir entre backticks.
+K=app/src/test/java/T.kt
+( cd "$T/r" && mkdir -p "$(dirname "$K")" app/src/main && printf '@Test\nfun borrado() { // fun fact\n@Test\nfun viejo() {\n@Test\nfun `con espacios y ñ`() {\n@Test\nfun sigue() {\n@Test\nfun comentado() {\n@Test\nfun apagado() {\nprivate fun ayuda() {\nfun ayuda2(x: Int) {\n' > "$K" && printf 'fun produccion() {\n' > app/src/main/M.kt && printf '@Test\nfun uno() {\n}\nval x = 1\n' > "${K%T.kt}U.kt" )
+c kotlin-base
+( cd "$T/r" && printf '@Test\nfun nuevo() {\n@org.junit.Ignore("luego")\n@Test\nfun sigue() {\n// fun comentado() {\nfun apagado() {\n@Suppress("X")\nval a = 1\n' > "$K" && : > app/src/main/M.kt && printf 'fun uno() {\n}\nval x = 1\n@Test\nfun dos() {\n' > "${K%T.kt}U.kt" )
+c kotlin
+"$X" "$T/r" HEAD~1 HEAD > "$T/out"
+for v in borrado viejo comentado 'con espacios y ñ'; do tiene "test de Kotlin quitado: $v" "- \`$v\`"; done
+tiene "quitar solo el @Test se ve" "- \`$K: 4 @Test quitados y 0 añadidos\`"
+tiene "un test nuevo no tapa al apagado" "- \`${K%T.kt}U.kt: 1 @Test quitados y 1 añadidos\`"
+for v in sigue ayuda ayuda2 produccion; do no_tiene "no es un test de Kotlin quitado: $v" "- \`$v\`"; done
+tiene "@Ignore" '`@org.junit.Ignore("luego")`'; tiene "@Suppress" '`@Suppress("X")`'
 
 echo "test-factory-supresiones: $pass pass, $fail fail"
 [ "$fail" -eq 0 ]
