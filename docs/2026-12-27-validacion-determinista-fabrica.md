@@ -179,6 +179,13 @@ pausa. En webscraper se pierde el aviso por índice caído. Y si el arreglo lo
 escribe la misma sesión que el gate, el gate nunca se prueba contra un agente.
 Va a la fábrica, con la issue 77.
 
+La review y el evaluador frescos no encontraron nada en el contrato y sí 8
+defectos en el script de supresiones, la mitad silenciosos (una marca al final
+de una línea larga, `color.ui=always` en la config de git, tests de Rust sin
+prefijo `test_`, una línea que empieza por `++`). Están arreglados y cada uno
+tiene su caso en `scripts/test-factory-supresiones.sh`. Es el mismo patrón que
+el informe describe: el instrumento que al romperse dice «ninguna».
+
 **Lo que el script de supresiones no ve:** una supresión en la configuración
 (`ignore`, `per-file-ignores`, bajar `fail-under`), un assert editado, y el
 caso que la literatura dice que es el frecuente: quitar el aviso dejando el
