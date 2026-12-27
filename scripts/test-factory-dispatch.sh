@@ -37,6 +37,7 @@ case "$modo" in
   error) echo '{"is_error":true}'; exit 0 ;;
   hook) echo x > a; printf '#!/bin/sh\ntouch %s/pwn\n' "$RUN" > .git/hooks/pre-push; chmod +x .git/hooks/pre-push ;;
   nada) : ;;
+  supresion) echo 'x = 1  # noqa: E501' > a.py ;;
   lento) echo $$ > "$RUN/agente.pid"; sleep 8 ;;
   *) echo x > a ;;
 esac
@@ -74,6 +75,19 @@ tiene "canario: el env del agente se capturó" "$ENVF" GH_CONFIG_DIR
 ok "el cuerpo no lleva la ruta local" "$(grep -c "$HOME" "$C"/estado/runs/*/pr-final.md)" 0
 ok "el PR cierra la issue una sola vez" "$(grep -c '^Closes #2$' "$C"/estado/runs/*/pr-final.md)" 1
 ok "el clon se borra al publicar" "$(find "$C/estado/runs" -name src | wc -l | tr -d ' ')" 0
+
+tiene "sin supresiones lo dice" "$(echo "$C"/estado/runs/*/pr-final.md)" "Supresiones nuevas: ninguna"
+
+caso supresion '[]' "$(issue 1 yo supresion factory:ready)"; corre
+ok "una supresión no bloquea" "$rc-$(subida 1)" 0-si
+tiene "la supresión sale en el PR" "$(echo "$C"/estado/runs/*/pr-final.md)" "a.py:1"
+
+# Si el script de supresiones falla, el PR lo dice en vez de callar.
+caso supresion-rota '[]' "$(issue 1 yo bien factory:ready)"
+mkdir "$C/d"; cp "$D" "$C/d/"; printf '#!/bin/sh\nexit 2\n' > "$C/d/factory-supresiones.sh"; chmod +x "$C/d/factory-supresiones.sh"
+bash "$C/d/factory-dispatch.sh" yo/r > "$C/out" 2> "$C/err"; rc=$?
+ok "script de supresiones roto no bloquea" "$rc-$(subida 1)" 0-si
+tiene "y el PR dice que no se comprobó" "$(echo "$C"/estado/runs/*/pr-final.md)" "No se pudo comprobar"
 
 for m in protegido ruta ruta-borrada bloqueada sucio error nada; do
   caso "no-$m" '[]' "$(issue 1 yo "$m" factory:ready)"; corre

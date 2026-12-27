@@ -118,6 +118,11 @@ jobs:
       - name: El despachador de la fábrica no publica lo que debe bloquear
         if: always()
         run: bash scripts/test-factory-dispatch.sh
+      # Lo que el despachador pega en el PR sobre supresiones: si el script deja de
+      # ver una, el PR dice «ninguna» y nadie la busca.
+      - name: Las supresiones del cambio salen en el PR
+        if: always()
+        run: bash scripts/test-factory-supresiones.sh
       # `if: always()`, como los vecinos: un check de referencias roto no debe
       # esconder un test de upstream-sync roto, ni al revés.
       - name: Las referencias exo:<nombre> de skills y agents resuelven

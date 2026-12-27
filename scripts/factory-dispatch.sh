@@ -15,6 +15,10 @@
 #   Sin --issue: la issue más antigua con la etiqueta factory:ready.
 #   Con --issue: esa, sin exigir la etiqueta (lanzamiento a mano).
 #
+# El PR lleva al final la sección «Supresiones y tests quitados»: lo que el cambio
+# apaga (lint, tipos, tests saltados o quitados), sacado del diff por
+# factory-supresiones.sh. Informa, no bloquea.
+#
 # Etiquetas: factory:ready → factory:running → (PR abierto | factory:blocked).
 # Una issue factory:blocked no se reintenta: quita la etiqueta para repetirla.
 # Ctrl-C, kill o cerrar la terminal paran también al agente (hasta 60 s) y dejan la issue bloqueada.
@@ -209,7 +213,11 @@ grep -qF -- "$HOME/" <<<"$(git -C "$ESPEJO" log -p --format=%B "$BASE_SHA..$RAMA
 
 # ── Publicar ─────────────────────────────────────────────────────────────────
 # El agente a veces añade el pie igualmente: se quita para no repetirlo.
-{ sed "s#$HOME#~#g" "$RUN/pr.md" | grep -vE "^(Closes #$N|🤖 Generated with .*)\$"; printf '\n\nCloses #%s\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n' "$N"; } > "$RUN/pr-final.md"
+# Lo que el cambio apaga (noqa, skip, tests quitados) lo dice un script, no el agente.
+# Si el script falla se dice: un silencio se leería como «no hay ninguna».
+SUPRESIONES="$("$(dirname "$0")/factory-supresiones.sh" "$ESPEJO" "$BASE_SHA" "$RAMA" 2> "$RUN/supresiones.err")" \
+  || SUPRESIONES=$'## Supresiones y tests quitados\n\nNo se pudo comprobar (el motivo está en supresiones.err, en la carpeta de la corrida): mira el diff a mano.'
+{ sed "s#$HOME#~#g" "$RUN/pr.md" | grep -vE "^(Closes #$N|🤖 Generated with .*)\$"; printf '\n\n%s' "$SUPRESIONES"; printf '\n\nCloses #%s\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n' "$N"; } > "$RUN/pr-final.md"
 git -C "$ESPEJO" push -q origin "refs/heads/$RAMA:refs/heads/$RAMA" || bloquear "no se pudo subir la rama"
 PR="$(gh pr create -R "$REPO" --base "$BASE" --head "$RAMA" \
   --title "$(head -n1 "$RUN/titulo.txt")" --body-file "$RUN/pr-final.md")" || bloquear "la rama está subida, pero no se pudo abrir el PR"
