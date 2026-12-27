@@ -17,6 +17,7 @@
 #
 # Etiquetas: factory:ready → factory:running → (PR abierto | factory:blocked).
 # Una issue factory:blocked no se reintenta: quita la etiqueta para repetirla.
+# Ctrl-C, kill o cerrar la terminal paran también al agente (hasta 60 s) y dejan la issue bloqueada.
 #
 # Entorno: FACTORY_STATE (~/.local/state/exo-factory), FACTORY_WIP (3 PRs
 #   abiertos), FACTORY_TIMEOUT (90m), FACTORY_BUDGET_USD (20), FACTORY_MODEL (opus).
@@ -137,7 +138,15 @@ bloquear() { # bloquear <motivo corto, sin rutas ni salida del agente>
   exit 1
 }
 trap '[ "$HECHO" -eq 1 ] || bloquear "la corrida se interrumpió"' EXIT
-trap 'exit 130' INT TERM
+# Bash no atiende un trap mientras espera a un hijo en primer plano: el agente va
+# en segundo plano con `wait`. Se avisa a `timeout`, que mata a todo su grupo.
+AGENTE=""
+parar() {
+  trap '' INT TERM HUP
+  [ -z "$AGENTE" ] || { di "parando al agente"; kill -TERM "$AGENTE" 2>/dev/null; wait "$AGENTE"; }
+  exit 130
+}
+trap parar INT TERM HUP
 
 gh issue edit "$N" -R "$REPO" --remove-label factory:ready --add-label factory:running >/dev/null \
   || bloquear "no se pudo reservar"
@@ -154,16 +163,17 @@ Corres sin nadie delante: no preguntes, decide y deja el Ruling.
 - La issue describe el día en que se escribió: reprodúcela primero. Si ya está arreglada, si pide una decisión de producto, o si tocarla exige datos, servicios o secretos de producción, no cambies nada y escribe el motivo, en una frase, en $RUN/bloqueada.txt.
 - No toques .github/, .githooks/, .claude/, .mcp.json ni CLAUDE.md: se rechazaría el cambio entero.
 - Sigue CLAUDE.md, AGENTS.md y la plantilla de PR del repo, si existen. Corre en local los mismos comandos que su CI para lo que has tocado. Si te hace falta una base de datos, usa una tuya y temporal, en un puerto libre.
-- Lo que encuentres fuera del alcance va al PR en una sección «Fuera de alcance», no al código.
+- El alcance es el efecto que describe la issue, no solo su ejemplo. Si ese efecto sigue ocurriendo por otra vía en la función que tocas, arréglalo también; si no puedes, dilo en la primera línea del PR.
+- Lo demás que encuentres va al PR en una sección «Fuera de alcance», no al código.
 
 Al terminar, con todo commiteado:
 1. $RUN/titulo.txt: el título del PR, en una línea, con el formato de commits del repo.
-2. $RUN/pr.md: el cuerpo del PR. Qué fallaba, qué cambia, los comandos que has corrido con su resultado real, los Rulings y qué no has visto correr. Es público: sin rutas de esta máquina ni datos personales. No pongas «Closes» ni la línea «Generated with»: las añade quien te lanzó.
+2. $RUN/pr.md: el cuerpo del PR. Qué fallaba, qué cambia, los comandos que has corrido con su resultado real, los Rulings y qué no has visto correr. Es público: sin rutas de esta máquina, datos personales ni nada leído de la KB. Corto, que quien lo revisa lea lo justo: en castellano salvo que el repo pida otro idioma, y los apartados de la plantilla que no aplican, fuera o en una línea. No pongas «Closes» ni la línea «Generated with»: las añade quien te lanzó.
 PROMPT
 
 lanzar_agente() {
   cd "$SRC" || return 1
-  env -i HOME="$HOME" USER="${USER:-}" PATH="$PATH" LANG="${LANG:-C.UTF-8}" TERM=dumb \
+  exec env -i HOME="$HOME" USER="${USER:-}" PATH="$PATH" LANG="${LANG:-C.UTF-8}" TERM=dumb \
     SHELL=/bin/bash TMPDIR="$RUN/tmp" GH_CONFIG_DIR="$RUN/gh-vacio" \
     GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=false \
     timeout --kill-after=60s "${FACTORY_TIMEOUT:-90m}" \
@@ -173,7 +183,9 @@ lanzar_agente() {
       --output-format json < "$RUN/prompt.md" > "$RUN/resultado.json" 2> "$RUN/stderr.log" 9>&-
 }
 di "construyendo en $RUN"
-( lanzar_agente ); rc=$?
+lanzar_agente & AGENTE=$!
+wait "$AGENTE"; rc=$?
+AGENTE=""
 
 # ── Comprobar ────────────────────────────────────────────────────────────────
 [ ! -s "$RUN/bloqueada.txt" ] || bloquear "$(head -n1 "$RUN/bloqueada.txt" | cut -c1-300 | sed "s#$HOME#~#g; s/[[:space:].]*\$//")"
