@@ -93,7 +93,9 @@ La nota de una hija es un dato por comprobar, no un hecho. Antes de contarla:
   conservar. `--sin-ci <n>` solo para el PR del que has comprobado que su CI
   no cubre esas rutas, no para uno que aún no ha arrancado.
 - **El cuerpo y los ficheros** de cada PR los lees tú: el script no juzga si
-  hace lo pedido ni si se salió de su frontera.
+  hace lo pedido ni si se salió de su frontera. Si nadie miró la corrida o el
+  cambio es caro de revertir, audítalo con `exo:audit` en un subagente o
+  sesión aparte: contrasta el PR con lo que pasó y mide una versión más simple.
 - **El árbol combinado**: que no haya conflictos solo dice que los textos
   encajan. Corre la suite del repo en un worktree temporal del commit
   `combinado` que imprime `check`. Prepara antes lo que el repo pida (build,
