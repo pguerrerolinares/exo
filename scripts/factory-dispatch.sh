@@ -62,7 +62,7 @@ WIP="${FACTORY_WIP:-3}"
 URL="${FACTORY_REMOTE_BASE:-https://github.com}/$REPO.git"
 ESPEJO="$ESTADO/$REPO.git"
 ADB_PUERTO="${FACTORY_ADB_PORT:-5137}"
-[[ "$ADB_PUERTO" =~ ^[1-9][0-9]{3,4}$ ]] && [ "$ADB_PUERTO" -ne 5037 ] || fin "FACTORY_ADB_PORT pide un puerto que no sea el 5037"
+[[ "$ADB_PUERTO" =~ ^[1-9][0-9]{3,4}$ ]] && [ "$ADB_PUERTO" -ne 5037 ] && [ "$ADB_PUERTO" -le 65535 ] || fin "FACTORY_ADB_PORT pide un puerto que no sea el 5037"
 MARCA='<!-- exo-factory -->' # primera línea de todo comentario de la fábrica: sale con la cuenta del dueño
 mkdir -p "$ESTADO/$OWNER" "$ESTADO/runs" || fin "no puedo escribir en $ESTADO"
 
@@ -158,23 +158,24 @@ etiqueta factory:resolved 1D76DB "La fábrica cree que ya está resuelta; ciérr
 # Un servidor adb viejo en este puerto pudo arrancar con mDNS y ver el móvil.
 parar_adb() { (exec 3<>"/dev/tcp/127.0.0.1/$ADB_PUERTO" && printf '0009host:kill' >&3 && timeout 5 cat <&3) >/dev/null 2>&1 || true; }
 HECHO=0
-sin_rutas() { # del clon, relativas; la carpeta temporal de Claude lleva el home con guiones
-  local t; t="$(cat)"
+sin_rutas() { # y sin la marca que haría callar a `exo secrets`. Del clon, relativas; la carpeta temporal de Claude lleva el home con guiones
+  local t; t="$(cat)"; t="${t//exo:allow-secret/}"
   t="${t//"$SRC/"/}"; t="${t//"$RUN"/<corrida>}"; t="${t//"$HOME"/'~'}"; printf '%s' "${t//"${HOME//\//-}"/-home}"
 }
 bloquear() { # bloquear <motivo> [factory:resolved]
-  local eti="${2:-factory:blocked}" frase="La fábrica no pudo cerrar esta issue" informe cuerpo="$RUN/comentario/comentario.md"
+  local eti="${2:-factory:blocked}" frase="La fábrica no pudo cerrar esta issue" informe texto cuerpo="$RUN/comentario/comentario.md"
   [ "$eti" = factory:blocked ] || frase="La fábrica no ha cambiado nada: cree que esta issue ya está resuelta"
   HECHO=1
   di "$eti la #$N: $1 (detalle en $RUN)"
   gh issue edit "$N" -R "$REPO" --remove-label factory:running --add-label "$eti" >/dev/null \
     || di "además no pude etiquetar la #$N"
   informe="$(jq -r '.result // empty' "$RUN/resultado.json" 2>/dev/null)"
+  texto="$MARCA"$'\n'"$frase: $1.${informe:+$'\n\n---\n\nInforme del agente:\n\n'$informe}"
   # GitHub corta en 65536 caracteres.
-  [ "${#informe}" -le 60000 ] || informe="${informe:0:60000}"$'\n\n… recortado: el resto está en la carpeta de la corrida.'
-  { printf '%s\n%s: %s.' "$MARCA" "$frase" "$1"; [ -z "$informe" ] || printf '\n\n---\n\nInforme del agente:\n\n%s' "$informe"; } | sin_rutas > "$cuerpo"
+  [ "${#texto}" -le 60000 ] || texto="${texto:0:60000}"$'\n\n… recortado: el resto está en la carpeta de la corrida.'
+  sin_rutas <<<"$texto" > "$cuerpo"
   # `exo secrets` solo mira .md y no conoce las claves de firma de Android.
-  { exo secrets --kb "$RUN/comentario" >/dev/null 2> "$RUN/secretos.err" && ! grep -qiE '(store|key)Password[[:space:]]*[=:]' "$cuerpo"; } \
+  { exo secrets --kb "$RUN/comentario" >/dev/null 2> "$RUN/secretos.err" && ! grep -qiE '(store|key)Password["`'\'']?[[:space:]]*[=:]' "$cuerpo"; } \
     || printf '%s\n%s. El motivo y el informe no se publican porque no pasaron la búsqueda de secretos, o no se pudo hacer: están en la carpeta de la corrida.' "$MARCA" "$frase" > "$cuerpo"
   gh issue comment "$N" -R "$REPO" --body-file "$cuerpo" >/dev/null \
     || di "además no pude comentar en la #$N"
@@ -224,8 +225,8 @@ PROMPT
 # llame como se llame. GRADLE_OPTS vale aunque el agente olvide el -P; con
 # ORG_GRADLE_PROJECT_ no serviría, porque el sh de gradlew tira los nombres con punto.
 # Los deny de Read cubren esa herramienta y `cat`, no un intérprete que abra el
-# fichero. El de android/scripts/: esos guiones se ponen su propio puerto y hablan
-# con el 5037, así que el entorno no los para.
+# fichero. Los de Bash son guiones de bizkaia-now (android/scripts/) que se ponen su
+# propio puerto y hablan con el 5037: el entorno no los para.
 lanzar_agente() {
   cd "$SRC" || return 1
   exec env -i HOME="$HOME" USER="${USER:-}" PATH="$PATH" LANG="${LANG:-C.UTF-8}" TERM=dumb \
@@ -237,7 +238,7 @@ lanzar_agente() {
     timeout --kill-after=60s "${FACTORY_TIMEOUT:-90m}" \
     claude -p --model "${FACTORY_MODEL:-opus}" --permission-mode auto --permission-prompts none \
       --strict-mcp-config --max-budget-usd "${FACTORY_BUDGET_USD:-20}" --add-dir "$RUN" \
-      --settings '{"permissions":{"deny":["Read(~/.secrets.zsh)","Read(~/.config/gh/**)","Read(~/.ssh/**)","Read(~/.android/*.jks)","Read(~/.android/bizkaianow-keystore.properties)","Bash(*android/scripts/*.sh*)"]}}' \
+      --settings '{"permissions":{"deny":["Read(~/.secrets.zsh)","Read(~/.config/gh/**)","Read(~/.ssh/**)","Read(~/.android/*.jks)","Read(~/.android/bizkaianow-keystore.properties)","Bash(*sesion.sh*)","Bash(*/e2e.sh*)","Bash(*e2e-aislado.sh*)","Bash(*e2e-sugerencias.sh*)"]}}' \
       --output-format json < "$RUN/prompt.md" > "$RUN/resultado.json" 2> "$RUN/stderr.log" 9>&-
 }
 di "construyendo en $RUN"

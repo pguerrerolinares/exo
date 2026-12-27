@@ -85,14 +85,14 @@ no_tiene "un PNG fuera de los tests no sale" 'docs/otra.png'
 
 # Kotlin: el nombre del test no lleva prefijo y puede ir entre backticks.
 K=app/src/test/java/T.kt
-( cd "$T/r" && mkdir -p "$(dirname "$K")" app/src/main && printf '@Test\nfun borrado() {\n@Test\nfun viejo() {\n@Test\nfun `con espacios y ñ`() {\n@Test\nfun sigue() {\nprivate fun ayuda() {\nfun ayuda2(x: Int) {\n' > "$K" && printf 'fun produccion() {\n' > app/src/main/M.kt )
+( cd "$T/r" && mkdir -p "$(dirname "$K")" app/src/main && printf '@Test\nfun borrado() {\n@Test\nfun viejo() {\n@Test\nfun `con espacios y ñ`() {\n@Test\nfun sigue() {\n@Test\nfun comentado() {\nprivate fun ayuda() {\nfun ayuda2(x: Int) {\n' > "$K" && printf 'fun produccion() {\n' > app/src/main/M.kt )
 c kotlin-base
-( cd "$T/r" && printf '@Test\nfun nuevo() {\n@Ignore("luego")\n@Test\nfun sigue() {\n@Suppress("X")\nval a = 1\n' > "$K" && : > app/src/main/M.kt )
+( cd "$T/r" && printf '@Test\nfun nuevo() {\n@org.junit.Ignore("luego")\n@Test\nfun sigue() {\n// fun comentado() {\n@Suppress("X")\nval a = 1\n' > "$K" && : > app/src/main/M.kt )
 c kotlin
 "$X" "$T/r" HEAD~1 HEAD > "$T/out"
-for v in borrado viejo 'con espacios y ñ'; do tiene "test de Kotlin quitado: $v" "- \`$v\`"; done
+for v in borrado viejo comentado 'con espacios y ñ'; do tiene "test de Kotlin quitado: $v" "- \`$v\`"; done
 for v in sigue ayuda ayuda2 produccion; do no_tiene "no es un test de Kotlin quitado: $v" "- \`$v\`"; done
-tiene "@Ignore" '`@Ignore("luego")`'; tiene "@Suppress" '`@Suppress("X")`'
+tiene "@Ignore" '`@org.junit.Ignore("luego")`'; tiene "@Suppress" '`@Suppress("X")`'
 
 echo "test-factory-supresiones: $pass pass, $fail fail"
 [ "$fail" -eq 0 ]

@@ -29,7 +29,7 @@ cat > "$T/bin/exo" <<'EXO'
 #!/usr/bin/env bash
 [ "$1 $2" != "secrets --help" ] || exit "${EXO_ROTO:-0}"
 [ "$1 $2" = "secrets --kb" ] && [ -n "$(ls "$3"/*.md)" ] || exit 1
-! grep -rq ghp_ "$3" || exit 3
+! grep -r ghp_ "$3" | grep -qv exo:allow-secret || exit 3
 EXO
 cat > "$T/bin/claude" <<'CL'
 #!/usr/bin/env bash
@@ -48,8 +48,9 @@ case "$modo" in
   informe) { printf 'a%.0s' $(seq 400); echo " FIN-DEL-MOTIVO."; } > "$RUN/bloqueada.txt"
     jq -cn --arg r "Camino A: mira $RUN/src/a.py y $HOME/x"$'\n\n'"Camino B" '{is_error:false,result:$r}'; exit 0 ;;
   secreto) echo "motivo ajeno" > "$RUN/bloqueada.txt"; echo '{"is_error":false,"result":"usé ghp_abc"}'; exit 0 ;;
-  firma) echo "motivo ajeno" > "$RUN/bloqueada.txt"; echo '{"is_error":false,"result":"storePassword = inventada"}'; exit 0 ;;
-  largo) echo m > "$RUN/bloqueada.txt"; jq -cn '{is_error:false,result:("ñ" * 70000)}'; exit 0 ;;
+  firma) echo "motivo ajeno" > "$RUN/bloqueada.txt"; echo '{"is_error":false,"result":"{\"storePassword\": \"inventada\"}"}'; exit 0 ;;
+  permitido) echo "motivo ajeno" > "$RUN/bloqueada.txt"; echo '{"is_error":false,"result":"ghp_abc exo:allow-secret"}'; exit 0 ;;
+  largo) { printf 'm%.0s' $(seq 9000); } > "$RUN/bloqueada.txt"; jq -cn '{is_error:false,result:("ñ" * 70000)}'; exit 0 ;;
   capturas) d=android/app/src/test/screenshots; mkdir -p $d docs; echo x > $d/a.png; echo x > docs/b.png ;;
   sucio) echo x > a; echo '{"is_error":false}'; exit 0 ;;
   error) echo '{"is_error":true}'; exit 0 ;;
@@ -108,6 +109,8 @@ no_tiene "un PNG de docs no es una captura" "$(echo "$C"/estado/runs/*/pr-final.
 
 # El móvil del dueño está en el adb 5037 y la clave de firma en ~/.android.
 caso android '[]' "$(issue 1 yo bien factory:ready)"
+mkdir -p "$C/semilla/app"; echo x > "$C/semilla/app/AndroidManifest.xml"
+git -C "$C/semilla" add -A; git -C "$C/semilla" commit -qm android; git -C "$C/semilla" push -q "$C/remoto/yo/r.git" main
 python3 - "$PUERTO" "$C/adb.log" <<'PY' & adb=$!
 import socket, sys
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -125,10 +128,13 @@ tiene "adb con puerto propio" "$EA" "ANDROID_ADB_SERVER_PORT=$PUERTO"
 tiene "adb sin mDNS" "$EA" "ADB_MDNS=0"; tiene "ni conexión automática" "$EA" "ADB_MDNS_AUTO_CONNECT=0"
 tiene "Maestro no arranca" "$EA" "MAESTRO_OPTS=--vetado"
 tiene "Gradle no ve la clave" "$EA" "GRADLE_OPTS=-Dorg.gradle.project.bizkaianow.keystoreProperties=/nonexistent"
+tiene "el prompt prohíbe el móvil" "$(echo "$C"/estado/runs/*/prompt.md)" "no uses adb, emuladores ni Maestro"
+no_tiene "canario: sin Android no lo dice" "$(echo "$T"/feliz/estado/runs/*/prompt.md)" "Maestro"
 AR="$(echo "$C"/estado/runs/*/args.txt)"
+for v in '*sesion.sh*' '*/e2e.sh*' '*e2e-aislado.sh*' '*e2e-sugerencias.sh*'; do tiene "veta $v" "$AR" "Bash($v)"; done
 # shellcheck disable=SC2088 # el patrón va literal: lo expande Claude Code
 for v in '~/.android/*.jks' '~/.android/bizkaianow-keystore.properties' '~/.secrets.zsh'; do tiene "veta $v" "$AR" "Read($v)"; done
-for p in 5037 05037 x; do
+for p in 5037 05037 70000 x; do
   caso "puerto-$p" '[]' "$(issue 1 yo bien factory:ready)"; FACTORY_ADB_PORT=$p corre
   ok "rechaza el puerto $p" "$rc-$(subida 1)-$(wc -l < "$C/gh.log" | tr -d ' ')" 2-no-0
 done
@@ -160,7 +166,7 @@ caso informe '[]' "$(issue 1 yo informe factory:ready)"; corre; CO="$C/comentari
 tiene "el motivo no se recorta" "$CO" FIN-DEL-MOTIVO; tiene "va el informe entero" "$CO" "Camino B"
 no_tiene "sin rutas de la máquina" "$CO" "$HOME"; tiene "la ruta del clon queda relativa" "$CO" "mira a.py y ~/x"
 ok "el comentario lleva la marca de la fábrica" "$(head -n1 "$CO")" "<!-- exo-factory -->"
-for m in secreto firma; do
+for m in secreto firma permitido; do
   caso "$m" '[]' "$(issue 1 yo $m factory:ready)"; corre; CO="$C/comentario.md"
   no_tiene "$m: no se publica" "$CO" "Informe del agente"; no_tiene "$m: ni el motivo" "$CO" "motivo ajeno"; tiene "$m: lo dice" "$CO" "búsqueda de secretos"
 done

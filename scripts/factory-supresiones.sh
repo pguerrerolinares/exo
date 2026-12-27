@@ -30,7 +30,7 @@ MARCAS="$MARCAS|mark\\.(skip|xfail)|pytest\\.(skip|xfail)\\(|unittest\\.skip|@sk
 MARCAS="$MARCAS|eslint-disable|@ts-(ignore|expect-error|nocheck)|[[:space:]]as any([^[:alnum:]_]|\$)"
 MARCAS="$MARCAS|$B(it|test|describe)(\\.[a-z]+)*\\.(skip|only|todo|fixme)([^[:alnum:]_]|\$)|$B(xit|xtest|xdescribe|fit|fdescribe)\\("
 MARCAS="$MARCAS|#!?\\[(ignore|allow\\()|//[[:space:]]*nolint|\\.Skip(Now|f)?\\(|shellcheck disable"
-MARCAS="$MARCAS|@(file:)?(Ignore|Disabled|Suppress|SuppressLint|SuppressWarnings)([^[:alnum:]_]|\$)|//[[:space:]]*noinspection|tools:ignore="
+MARCAS="$MARCAS|@(file:)?([[:alnum:]_]+\\.)*(Ignore|Disabled|Suppress|SuppressLint|SuppressWarnings)([^[:alnum:]_]|\$)|//[[:space:]]*noinspection|tools:ignore="
 
 # Tres pasos: awk numera las líneas añadidas, grep -E filtra y awk da formato.
 # Pasar el patrón a awk con -v se come las barras invertidas, el awk falla y el
@@ -66,7 +66,7 @@ nombres() { # nombres <+|->
          t && match($0, /fn[[:space:]]+[A-Za-z0-9_]+/) { s = substr($0, RSTART, RLENGTH); sub(/^fn[[:space:]]+/, "", s); print s; t = 0 }
          t { t-- }' <<<"$lineas"
     awk -v s="$1" '/^diff --git / { kt = /src\/(test|androidTest)\/.*\.kt"?$/; next }
-         kt && substr($0, 1, 1) == s && !/private / && match($0, /fun (`[^`]+`|[[:alnum:]_]+)\(\)/) {
+         kt && substr($0, 1, 1) == s && !/private |\/\/.*fun / && match($0, /fun (`[^`]+`|[[:alnum:]_]+)\(\)/) {
            n = substr($0, RSTART + 4, RLENGTH - 6); gsub(/`/, "", n); print n }' <<<"$DIFF"
   } | sort -u
 }
