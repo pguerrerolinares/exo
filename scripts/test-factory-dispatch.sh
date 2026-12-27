@@ -37,6 +37,7 @@ case "$modo" in
   error) echo '{"is_error":true}'; exit 0 ;;
   hook) echo x > a; printf '#!/bin/sh\ntouch %s/pwn\n' "$RUN" > .git/hooks/pre-push; chmod +x .git/hooks/pre-push ;;
   nada) : ;;
+  lento) echo $$ > "$RUN/agente.pid"; sleep 8 ;;
   *) echo x > a ;;
 esac
 git add -A; git commit -qm "fix: x"
@@ -98,6 +99,23 @@ corre --issue 1; ok "a mano no exige etiqueta" "$rc-$(subida 1)" 0-si
 
 caso imposible '[]' "$(issue 1 yo bien factory:ready | jq -c '.labels += [{name:"factory:blocked"}]')"
 corre; tiene "ready+blocked se nombra" "$C/err" "no se cogerá nunca"
+
+# Parar de verdad: la señal mata al agente ya, no cuando él acabe. Con `set -m`
+# cada job tiene su grupo, y así INT llega al grupo entero, como un Ctrl-C.
+for sig in INT TERM HUP; do
+  caso "para-$sig" '[]' "$(issue 1 yo lento factory:ready)"
+  set -m; bash "$D" yo/r > "$C/out" 2> "$C/err" & dp=$!; set +m
+  for _ in $(seq 50); do AG="$(cat "$C"/estado/runs/*/agente.pid 2>/dev/null)" && [ -n "$AG" ] && break; sleep 0.1; done
+  ok "$sig: canario, el agente estaba vivo" "$(kill -0 "$AG" 2>/dev/null && echo si || echo no)" si
+  t0=$SECONDS
+  if [ "$sig" = INT ]; then kill -INT -- "-$dp"; else kill "-$sig" "$dp"; fi
+  wait "$dp" 2>/dev/null; rc=$?
+  ok "$sig: sale 1" "$rc" 1
+  ok "$sig: no espera a que el agente acabe" "$([ $((SECONDS - t0)) -lt 5 ] && echo si || echo no)" si
+  ok "$sig: el agente ha muerto" "$(kill -0 "$AG" 2>/dev/null && echo vivo || echo muerto)" muerto
+  ok "$sig: no sube nada" "$(subida 1)" no
+  tiene "$sig: la issue queda bloqueada" "$C/gh.log" "--add-label factory:blocked"
+done
 
 echo "test-factory-dispatch: $pass pass, $fail fail"
 [ "$fail" -eq 0 ]
