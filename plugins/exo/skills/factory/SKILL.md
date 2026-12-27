@@ -147,7 +147,8 @@ Prompts en `agentes.md`.
    más allá de lo señalado, el mismo reviewer revisa ese segundo diff; el
    evaluador repasa solo lo que falló. Una vuelta más como máximo; lo que
    quede abierto va al informe como Ruling.
-7. **Cierra.** PR y el informe final (abajo).
+7. **Cierra.** PR y el informe final (abajo; el cuerpo del PR lleva sus
+   «Dos cosas»).
 
 ## Carril grande sin Workflow
 
@@ -200,6 +201,17 @@ está mal`, el primero si es puerta de un sentido; si elegiste la simple, una
 línea; la «Versión más simple» del deductivo (ítem 6 de su salida; `mas_simple` en campaña) va al mismo sitio), lo aparcado en espera de
 aprobación y qué has visto correr y qué no. Mientras trabajas no narres cada
 paso, pero si el usuario está mirando y pregunta, contéstale.
+
+Dos cosas van **en el cuerpo del PR**, aunque estén también en el informe:
+quien decide el merge lee el PR, y el informe de una corrida sin nadie delante
+no lo lee nadie.
+
+- **Desacuerdo no seguido.** Si un subagente recomendó algo que no hiciste
+  (la «Versión más simple» incluida): qué recomendó y quién, lo que midió a
+  favor y por qué no lo seguiste. «Descartado X» sin decir que lo recomendó un
+  revisor no vale.
+- **Commits sin revisar.** Los posteriores al que vieron el reviewer y el
+  evaluador, por sha y con qué cambian; si no hay ninguno, no pongas nada.
 
 ## Modelos
 

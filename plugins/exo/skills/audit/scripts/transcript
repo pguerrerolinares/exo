@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""transcript <sesión.jsonl> [máximo de caracteres por bloque, 700]
+
+Un transcript de Claude Code en texto: hora, quién habla, cada herramienta (>>) y su resultado (<<).
+Lo recortado lo dice con «[+N]». Las horas son UTC. Córrelo con `python3 -I`: lee ficheros ajenos.
+"""
+import json
+import sys
+
+if len(sys.argv) not in (2, 3) or sys.argv[1] in ("-h", "--help"):
+    sys.exit(__doc__.strip())
+MAX = int(sys.argv[2]) if len(sys.argv) == 3 else 700
+
+
+def corta(texto, n=MAX):
+    return texto if len(texto) <= n else f"{texto[:n]} [+{len(texto) - n}]"
+
+
+for linea in open(sys.argv[1], encoding="utf-8"):
+    try:
+        entrada = json.loads(linea)
+    except json.JSONDecodeError:  # la última línea de una sesión viva
+        continue
+    mensaje = entrada.get("message")
+    if not isinstance(mensaje, dict):
+        continue
+    hora = entrada.get("timestamp", "")[11:19]
+    bloques = mensaje.get("content") or []
+    if isinstance(bloques, str):
+        bloques = [{"type": "text", "text": bloques}]
+    for b in bloques:
+        if b["type"] == "text":
+            print(hora, mensaje["role"], corta(b["text"]))
+        elif b["type"] == "tool_use":
+            # El doble: los commits, los briefs y los informes de los subagentes van aquí.
+            print(hora, ">>", b["name"], corta(json.dumps(b["input"], ensure_ascii=False), MAX * 2))
+        elif b["type"] == "tool_result":
+            r = b.get("content") or ""
+            if not isinstance(r, str):
+                r = " ".join(x.get("text", f"[{x['type']}]") for x in r)
+            print(hora, "<< ERROR" if b.get("is_error") else "<<", corta(r))
