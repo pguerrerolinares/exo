@@ -3,8 +3,9 @@
 **Cuándo usar:** el usuario quiere que sus issues acaben en PR sin nadie
 delante, con `scripts/factory-dispatch.sh`. No viaja con el plugin: está en el
 repo de exo; sácalo de su `origin/main`, no de un checkout atrasado. Lee el
-script entero antes de elegir: qué issues rechaza, qué recibe el agente (título
-y cuerpo, no los comentarios) y qué no puede tocar. Cambia el lanzamiento: no
+script entero antes de elegir: qué issues rechaza, qué recibe el agente (título,
+cuerpo y comentarios del dueño, no los de otros) y qué no puede tocar. Cambia el
+lanzamiento: no
 hay sesiones hijas. El resto de `coordinate` sigue valiendo, auditar incluido,
 porque estas corridas no las mira nadie.
 
@@ -26,17 +27,22 @@ porque estas corridas no las mira nadie.
 
 Lánzalas en serie, con `FACTORY_TIMEOUT` y `FACTORY_BUDGET_USD` explícitos (son
 por issue). Sigue con la siguiente solo si la anterior dejó la URL de un PR o un
-`bloqueada.txt` nuevo en su carpeta; el cebo, solo con lo segundo. El código de
+`bloqueada.txt` o `resuelta.txt` nuevo en su carpeta; el cebo, solo con
+`bloqueada.txt`. El código de
 salida no lo distingue: 0 es también «no lancé nada», y 1 es tanto un bloqueo
-razonado como un error o el límite de uso, que tumbaría todas las siguientes.
+razonado o un «ya está resuelta» como un error o el límite de uso, que tumbaría
+todas las siguientes.
 
 ## Cuando vuelve
 
 - **Tests nuevos contra el código viejo**: cópialos sobre la principal sin el
   arreglo; tienen que fallar.
-- **Bloqueadas**: lee `.result` en `resultado.json`; el comentario de la issue
-  sale recortado. «Ya está arreglada» se contrasta con los comentarios antes de
-  cerrar nada.
+- **Sin PR** (`factory:blocked`, `factory:resolved`): el informe del agente está
+  en el comentario de la issue, salvo que lo parase la búsqueda de secretos;
+  entonces, en `.result` de `resultado.json`. `factory:resolved` es lo que cree
+  el agente: compruébalo antes de cerrar nada.
+- **Repo Android**: el agente no usa emulador ni dispositivo. Mira las capturas
+  que lista el PR y prueba tú lo que dice que falta por ver.
 - **No mergees con la auditoría a medias**, aunque su primer veredicto sea bueno.
 - **Lo que el agente vio de paso** está en «Fuera de alcance» del PR o en
   `.result`, también en las bloqueadas: él no puede abrir issues.

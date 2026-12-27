@@ -18,8 +18,9 @@ scratchpad.
 - **La corrida.** Las de `factory-dispatch.sh` están en
   `~/.local/state/exo-factory/runs/<owner>-<repo>-<issue>-<fecha>/`:
   `issue.md`, `prompt.md`, `resultado.json` (`.result` es el informe final del
-  agente) y `pr-final.md` (el cuerpo que se publica). `bloqueada.txt` solo
-  está si bloqueó el agente; si bloqueó el script (tiempo, error, ficheros
+  agente) y `pr-final.md` (el cuerpo que se publica). `bloqueada.txt` (o
+  `resuelta.txt`, si la vio ya arreglada) solo está si paró el agente; si
+  bloqueó el script (tiempo, error, ficheros
   protegidos), el motivo está en el comentario de la issue. El clon `src/`
   solo queda si acabó bloqueada.
 - **El transcript**, el del agente y los de sus subagentes. Es el registro de

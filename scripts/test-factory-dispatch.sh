@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test de factory-dispatch.sh con `gh` y `claude` falsos y un remoto local: ni
+# Test de factory-dispatch.sh con `gh`, `claude` y `exo` falsos y un remoto local: ni
 # red ni cuenta. Caza lo que no se ve hasta que hace daño: que el agente reciba
 # credenciales, que entre una issue ajena y que se suba algo que debía bloquearse.
 set -uo pipefail
@@ -10,6 +10,8 @@ pass=0 fail=0
 ok() { if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "[FAIL] $1: esperaba «$3», salió «$2»"; fi; }
 tiene() { if grep -qF -- "$3" "$2"; then pass=$((pass+1)); else fail=$((fail+1)); echo "[FAIL] $1: falta «$3» en:"; cat "$2"; fi; }
 
+no_tiene() { if grep -qF -- "$3" "$2"; then fail=$((fail+1)); echo "[FAIL] $1: sobra «$3» en:"; cat "$2"; else pass=$((pass+1)); fi; }
+
 mkdir -p "$T/bin" "$T/home"
 cat > "$T/bin/gh" <<'GH'
 #!/usr/bin/env bash
@@ -18,14 +20,23 @@ case "$1 $2" in
   "pr list") cat "$F/prs.json" ;;
   "issue list") cat "$F/issues.json" ;;
   "repo view") echo main ;;
+  "issue view") [ -s "$F/comentarios.json" ] || exit 1; cat "$F/comentarios.json" ;;
+  "issue comment") while [ $# -gt 1 ]; do [ "$1" != --body-file ] || cat "$2" > "$F/comentario.md"; shift; done ;;
   "pr create") echo "https://github.com/yo/r/pull/9" ;;
 esac
 GH
+cat > "$T/bin/exo" <<'EXO'
+#!/usr/bin/env bash
+[ "$1 $2" != "secrets --help" ] || exit "${EXO_ROTO:-0}"
+[ "$1 $2" = "secrets --kb" ] && [ -n "$(ls "$3"/*.md)" ] || exit 1
+! grep -rq ghp_ "$3" || exit 3
+EXO
 cat > "$T/bin/claude" <<'CL'
 #!/usr/bin/env bash
 cat > /dev/null
 RUN="$(dirname "$PWD")"
 env | cut -d= -f1 | sort > "$RUN/env.txt"
+env | grep -E '^(ANDROID|ADB|GRADLE|MAESTRO)_' > "$RUN/env-android.txt"; printf '%s\n' "$@" > "$RUN/args.txt"
 echo t > "$RUN/titulo.txt"; printf 'cuerpo en %s/x\n\nCloses #2\n' "$HOME" > "$RUN/pr.md"
 modo="$(sed -n 's/^modo: //p' "$RUN/issue.md")"
 case "$modo" in
@@ -33,6 +44,13 @@ case "$modo" in
   ruta) echo "$HOME/x" > a ;;
   ruta-borrada) echo "$HOME/x" > a; git add -A; git commit -qm uno; echo limpio > a ;;
   bloqueada) echo "ya está arreglada." > "$RUN/bloqueada.txt" ;;
+  resuelta) echo "la arregló abc123" > "$RUN/resuelta.txt" ;;
+  informe) { printf 'a%.0s' $(seq 400); echo " FIN-DEL-MOTIVO."; } > "$RUN/bloqueada.txt"
+    jq -cn --arg r "Camino A: mira $RUN/src/a.py y $HOME/x"$'\n\n'"Camino B" '{is_error:false,result:$r}'; exit 0 ;;
+  secreto) echo "motivo ajeno" > "$RUN/bloqueada.txt"; echo '{"is_error":false,"result":"usé ghp_abc"}'; exit 0 ;;
+  firma) echo "motivo ajeno" > "$RUN/bloqueada.txt"; echo '{"is_error":false,"result":"storePassword = inventada"}'; exit 0 ;;
+  largo) echo m > "$RUN/bloqueada.txt"; jq -cn '{is_error:false,result:("ñ" * 70000)}'; exit 0 ;;
+  capturas) d=android/app/src/test/screenshots; mkdir -p $d docs; echo x > $d/a.png; echo x > docs/b.png ;;
   sucio) echo x > a; echo '{"is_error":false}'; exit 0 ;;
   error) echo '{"is_error":true}'; exit 0 ;;
   hook) echo x > a; printf '#!/bin/sh\ntouch %s/pwn\n' "$RUN" > .git/hooks/pre-push; chmod +x .git/hooks/pre-push ;;
@@ -44,10 +62,12 @@ esac
 git add -A; git commit -qm "fix: x"
 echo '{"is_error":false,"total_cost_usd":1,"duration_ms":60000}'
 CL
-chmod +x "$T/bin/gh" "$T/bin/claude"
+chmod +x "$T/bin/gh" "$T/bin/claude" "$T/bin/exo"
 
 export HOME="$T/home" GIT_CONFIG_NOSYSTEM=1
 git config --global user.name t; git config --global user.email t@t.invalid; git config --global init.defaultBranch main
+PUERTO="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+export FACTORY_ADB_PORT="$PUERTO" # propio: el de por defecto puede ser el de una fábrica en marcha
 export PATH="$T/bin:$PATH" ANTHROPIC_API_KEY=secreto COOLIFY_TOKEN=secreto GH_TOKEN=secreto
 
 issue() { # issue <n> <autor> <modo> <etiqueta>
@@ -57,7 +77,7 @@ issue() { # issue <n> <autor> <modo> <etiqueta>
 # Cada caso parte de un remoto y un estado nuevos.
 caso() { # caso <nombre> <prs.json> <issues...>
   C="$T/$1"; mkdir -p "$C/remoto/yo"; export F="$C" FACTORY_STATE="$C/estado" FACTORY_REMOTE_BASE="$C/remoto"
-  printf '%s' "$2" > "$C/prs.json"; : > "$C/gh.log"; shift 2; printf '%s\n' "$@" | jq -s . > "$C/issues.json"
+  printf '%s' "$2" > "$C/prs.json"; echo '{"comments":[]}' > "$C/comentarios.json"; : > "$C/gh.log"; shift 2; printf '%s\n' "$@" | jq -s . > "$C/issues.json"
   git init -q --bare "$C/remoto/yo/r.git"; git init -q "$C/semilla"
   git -C "$C/semilla" commit -q --allow-empty -m inicio; git -C "$C/semilla" push -q "$C/remoto/yo/r.git" main
 }
@@ -82,6 +102,47 @@ caso supresion '[]' "$(issue 1 yo supresion factory:ready)"; corre
 ok "una supresión no bloquea" "$rc-$(subida 1)" 0-si
 tiene "la supresión sale en el PR" "$(echo "$C"/estado/runs/*/pr-final.md)" "a.py:1"
 
+caso capturas '[]' "$(issue 1 yo capturas factory:ready)"; corre
+tiene "la captura de referencia sale en el PR" "$(echo "$C"/estado/runs/*/pr-final.md)" "screenshots/a.png"
+no_tiene "un PNG de docs no es una captura" "$(echo "$C"/estado/runs/*/pr-final.md)" "docs/b.png"
+
+# El móvil del dueño está en el adb 5037 y la clave de firma en ~/.android.
+caso android '[]' "$(issue 1 yo bien factory:ready)"
+python3 - "$PUERTO" "$C/adb.log" <<'PY' & adb=$!
+import socket, sys
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(); s.settimeout(20)
+for _ in range(2):
+    c, _a = s.accept()
+    with open(sys.argv[2], "a") as f: f.write(c.recv(64).decode() + "\n")
+    c.close()
+PY
+for _ in $(seq 50); do ss -ltn | grep -q ":$PUERTO " && break; sleep 0.1; done
+corre
+wait "$adb"; ok "para su servidor adb antes y después" "$(grep -c '^0009host:kill$' "$C/adb.log")" 2
+EA="$(echo "$C"/estado/runs/*/env-android.txt)"
+tiene "adb con puerto propio" "$EA" "ANDROID_ADB_SERVER_PORT=$PUERTO"
+tiene "adb sin mDNS" "$EA" "ADB_MDNS=0"; tiene "ni conexión automática" "$EA" "ADB_MDNS_AUTO_CONNECT=0"
+tiene "Maestro no arranca" "$EA" "MAESTRO_OPTS=--vetado"
+tiene "Gradle no ve la clave" "$EA" "GRADLE_OPTS=-Dorg.gradle.project.bizkaianow.keystoreProperties=/nonexistent"
+AR="$(echo "$C"/estado/runs/*/args.txt)"
+# shellcheck disable=SC2088 # el patrón va literal: lo expande Claude Code
+for v in '~/.android/*.jks' '~/.android/bizkaianow-keystore.properties' '~/.secrets.zsh'; do tiene "veta $v" "$AR" "Read($v)"; done
+for p in 5037 05037 x; do
+  caso "puerto-$p" '[]' "$(issue 1 yo bien factory:ready)"; FACTORY_ADB_PORT=$p corre
+  ok "rechaza el puerto $p" "$rc-$(subida 1)-$(wc -l < "$C/gh.log" | tr -d ' ')" 2-no-0
+done
+
+# Comentarios: solo los del dueño, y los de la fábrica salen con su cuenta.
+caso comentarios '[]' "$(issue 1 yo bien factory:ready)"
+jq -n '{comments:[["Yo","VIVO-1"],["otro","AJENO"],["yo","La fábrica no pudo cerrar esta issue: VIEJO."],["yo","<!-- exo-factory -->\nNUEVO"],["yo","VIVO-2"]]
+  | map({author:{login:.[0]},body:.[1],createdAt:"2026-01-01T00:00:00Z"})}' > "$C/comentarios.json"
+corre; IS="$(echo "$C"/estado/runs/*/issue.md)"
+tiene "llega el comentario del dueño" "$IS" VIVO-1; tiene "y los demás suyos" "$IS" VIVO-2
+for v in AJENO VIEJO NUEVO; do no_tiene "no llega $v" "$IS" "$v"; done
+caso sin-comentarios '[]' "$(issue 1 yo bien factory:ready)"; : > "$C/comentarios.json"; corre
+ok "si no puede leer los comentarios no reserva la issue" "$rc-$(grep -c 'issue edit' "$C/gh.log")" 2-0
+
 # Si el script de supresiones falla, el PR lo dice en vez de callar.
 caso supresion-rota '[]' "$(issue 1 yo bien factory:ready)"
 mkdir "$C/d"; cp "$D" "$C/d/"; printf '#!/bin/sh\nexit 2\n' > "$C/d/factory-supresiones.sh"; chmod +x "$C/d/factory-supresiones.sh"
@@ -94,6 +155,25 @@ for m in protegido ruta ruta-borrada bloqueada sucio error nada; do
   ok "$m sale 1" "$rc" 1; ok "$m no sube nada" "$(subida 1)" no
   tiene "$m etiqueta la issue" "$C/gh.log" "--add-label factory:blocked"
 done
+
+caso informe '[]' "$(issue 1 yo informe factory:ready)"; corre; CO="$C/comentario.md"
+tiene "el motivo no se recorta" "$CO" FIN-DEL-MOTIVO; tiene "va el informe entero" "$CO" "Camino B"
+no_tiene "sin rutas de la máquina" "$CO" "$HOME"; tiene "la ruta del clon queda relativa" "$CO" "mira a.py y ~/x"
+ok "el comentario lleva la marca de la fábrica" "$(head -n1 "$CO")" "<!-- exo-factory -->"
+for m in secreto firma; do
+  caso "$m" '[]' "$(issue 1 yo $m factory:ready)"; corre; CO="$C/comentario.md"
+  no_tiene "$m: no se publica" "$CO" "Informe del agente"; no_tiene "$m: ni el motivo" "$CO" "motivo ajeno"; tiene "$m: lo dice" "$CO" "búsqueda de secretos"
+done
+caso largo '[]' "$(issue 1 yo largo factory:ready)"; corre
+tiene "un informe largo se recorta y lo dice" "$C/comentario.md" "… recortado"; ok "y cabe en GitHub" "$([ "$(jq -Rs length "$C/comentario.md")" -lt 65536 ] && echo si)" si
+caso exo-roto '[]' "$(issue 1 yo bien factory:ready)"; EXO_ROTO=127 corre
+ok "con exo roto no se lanza nada" "$rc-$(wc -l < "$C/gh.log" | tr -d ' ')" 2-0
+caso resuelta '[]' "$(issue 1 yo resuelta factory:ready)"; corre
+ok "resuelta sale 1 y no sube nada" "$rc-$(subida 1)" 1-no
+tiene "resuelta tiene su etiqueta" "$C/gh.log" "--add-label factory:resolved"; no_tiene "y no la de bloqueada" "$C/gh.log" "--add-label factory:blocked"
+tiene "y su frase" "$C/comentario.md" "ya está resuelta: la arregló abc123."
+caso ya-resuelta '[]' "$(issue 1 yo bien factory:resolved)"
+corre --issue 1; ok "una resuelta no se repite" "$rc-$(subida 1)" 2-no
 
 caso hook '[]' "$(issue 1 yo hook factory:ready)"; corre
 ok "hook plantado sale 0" "$rc" 0
