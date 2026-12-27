@@ -34,7 +34,7 @@ EXO
 cat > "$T/bin/claude" <<'CL'
 #!/usr/bin/env bash
 cat > /dev/null
-RUN="$(dirname "$PWD")"
+RUN="${PWD%/src*}"; echo "${PWD##*/}" > "$RUN/clon.txt"
 env | cut -d= -f1 | sort > "$RUN/env.txt"
 env | grep -E '^(ANDROID|ADB|GRADLE|MAESTRO)_' > "$RUN/env-android.txt"; printf '%s\n' "$@" > "$RUN/args.txt"
 echo t > "$RUN/titulo.txt"; printf 'cuerpo en %s/x\n\nCloses #2\n' "$HOME" > "$RUN/pr.md"
@@ -46,7 +46,7 @@ case "$modo" in
   bloqueada) echo "ya está arreglada." > "$RUN/bloqueada.txt" ;;
   resuelta) echo "la arregló abc123" > "$RUN/resuelta.txt" ;;
   informe) { printf 'a%.0s' $(seq 400); echo " FIN-DEL-MOTIVO."; } > "$RUN/bloqueada.txt"
-    jq -cn --arg r "Camino A: mira $RUN/src/a.py y $HOME/x"$'\n\n'"Camino B" '{is_error:false,result:$r}'; exit 0 ;;
+    jq -cn --arg r "Camino A: mira $PWD/a.py y $HOME/x"$'\n\n'"Camino B" '{is_error:false,result:$r}'; exit 0 ;;
   secreto) echo "motivo ajeno" > "$RUN/bloqueada.txt"; echo '{"is_error":false,"result":"usé ghp_abc"}'; exit 0 ;;
   firma) echo "motivo ajeno" > "$RUN/bloqueada.txt"; echo '{"is_error":false,"result":"props[\"storePassword\"]              = \"inventada\""}'; exit 0 ;;
   permitido) echo "motivo ajeno" > "$RUN/bloqueada.txt"; echo '{"is_error":false,"result":"ghp_abc exo:allow-exo:allow-secretsecret"}'; exit 0 ;;
@@ -98,6 +98,8 @@ ok "el cuerpo no lleva la ruta local" "$(grep -c "$HOME" "$C"/estado/runs/*/pr-f
 ok "el PR cierra la issue una sola vez" "$(grep -c '^Closes #2$' "$C"/estado/runs/*/pr-final.md)" 1
 ok "el clon se borra al publicar" "$(find "$C/estado/runs" -name src | wc -l | tr -d ' ')" 0
 
+# `exo rules` y la captura identifican el repo por la carpeta del clon, que no tiene remoto (#376).
+ok "el clon se llama como el repo" "$(cat "$C"/estado/runs/*/clon.txt)" r
 tiene "sin supresiones lo dice" "$(echo "$C"/estado/runs/*/pr-final.md)" "Supresiones nuevas: ninguna"
 
 caso supresion '[]' "$(issue 1 yo supresion factory:ready)"; corre

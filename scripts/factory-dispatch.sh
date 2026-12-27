@@ -136,7 +136,9 @@ if git -C "$ESPEJO" show-ref -q --verify "refs/remotes/origin/$RAMA"; then
 fi
 
 RUN="$ESTADO/runs/${REPO//\//-}-$N-$(date +%Y%m%d-%H%M%S)"
-SRC="$RUN/src"
+# La carpeta se llama como el repo: por ella encuentra `exo` las reglas y los apuntes del
+# proyecto, porque el clon no tiene remoto. Bajo src/ no choca con las demás de la corrida.
+SRC="$RUN/src/${REPO#*/}"
 if ! { mkdir -p "$RUN/gh-vacio" "$RUN/tmp" "$RUN/comentario" && git init -q -b "$BASE" "$SRC" \
   && git -C "$SRC" fetch -q "$ESPEJO" "$BASE_SHA" && git -C "$SRC" reset -q --hard FETCH_HEAD \
   && git -C "$SRC" update-ref "refs/remotes/origin/$BASE" HEAD \
@@ -287,7 +289,7 @@ PR="$(gh pr create -R "$REPO" --base "$BASE" --head "$RAMA" \
 HECHO=1
 gh issue edit "$N" -R "$REPO" --remove-label factory:running >/dev/null || di "no pude quitar factory:running de la #$N"
 # El clon (cientos de MB con su venv) ya está en GitHub; el resto se queda como registro.
-rm -rf "$SRC" "$RUN/tmp"
+rm -rf "$RUN/src" "$RUN/tmp"
 # SECONDS y no duration_ms: ese campo solo cuenta el último tramo si hubo subagentes.
 di "PR abierto en $((SECONDS / 60)) min; coste declarado: $(jq -r '.total_cost_usd // "?"' "$RUN/resultado.json") USD"
 printf '%s\n' "$PR"
