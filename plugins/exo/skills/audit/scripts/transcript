@@ -16,15 +16,19 @@ def corta(texto, n=MAX):
     return texto if len(texto) <= n else f"{texto[:n]} [+{len(texto) - n}]"
 
 
-for linea in open(sys.argv[1], encoding="utf-8"):
+for linea in open(sys.argv[1], encoding="utf-8", errors="replace"):
     try:
         entrada = json.loads(linea)
     except json.JSONDecodeError:  # la última línea de una sesión viva
         continue
+    hora = entrada.get("timestamp", "")[11:19]
     mensaje = entrada.get("message")
+    adjunto = entrada.get("attachment")
+    # Lo que llega a mitad de turno: mensajes del usuario e informes de subagentes.
+    if isinstance(adjunto, dict) and adjunto.get("type") == "queued_command":
+        mensaje = {"role": "en cola", "content": adjunto.get("prompt")}
     if not isinstance(mensaje, dict):
         continue
-    hora = entrada.get("timestamp", "")[11:19]
     bloques = mensaje.get("content") or []
     if isinstance(bloques, str):
         bloques = [{"type": "text", "text": bloques}]

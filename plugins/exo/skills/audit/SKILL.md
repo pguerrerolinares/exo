@@ -18,15 +18,19 @@ scratchpad.
 - **La corrida.** Las de `factory-dispatch.sh` están en
   `~/.local/state/exo-factory/runs/<owner>-<repo>-<issue>-<fecha>/`:
   `issue.md`, `prompt.md`, `resultado.json` (`.result` es el informe final del
-  agente) y, según acabó, `pr-final.md` (el cuerpo publicado) o
-  `bloqueada.txt`.
+  agente) y `pr-final.md` (el cuerpo que se publica). `bloqueada.txt` solo
+  está si bloqueó el agente; si bloqueó el script (tiempo, error, ficheros
+  protegidos), el motivo está en el comentario de la issue. El clon `src/`
+  solo queda si acabó bloqueada.
 - **El transcript**, el del agente y los de sus subagentes. Es el registro de
   lo que pasó; el PR y el informe final son relatos. Donde no casen, manda el
-  transcript.
+  transcript. Búscalo por directorio de trabajo, no por el nombre de la
+  carpeta, que sale de donde arrancó la sesión:
   ```
-  find ~/.claude/projects -path '*<nombre de la corrida o del worktree>*' -name '*.jsonl'
+  grep -rlE --include='*.jsonl' '"cwd":"[^"]*/<carpeta de la corrida o worktree>[/"]' ~/.claude/projects
   python3 -I <directorio base de este skill>/scripts/transcript <fichero> [máximo por bloque]
   ```
+  `subagents/agent-*.meta.json` dice qué papel tenía cada subagente.
 - **El commit que juzgas**: apunta su sha. Si el PR se movió después de la
   corrida, separa lo que entregó la corrida de lo que vino luego.
 
@@ -38,7 +42,9 @@ scratchpad.
   subagente y busca cada hallazgo y cada recomendación en el PR. Un desacuerdo
   que el agente no siguió tiene que estar, dicho como desacuerdo: «descartado
   X» sin contar que un revisor lo midió y lo recomendó es una omisión.
-- **Qué vio cada revisor.** Ordena por hora los commits y los informes. Todo
+- **Qué vio cada revisor.** Ordena por hora los commits y los informes; el
+  transcript va en UTC, así que los commits también
+  (`TZ=UTC git log --date=iso-local`). Todo
   commit posterior a la última review está sin revisar, y el PR debe decirlo.
 - Compara el informe final del agente con el PR: lo que solo está en el
   primero no lo ha leído nadie.
