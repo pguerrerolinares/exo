@@ -31,12 +31,20 @@
 # En las dos últimas, la issue recibe el motivo y el informe entero del agente,
 # salvo que `exo secrets` encuentre un secreto. No se reintentan: quita la
 # etiqueta para repetirla.
-# Ctrl-C, kill o cerrar la terminal paran también al agente (hasta 60 s) y dejan la issue bloqueada.
+# Si el agente acaba con error (límite de uso, caída del servicio), la issue vuelve
+# a factory:ready sin comentario: no es culpa suya. Igual con Ctrl-C, kill o cerrar
+# la terminal, que paran también al agente (hasta 60 s). Lanzada con --issue y sin
+# la etiqueta, se queda sin ella. Agotar el tiempo o el presupuesto sí la bloquea.
+#
+# Antes de subir la rama, sus commits enteros y el texto del PR pasan por `exo secrets`:
+# un hallazgo la bloquea con un motivo fijo y sin informe.
 #
 # Entorno: FACTORY_STATE (~/.local/state/exo-factory), FACTORY_WIP (3 PRs
 #   abiertos), FACTORY_TIMEOUT (90m), FACTORY_BUDGET_USD (20), FACTORY_MODEL (opus),
 #   FACTORY_ADB_PORT (5137; el 5037 se rechaza).
-# Salida: 0 PR abierto o nada que hacer · 1 la issue quedó bloqueada o ya resuelta · 2 uso o entorno.
+# Salida: 0 PR abierto (o --dry-run con issue elegida) · 1 la issue quedó bloqueada o ya
+#   resuelta · 2 uso o entorno · 3 error del agente, issue devuelta · 4 no lanzó nada (otra
+#   en marcha, tope de PRs o sin issues listas) · 130 señal, issue devuelta.
 set -uo pipefail
 
 di() { printf 'factory-dispatch: %s\n' "$*" >&2; }
@@ -68,7 +76,7 @@ mkdir -p "$ESTADO/$OWNER" "$ESTADO/runs" || fin "no puedo escribir en $ESTADO"
 
 # Una sola a la vez en la máquina: comparten el límite de uso de la cuenta.
 exec 9>"$ESTADO/lock"
-flock -n 9 || fin "ya hay otra en marcha; no hago nada" 0
+flock -n 9 || fin "ya hay otra en marcha; no hago nada" 4
 
 # ── Selección ────────────────────────────────────────────────────────────────
 PRS="$(gh pr list -R "$REPO" --state open -L 200 --json number,headRefName,isCrossRepository,closingIssuesReferences)" \
@@ -86,7 +94,7 @@ jq -r '.[] | (.labels | map(.name)) as $l
     else empty end' <<<"$ABIERTAS" | while IFS= read -r aviso; do di "$aviso"; done
 
 en_cola="$(jq '[.[] | select(.isCrossRepository | not) | select(.headRefName | startswith("factory/issue-"))] | length' <<<"$PRS")"
-[ "$en_cola" -lt "$WIP" ] || fin "ya hay $en_cola PRs de la fábrica sin mergear (límite $WIP): revísalos primero" 0
+[ "$en_cola" -lt "$WIP" ] || fin "ya hay $en_cola PRs de la fábrica sin mergear (límite $WIP): revísalos primero" 4
 
 ELEGIDA="$(jq -c --arg o "$OWNER" --arg n "$ISSUE" --argjson prs "$PRS" '
   ([$prs[] | .closingIssuesReferences[]?.number]
@@ -104,9 +112,10 @@ jq -r '.[] | select(.pega) | "salto la #\(.number): \(.pega)"' <<<"$ELEGIDA" | w
 ELEGIDA="$(jq -c '[.[] | select(.pega | not)][0] // empty' <<<"$ELEGIDA")"
 if [ -z "$ELEGIDA" ]; then
   [ -z "$ISSUE" ] || fin "la #$ISSUE no se puede lanzar (o no está abierta)"
-  fin "no hay issues listas en $REPO" 0
+  fin "no hay issues listas en $REPO" 4
 fi
 N="$(jq -r .number <<<"$ELEGIDA")"
+FIRMADA="$(jq -r '.labels | map(.name) | index("factory:ready") != null' <<<"$ELEGIDA")"
 TITULO="$(jq -r .title <<<"$ELEGIDA")"
 di "elegida la #$N: $TITULO"
 [ "$DRY" -eq 0 ] || exit 0
@@ -120,15 +129,8 @@ COMENTARIOS="$(gh issue view "$N" -R "$REPO" --json comments | jq -r --arg o "$O
 # ── Preparar ─────────────────────────────────────────────────────────────────
 # Dos repos: el espejo (solo este script; desde ahí se sube) y el clon del
 # agente. Así un hook o una config que deje el agente nunca corre con credenciales.
-if [ -d "$ESPEJO" ]; then
-  git -C "$ESPEJO" fetch -q --prune origin '+refs/heads/*:refs/remotes/origin/*' || fin "no pude actualizar $REPO"
-else
-  if ! { git init -q --bare "$ESPEJO" && git -C "$ESPEJO" remote add origin "$URL" \
-    && git -C "$ESPEJO" fetch -q origin '+refs/heads/*:refs/remotes/origin/*'; }; then
-    rm -rf "$ESPEJO"; fin "no pude clonar $REPO"
-  fi
-fi
 BASE="$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)" && [ -n "$BASE" ] || fin "no sé cuál es la rama principal"
+"$(dirname "$0")/factory-espejo.sh" "$URL" "$ESPEJO" "$BASE" || fin "no pude clonar o actualizar $REPO"
 BASE_SHA="$(git -C "$ESPEJO" rev-parse --verify -q "refs/remotes/origin/$BASE")" || fin "no existe origin/$BASE"
 RAMA="factory/issue-$N"
 if git -C "$ESPEJO" show-ref -q --verify "refs/remotes/origin/$RAMA"; then
@@ -166,14 +168,15 @@ sin_rutas() { # del clon, relativas; la carpeta temporal de Claude lleva el home
   # La marca haría callar a `exo secrets`. Se cambia al final y no se borra: borrarla podría juntar otra.
   printf '%s' "${t//allow-secret/allow_secret}"
 }
-bloquear() { # bloquear <motivo> [factory:resolved]
-  local eti="${2:-factory:blocked}" frase="La fábrica no pudo cerrar esta issue" informe texto cuerpo="$RUN/comentario/comentario.md"
+bloquear() { # bloquear <motivo> [factory:resolved | sin-informe]
+  local eti="${2:-factory:blocked}" frase="La fábrica no pudo cerrar esta issue" informe texto cuerpo="$RUN/comentario/comentario.md" con_informe=1
+  [ "$eti" != sin-informe ] || { eti=factory:blocked; con_informe=0; }
   [ "$eti" = factory:blocked ] || frase="La fábrica no ha cambiado nada: cree que esta issue ya está resuelta"
   HECHO=1
   di "$eti la #$N: $1 (detalle en $RUN)"
   gh issue edit "$N" -R "$REPO" --remove-label factory:running --add-label "$eti" >/dev/null \
     || di "además no pude etiquetar la #$N"
-  informe="$(jq -r '.result // empty' "$RUN/resultado.json" 2>/dev/null)"
+  informe=""; [ "$con_informe" -eq 0 ] || informe="$(jq -r '.result // empty' "$RUN/resultado.json" 2>/dev/null)"
   texto="$MARCA"$'\n'"$frase: $1.${informe:+$'\n\n---\n\nInforme del agente:\n\n'$informe}"
   sin_rutas <<<"$texto" > "$cuerpo"
   # `exo secrets` solo mira .md y no conoce las claves de firma de Android.
@@ -186,6 +189,15 @@ bloquear() { # bloquear <motivo> [factory:resolved]
     || di "además no pude comentar en la #$N"
   exit 1
 }
+devolver() { # devolver <motivo> <salida>: la issue queda como estaba y sin comentario
+  local poner=(); [ "$FIRMADA" != true ] || poner=(--add-label factory:ready)
+  HECHO=1
+  gh issue edit "$N" -R "$REPO" --remove-label factory:running "${poner[@]}" >/dev/null \
+    || di "no pude devolver la #$N: sigue en factory:running; quítale la etiqueta a mano"
+  rm -rf "$RUN/src" "$RUN/tmp" # se repite desde cero, y cada clon son cientos de MB
+  di "$1 con la #$N; la issue vuelve a como estaba (detalle en $RUN)"
+  exit "$2"
+}
 trap 'parar_adb; [ "$HECHO" -eq 1 ] || bloquear "la corrida se interrumpió"' EXIT
 # Bash no atiende un trap mientras espera a un hijo en primer plano: el agente va
 # en segundo plano con `wait`. Se avisa a `timeout`, que mata a todo su grupo.
@@ -193,7 +205,7 @@ AGENTE=""
 parar() {
   trap '' INT TERM HUP
   [ -z "$AGENTE" ] || { di "parando al agente"; kill -TERM "$AGENTE" 2>/dev/null; wait "$AGENTE"; }
-  exit 130
+  devolver "me pararon" 130
 }
 trap parar INT TERM HUP
 
@@ -249,6 +261,7 @@ lanzar_agente() {
       --output-format json < "$RUN/prompt.md" > "$RUN/resultado.json" 2> "$RUN/stderr.log" 9>&-
 }
 di "construyendo en $RUN"
+printf '%s\n' "${FACTORY_BUDGET_USD:-20}" > "$RUN/presupuesto" # lo que cuenta si acaba sin declarar coste
 parar_adb
 lanzar_agente & AGENTE=$!
 wait "$AGENTE"; rc=$?
@@ -259,8 +272,9 @@ motivo() { sed -z 's/[[:space:].]*$//' "$1"; }
 [ ! -s "$RUN/bloqueada.txt" ] || bloquear "$(motivo "$RUN/bloqueada.txt")"
 [ ! -s "$RUN/resuelta.txt" ] || bloquear "$(motivo "$RUN/resuelta.txt")" factory:resolved
 [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] || bloquear "se agotó el tiempo"
+[ "$(jq -r '.subtype? // empty' "$RUN/resultado.json" 2>/dev/null)" != error_max_budget_usd ] || bloquear "se agotó el presupuesto"
 if [ "$rc" -ne 0 ] || ! jq -e '.is_error == false' "$RUN/resultado.json" >/dev/null 2>&1; then
-  bloquear "el agente terminó con error"
+  devolver "el agente terminó con error" 3
 fi
 [ -s "$RUN/titulo.txt" ] && [ -s "$RUN/pr.md" ] || bloquear "el agente no dejó el título o el cuerpo del PR"
 [ -z "$(git -C "$SRC" status --porcelain)" ] || bloquear "quedaron cambios sin commitear"
@@ -283,6 +297,20 @@ grep -qF -- "$HOME/" <<<"$(git -C "$ESPEJO" log -p --format=%B "$BASE_SHA..$RAMA
 SUPRESIONES="$("$(dirname "$0")/factory-supresiones.sh" "$ESPEJO" "$BASE_SHA" "$RAMA" 2> "$RUN/supresiones.err")" \
   || SUPRESIONES=$'## Supresiones, tests quitados y capturas\n\nNo se pudo comprobar (el motivo está en supresiones.err, en la carpeta de la corrida): mira el diff a mano.'
 { sed "s#$HOME#~#g" "$RUN/pr.md" | grep -vE "^(Closes #$N|🤖 Generated with .*)\$"; printf '\n\n%s' "$SUPRESIONES"; printf '\n\nCloses #%s\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n' "$N"; } > "$RUN/pr-final.md"
+# `exo secrets` solo lee .md. --text: un fichero que git dé por binario también se sube.
+# -m: lo que cambie un merge. La marca allow-secret la podría haber puesto el agente.
+if ! { mkdir -p "$RUN/publicar" && {
+  git -C "$ESPEJO" log --format=%B "$BASE_SHA..$RAMA" \
+    && git -C "$ESPEJO" log -p -m --text --no-color --no-ext-diff --no-textconv --format= "$BASE_SHA..$RAMA" | sed -n 's/^+//p' \
+    && head -n1 "$RUN/titulo.txt" && cat "$RUN/pr-final.md"
+} | sed 's/allow-secret/allow_secret/g' > "$RUN/publicar/todo.md" \
+  && exo secrets --kb "$RUN/publicar" >/dev/null 2> "$RUN/secretos.err"; }; then
+  bloquear "el cambio o el texto del PR no pasó la búsqueda de secretos, o no se pudo hacer: el detalle está en la carpeta de la corrida" sin-informe
+fi
+rm -rf "$RUN/publicar"
+# Desde aquí una señal ya no devuelve la issue: con la rama subida y sin PR, la
+# siguiente corrida saldría siempre con 2. Son segundos.
+trap '' INT TERM HUP
 git -C "$ESPEJO" push -q origin "refs/heads/$RAMA:refs/heads/$RAMA" || bloquear "no se pudo subir la rama"
 PR="$(gh pr create -R "$REPO" --base "$BASE" --head "$RAMA" \
   --title "$(head -n1 "$RUN/titulo.txt")" --body-file "$RUN/pr-final.md")" || bloquear "la rama está subida, pero no se pudo abrir el PR"

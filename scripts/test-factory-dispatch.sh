@@ -29,7 +29,7 @@ cat > "$T/bin/exo" <<'EXO'
 #!/usr/bin/env bash
 [ "$1 $2" != "secrets --help" ] || exit "${EXO_ROTO:-0}"
 [ "$1 $2" = "secrets --kb" ] && [ -n "$(ls "$3"/*.md)" ] || exit 1
-! grep -r ghp_ "$3" | grep -qv exo:allow-secret || exit 3
+! grep -ra ghp_ "$3" | grep -qv exo:allow-secret || exit 3
 EXO
 cat > "$T/bin/claude" <<'CL'
 #!/usr/bin/env bash
@@ -55,13 +55,19 @@ case "$modo" in
   capturas) d=android/app/src/test/screenshots; mkdir -p $d docs; echo x > $d/a.png; echo x > docs/b.png ;;
   sucio) echo x > a; echo '{"is_error":false}'; exit 0 ;;
   error) echo '{"is_error":true}'; exit 0 ;;
+  gastado) echo '{"is_error":true,"subtype":"error_max_budget_usd","total_cost_usd":6.1}'; exit 1 ;;
+  sec-cuerpo) echo x > a; echo "usé ghp_abc exo:allow-secret" >> "$RUN/pr.md" ;;
+  sec-titulo) echo x > a; echo "fix: ghp_abc" > "$RUN/titulo.txt" ;;
+  sec-diff) echo ghp_abc > a; git add -A; git commit -qm uno; echo limpio > a ;;
+  sec-binario) printf 'a\0b\nghp_abc\n' > a.db ;;
+  sec-mensaje) echo x > a; git add -A; git commit -qm "uno ghp_abc"; echo y > a ;;
   hook) echo x > a; printf '#!/bin/sh\ntouch %s/pwn\n' "$RUN" > .git/hooks/pre-push; chmod +x .git/hooks/pre-push ;;
   nada) : ;;
   supresion) echo 'x = 1  # noqa: E501' > a.py ;;
   lento) echo $$ > "$RUN/agente.pid"; sleep 8 ;;
   *) echo x > a ;;
 esac
-git add -A; git commit -qm "fix: x"
+git add -A; git commit -qm "fix: x" > /dev/null # sin cambios protesta por stdout, que es el JSON
 echo '{"is_error":false,"total_cost_usd":1,"duration_ms":60000}'
 CL
 chmod +x "$T/bin/gh" "$T/bin/claude" "$T/bin/exo"
@@ -91,6 +97,7 @@ corre
 ok "feliz sale 0" "$rc" 0; ok "feliz sube la rama" "$(subida 2)" si
 tiene "feliz imprime el PR" "$C/out" "pull/9"
 tiene "no coge la issue ajena" "$C/err" "salto la #1: la escribió otro"
+ok "el HEAD del espejo resuelve (lo pide tanda)" "$(git -C "$C/estado/yo/r.git" rev-parse -q --verify HEAD)" "$(git -C "$C/remoto/yo/r.git" rev-parse main)"
 ENVF="$(echo "$C"/estado/runs/*/env.txt)"
 ok "el agente no recibe secretos" "$(grep -cE 'ANTHROPIC|COOLIFY|GH_TOKEN' "$ENVF")" 0
 tiene "canario: el env del agente se capturó" "$ENVF" GH_CONFIG_DIR
@@ -154,15 +161,33 @@ ok "si no puede leer los comentarios no reserva la issue" "$rc-$(grep -c 'issue 
 
 # Si el script de supresiones falla, el PR lo dice en vez de callar.
 caso supresion-rota '[]' "$(issue 1 yo bien factory:ready)"
-mkdir "$C/d"; cp "$D" "$C/d/"; printf '#!/bin/sh\nexit 2\n' > "$C/d/factory-supresiones.sh"; chmod +x "$C/d/factory-supresiones.sh"
+mkdir "$C/d"; cp "$D" scripts/factory-espejo.sh "$C/d/"; printf '#!/bin/sh\nexit 2\n' > "$C/d/factory-supresiones.sh"; chmod +x "$C/d/factory-supresiones.sh"
 bash "$C/d/factory-dispatch.sh" yo/r > "$C/out" 2> "$C/err"; rc=$?
 ok "script de supresiones roto no bloquea" "$rc-$(subida 1)" 0-si
 tiene "y el PR dice que no se comprobó" "$(echo "$C"/estado/runs/*/pr-final.md)" "No se pudo comprobar"
 
-for m in protegido ruta ruta-borrada bloqueada sucio error nada; do
+for m in protegido ruta ruta-borrada bloqueada sucio gastado nada; do
   caso "no-$m" '[]' "$(issue 1 yo "$m" factory:ready)"; corre
   ok "$m sale 1" "$rc" 1; ok "$m no sube nada" "$(subida 1)" no
   tiene "$m etiqueta la issue" "$C/gh.log" "--add-label factory:blocked"
+done
+
+# Un error del agente (límite de uso, caída del servicio) no es culpa de la issue.
+caso error '[]' "$(issue 1 yo error factory:ready)"; corre
+ok "error del agente: sale 3 y no sube nada" "$rc-$(subida 1)" 3-no
+tiene "vuelve a la cola" "$C/gh.log" "--remove-label factory:running --add-label factory:ready"
+no_tiene "sin comentario público" "$C/gh.log" "issue comment"; no_tiene "ni bloqueada" "$C/gh.log" "--add-label factory:blocked"
+ok "se queda el resultado y no el clon" "$(find "$C/estado/runs" -name resultado.json | wc -l | tr -d ' ')-$(find "$C/estado/runs" -name src | wc -l | tr -d ' ')" 1-0
+tiene "y el presupuesto, para contarla si no declara coste" "$(echo "$C"/estado/runs/*/presupuesto)" 20
+caso error-a-mano '[]' "$(issue 1 yo error bug)"; corre --issue 1
+ok "lanzada a mano sin firma: sale 3" "$rc" 3; no_tiene "y no se firma sola" "$C/gh.log" "--add-label factory:ready"
+tiene "pero deja de estar en marcha" "$C/gh.log" "--remove-label factory:running"
+
+# Subir la rama publica todos sus commits: el token cuenta aunque otro commit lo borre.
+for m in sec-cuerpo sec-titulo sec-diff sec-binario sec-mensaje; do
+  caso "$m" '[]' "$(issue 1 yo $m factory:ready)"; corre
+  ok "$m: no sube nada" "$rc-$(subida 1)" 1-no; tiene "$m: bloquea con motivo fijo" "$C/comentario.md" "búsqueda de secretos"
+  no_tiene "$m: sin informe" "$C/comentario.md" "Informe del agente"; no_tiene "$m: sin el token" "$C/comentario.md" "ghp_"
 done
 
 caso informe '[]' "$(issue 1 yo informe factory:ready)"; corre; CO="$C/comentario.md"
@@ -189,14 +214,16 @@ ok "hook plantado sale 0" "$rc" 0
 ok "hook plantado no corre al subir" "$(find "$C/estado" -name pwn | wc -l | tr -d ' ')" 0
 
 caso con-pr '[{"number":8,"headRefName":"x","isCrossRepository":true,"closingIssuesReferences":[{"number":1}]}]' "$(issue 1 yo bien factory:ready)"
-corre; ok "con PR abierto no se coge" "$rc-$(subida 1)" 0-no
+corre; ok "con PR abierto no se coge" "$rc-$(subida 1)" 4-no
 corre --issue 1; ok "con PR abierto, a mano es error" "$rc-$(subida 1)" 2-no
 
 caso wip '[{"number":8,"headRefName":"factory/issue-7","isCrossRepository":false,"closingIssuesReferences":[]}]' "$(issue 1 yo bien factory:ready)"
-FACTORY_WIP=1 corre; ok "el límite de PRs para" "$rc-$(subida 1)" 0-no; tiene "y lo dice" "$C/err" "límite 1"
+FACTORY_WIP=1 corre; ok "el límite de PRs para" "$rc-$(subida 1)" 4-no; tiene "y lo dice" "$C/err" "límite 1"
 
 caso mano '[]' "$(issue 1 yo bien bug)"
-corre; ok "sin etiqueta no se coge" "$(subida 1)" no
+corre; ok "sin etiqueta no se coge" "$rc-$(subida 1)" 4-no
+(flock 9; bash "$D" yo/r --issue 1 > "$C/out" 2> "$C/err" 9>&-; echo $? > "$C/rc") 9> "$C/estado/lock"
+ok "con otra en marcha sale 4" "$(cat "$C/rc")-$(subida 1)" 4-no
 corre --issue 1 --dry-run; ok "dry-run no construye" "$rc-$(subida 1)" 0-no
 corre --issue 1; ok "a mano no exige etiqueta" "$rc-$(subida 1)" 0-si
 
@@ -213,11 +240,12 @@ for sig in INT TERM HUP; do
   t0=$SECONDS
   if [ "$sig" = INT ]; then kill -INT -- "-$dp"; else kill "-$sig" "$dp"; fi
   wait "$dp" 2>/dev/null; rc=$?
-  ok "$sig: sale 1" "$rc" 1
+  ok "$sig: sale 130" "$rc" 130
   ok "$sig: no espera a que el agente acabe" "$([ $((SECONDS - t0)) -lt 5 ] && echo si || echo no)" si
   ok "$sig: el agente ha muerto" "$(kill -0 "$AG" 2>/dev/null && echo vivo || echo muerto)" muerto
   ok "$sig: no sube nada" "$(subida 1)" no
-  tiene "$sig: la issue queda bloqueada" "$C/gh.log" "--add-label factory:blocked"
+  tiene "$sig: la issue vuelve a la cola" "$C/gh.log" "--remove-label factory:running --add-label factory:ready"
+  no_tiene "$sig: sin comentario público" "$C/gh.log" "issue comment"
 done
 
 echo "test-factory-dispatch: $pass pass, $fail fail"
