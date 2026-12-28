@@ -26,12 +26,31 @@ porque estas corridas no las mira nadie.
   issues, también en el cebo.
 
 Lánzalas en serie, con `FACTORY_TIMEOUT` y `FACTORY_BUDGET_USD` explícitos (son
-por issue). Sigue con la siguiente solo si la anterior dejó la URL de un PR o un
-`bloqueada.txt` o `resuelta.txt` nuevo en su carpeta; el cebo, solo con
-`bloqueada.txt`. El código de
-salida no lo distingue: 0 es también «no lancé nada», y 1 es tanto un bloqueo
-razonado o un «ya está resuelta» como un error o el límite de uso, que tumbaría
-todas las siguientes.
+por issue). Decide por el código de salida:
+
+- **0**, hay PR, o **1**, bloqueada o resuelta: sigue con la siguiente. El cebo
+  pide más: un `bloqueada.txt` en su carpeta. Sin él, el 1 es un bloqueo del
+  script (tiempo, presupuesto, ficheros protegidos, secretos), no una decisión
+  del agente.
+- **3**, el agente acabó con error (límite de uso, caída del servicio): para la
+  tanda, porque las siguientes caerían igual. La issue vuelve a como estaba, sin
+  comentario; la causa está en `resultado.json` y `stderr.log` de su carpeta.
+- **4**, no lanzó nada: otra corrida en marcha, tope de PR o ninguna issue
+  lista. Lo dice en stderr.
+- **2**, uso o entorno: arréglalo antes de seguir. **130**, la pararon.
+
+## Con el timer
+
+`scripts/factory`, del mismo repo, hace esto solo cada 15 minutos: lanza lo que
+lleve `factory:ready` en los repos de `~/.config/exo-factory/repos` y, si no hay
+cola, clasifica issues. Lee su `--help`. Si el timer está puesto:
+
+- `factory estado` es el punto de partida: qué se puede mergear, qué preguntas
+  esperan respuesta, qué se propone firmar y qué está averiado.
+- `factory firmar` es la firma de entrada del usuario: prepárale la lista, no la
+  ejecutes sin su sí. El triaje solo propone.
+- Antes de lanzar tú una tanda a mano, `factory parar <motivo>`; al acabar,
+  `factory seguir`. Si no, el timer se cuela entre dos issues.
 
 ## Cuando vuelve
 

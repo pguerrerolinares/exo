@@ -725,7 +725,8 @@ propia; el reparto exacto está en `plugins/exo/README.md`. La lista de skills
 es la de `ls plugins/exo/skills`. `sections` parte un repo en secciones disjuntas y lanza
 una fábrica por sección en paralelo. `coordinate` lleva una tanda de
 issues repartida en sesiones (agrupar, lanzar, comprobar, ordenar merges) sin
-programar, o lanzada en serie con `scripts/factory-dispatch.sh`. `audit` juzga en solo lectura lo que entregó una corrida autónoma,
+programar, o lanzada en serie con `scripts/factory-dispatch.sh` (y sin lanzarla,
+con el timer de `scripts/factory`). `audit` juzga en solo lectura lo que entregó una corrida autónoma,
 contrastando el PR con su transcript. `close` cierra la sesión a petición del
 usuario: inventario, `document`, issues, limpieza de lo propio y archivar.
 

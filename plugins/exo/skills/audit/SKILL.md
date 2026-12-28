@@ -20,9 +20,11 @@ scratchpad.
   `issue.md`, `prompt.md`, `resultado.json` (`.result` es el informe final del
   agente) y `pr-final.md` (el cuerpo que se publica). `bloqueada.txt` (o
   `resuelta.txt`, si la vio ya arreglada) solo está si paró el agente; si
-  bloqueó el script (tiempo, error, ficheros
-  protegidos), el motivo está en el comentario de la issue. El clon `src/`
-  solo queda si acabó bloqueada.
+  bloqueó el script (tiempo, presupuesto, ficheros
+  protegidos, secretos), el motivo está en el comentario de la issue. Si el
+  agente acabó con error o lo pararon, no hay comentario y la issue volvió a la
+  cola. El clon `src/` solo queda si acabó bloqueada. Las carpetas `triaje-…`
+  son clasificaciones de `scripts/factory`, no cambios.
 - **El transcript**, el del agente y los de sus subagentes. Es el registro de
   lo que pasó; el PR y el informe final son relatos. Donde no casen, manda el
   transcript. Búscalo por directorio de trabajo, no por el nombre de la
