@@ -118,6 +118,11 @@ jobs:
       - name: El despachador de la fábrica no publica lo que debe bloquear
         if: always()
         run: bash scripts/test-factory-dispatch.sh
+      # El timer gasta y lanza solo: si deja de frenar, o el resumen escribe en
+      # GitHub, nadie está delante para verlo.
+      - name: La fábrica siempre activa frena y no firma sola
+        if: always()
+        run: bash scripts/test-factory.sh
       # Lo que el despachador pega en el PR sobre supresiones: si el script deja de
       # ver una, el PR dice «ninguna» y nadie la busca.
       - name: Las supresiones del cambio salen en el PR
