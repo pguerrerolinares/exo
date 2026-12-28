@@ -31,7 +31,8 @@ otro sistema, o con esa variable vacía, di que no lo miraste.
 ## 2. Documenta
 
 `exo:document`, con los pendientes: qué falta, dónde está (ruta absoluta,
-rama, PR) y cómo comprobarlo.
+rama, PR) y cómo comprobarlo. De un `.env` o similar, la ruta, nunca el
+contenido.
 
 ## 3. Issues
 
