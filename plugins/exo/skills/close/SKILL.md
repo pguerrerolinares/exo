@@ -50,11 +50,11 @@ worktrees con commits sin subir o procesos dentro, y `branch -d` acepta una
 rama sin mergear si está en su upstream. No borres un worktree con:
 
 - cambios o commits sin subir;
-- ignorados que no se regeneran (`git status --short --ignored`), como un
-  `.env` o una base de datos;
-- procesos que lo usen, también de otras sesiones. Mira las dos, con su ruta
-  absoluta: `lsof +D <ruta>` (cwd y ficheros abiertos; cuenta la salida, no el
-  exit code) y `ps -eo pid,args | grep -F <ruta>` (un `.venv/bin/python`, que
+- ignorados que no se regeneran (`git status --short --ignored -unormal`), como
+  un `.env` o una base de datos;
+- procesos que lo usen, también de otras sesiones. Corre las dos: `lsof +D
+  <ruta>` (cwd y ficheros abiertos; cuenta la salida, no el exit code) y `ps -ww
+  -eo pid,args | grep -F <nombre-del-worktree>` (un `.venv/bin/python`, que
   `lsof` no ve; descarta tu propio `grep` y tu shell). Sin `lsof`, di que no lo
   miraste y no lo borres.
 
@@ -74,8 +74,8 @@ pendiente. Archivar esta sesión es la última llamada; la herramienta
   tuya se para y se anota);
 - un pendiente no quedó en la KB ni en una issue, por ejemplo porque falló el
   commit de la KB. Si surgió al limpiar, anótalo antes;
-- un worktree que se archiva con ella (el de la sesión, que en WSL se conserva;
-  el de una hija; una carpeta extra) tiene ignorados que no se regeneran, o
+- un worktree que se archiva con ella (el de la sesión, salvo en WSL; el de una
+  hija; una carpeta extra) tiene ignorados que no se regeneran, o
   ficheros sin versionar con su PR ya mergeado. Archivar puede borrarlos:
   nómbralos y pide al usuario que los guarde o confirme que se pueden perder.
   Con eso resuelto, archiva.
