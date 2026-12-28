@@ -114,8 +114,8 @@ y los comentarios del dueño: si cambia, se clasifica otra vez. No se usa
 `updatedAt`, que también cambiaría al etiquetar. **No escribe en GitHub.**
 
 El triaje propone y no lanza nunca: el agente corre con el usuario de Paul y sin
-sandbox, y el filtro «la escribió el dueño» no distingue las que escribieron
-agentes con su cuenta (134 de 137 en bizkaia-now desde el 14-12). La firma de
+sandbox, y el filtro «la escribió el dueño» casi no filtra: 134 de las 137 de
+bizkaia-now desde el 14-12 llevan su cuenta, y muchas las escribieron agentes. La firma de
 Paul es la única que decide qué se ejecuta en su máquina.
 
 ### `factory estado`
