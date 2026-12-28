@@ -50,7 +50,7 @@ flowchart LR
     subgraph agente["Sesión de Claude Code"]
         EV["Eventos de hook<br/>SessionStart · SubagentStart · SubagentStop<br/>PreToolUse · Stop"]
         MODEV["Eventos del mod<br/>session.start · prompt.compose<br/>prompt.submit · turn.complete"]
-        SKILLS["Skills /brainstorm … /audit<br/>+ agentes executor y consultor"]
+        SKILLS["Skills /brainstorm … /close<br/>+ agentes executor y consultor"]
     end
     subgraph thin["plugins/exo (capa thin)"]
         SH["scripts/*.sh<br/>estilo-directo · subagent-inject<br/>document-remind · guards"]
@@ -711,7 +711,7 @@ ejecutarse y dejar el golden sin `PreCompact` ni `SessionStart` con
 
 **Skills.** Cada una es un `SKILL.md` router con reference files:
 `brainstorm`, `factory`, `plan`, `orchestrate`, `tdd`, `debug`, `verify`,
-`document`, `distill`, `sections`, `coordinate`, `audit`. Cubren el ciclo completo de trabajo. Hay dos formas de
+`document`, `distill`, `sections`, `coordinate`, `audit`, `close`. Cubren el ciclo completo de trabajo. Hay dos formas de
 llegar a un plan: el flujo guiado (`brainstorm`: diálogo, spec y aprobación
 del usuario) y la fábrica autónoma (`factory`, opt-in: prior art, divergente, plan con
 `**Modo:** libre`, deductivo y evaluador, sin aprobaciones salvo borrar o
@@ -726,7 +726,8 @@ es la de `ls plugins/exo/skills`. `sections` parte un repo en secciones disjunta
 una fábrica por sección en paralelo. `coordinate` lleva una tanda de
 issues repartida en sesiones (agrupar, lanzar, comprobar, ordenar merges) sin
 programar, o lanzada en serie con `scripts/factory-dispatch.sh`. `audit` juzga en solo lectura lo que entregó una corrida autónoma,
-contrastando el PR con su transcript.
+contrastando el PR con su transcript. `close` cierra la sesión a petición del
+usuario: inventario, `document`, issues, limpieza de lo propio y archivar.
 
 **Agentes** (`plugins/exo/agents/`):
 
