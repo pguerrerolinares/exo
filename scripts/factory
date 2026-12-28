@@ -25,11 +25,11 @@
 #
 # Entorno: FACTORY_STATE (~/.local/state/exo-factory), FACTORY_DAILY_USD (15),
 #   FACTORY_BUDGET_USD (6 por corrida lanzada desde el tick), FACTORY_TRIAGE_USD (2 por
-#   triaje), FACTORY_TRIAGE_MODEL (sonnet), FACTORY_TRIAGE_N (15 issues por triaje).
+#   triaje), FACTORY_TRIAGE_N (15 issues por triaje).
 #   El resto pasa tal cual a factory-dispatch.sh. Para el timer:
 #   systemctl --user edit exo-factory.service
 # Salida: 0 bien · 1 algo falló a medias · 2 uso o entorno · 4 triar no tenía nada que hacer
-#   o hay otra en marcha.
+#   o hay otra en marcha · 130 triar, interrumpido.
 set -uo pipefail
 
 di() { printf 'factory: %s\n' "$*" >&2; }
@@ -42,7 +42,7 @@ UNIDADES="$HOME/.config/systemd/user"
 TANDA="$RAIZ/plugins/exo/skills/coordinate/scripts/tanda"
 DIARIO="${FACTORY_DAILY_USD:-15}"
 ES_REPO='^[A-Za-z0-9_-]+/[A-Za-z0-9._-]+$'
-TMP="" CLON=""
+TMP="" CLON="" FALLO="" PARAR=0 AGENTE=""
 trap '[ -z "$TMP" ] || rm -rf "$TMP"; [ -z "$CLON" ] || rm -rf "$CLON"' EXIT
 
 pide() { local c; for c in "$@"; do command -v "$c" >/dev/null || fin "falta $c en PATH"; done; }
@@ -55,7 +55,7 @@ lee_repos() {
   REPOS=()
   [ -r "$CONFIG" ] || fin "falta $CONFIG: pon un owner/repo por línea"
   while IFS= read -r l || [ -n "$l" ]; do
-    l="${l%%#*}"; l="${l//[[:space:]]/}"; [ -n "$l" ] || continue
+    l="${l%%#*}"; read -r l <<<"$l"; l="${l%$'\r'}"; [ -n "$l" ] || continue
     [[ "$l" =~ $ES_REPO ]] || fin "en $CONFIG, «$l» no es un owner/repo"
     REPOS+=("$l")
   done < "$CONFIG"
@@ -90,6 +90,7 @@ gasto_hoy() {
 }
 
 # ── Leer un repo ─────────────────────────────────────────────────────────────
+falla() { FALLO="$1"; di "$1"; }
 ficha() { printf '%s' "${1//\//-}"; }
 # lee <repo>: deja en $TMP/prs.json los PR abiertos y en $TMP/issues.json las issues, cada
 # una con su hash y su clasificación si sigue vigente. Por ficheros: no caben como argumento.
@@ -97,9 +98,9 @@ lee() {
   local repo="$1" clases n texto
   clases="$ESTADO/triaje/$(ficha "$repo").json"
   [ -s "$clases" ] || { clases="$TMP/vacio.json"; echo '{}' > "$clases"; }
-  if ! { gh pr list -R "$repo" --state open -L 200 --json number,title,url,body,additions,deletions,headRefName,isCrossRepository,closingIssuesReferences > "$TMP/prs.json" \
+  if ! { gh pr list -R "$repo" --state open -L 200 --json number,title,url,body,additions,deletions,headRefName,headRefOid,isCrossRepository,closingIssuesReferences > "$TMP/prs.json" \
     && gh issue list -R "$repo" --state open -L 500 --json number,title,body,author,labels,comments,createdAt > "$TMP/crudas.json"; }; then
-    di "gh no pudo leer $repo"; return 2
+    falla "gh no pudo leer $repo"; return 2
   fi
   # Los comentarios de la fábrica salen con la cuenta del dueño: mismo filtro que factory-dispatch.sh.
   jq --arg o "${repo%%/*}" --slurpfile prs "$TMP/prs.json" '
@@ -113,13 +114,13 @@ lee() {
       | {number, titulo: (.title | linea), texto: [.title, .body, [$suyos[] | select(fabrica | not)]], etiquetas: [$l[] | select(startswith("factory:"))],
          libre: ((.author.login | ascii_downcase) == ($o | ascii_downcase) and ($l | any(startswith("factory:")) | not) and (.number as $n | $con_pr | index($n) | not)),
          fabrica: ([$suyos[] | select(fabrica) | sub("^<!-- exo-factory -->\\s*"; "") | split("\n")[0] | linea][-1])})' \
-    "$TMP/crudas.json" > "$TMP/sin-hash.json" || { di "no entiendo lo que gh dice de $repo"; return 2; }
+    "$TMP/crudas.json" > "$TMP/sin-hash.json" || { falla "no entiendo lo que gh dice de $repo"; return 2; }
   jq -r '.[] | [.number, (.texto | tojson | @base64)] | @tsv' "$TMP/sin-hash.json" | while read -r n texto; do
     printf '%s\n' "$n $(printf '%s' "$texto" | sha256sum | cut -c1-16)"
   done | jq -Rn '[inputs | split(" ") | {key: .[0], value: .[1]}] | from_entries' > "$TMP/hash.json"
   jq --slurpfile h "$TMP/hash.json" --slurpfile c "$clases" '
     map((.number | tostring) as $n | .hash = $h[0][$n] | .triaje = ($c[0][$n] | if .hash? == $h[0][$n] then . else null end))' \
-    "$TMP/sin-hash.json" > "$TMP/issues.json" || { di "no pude leer las clasificaciones de $clases"; return 2; }
+    "$TMP/sin-hash.json" > "$TMP/issues.json" || { falla "no pude leer las clasificaciones de $clases"; return 2; }
 }
 
 # espejo <repo>: su ruta, con un HEAD que resuelve. `al-dia` fuerza a traer lo último.
@@ -135,22 +136,24 @@ espejo() {
 
 # ── Triaje ───────────────────────────────────────────────────────────────────
 ESQUEMA='{"type":"object","required":["issues"],"properties":{"issues":{"type":"array","items":{"type":"object","required":["numero","clase","motivo"],"properties":{"numero":{"type":"integer"},"clase":{"enum":["apta","decision","no-apta","resuelta"]},"motivo":{"type":"string"},"pregunta":{"type":"string"},"donde":{"type":"string"}}}}}}'
-# triar <repo>: 0 clasificó · 1 falló · 2 no pudo leer · 4 nada que hacer. El motivo de un fallo, en FALLO.
+# Al parar hay que avisar al agente: `timeout` lo pone en su propio grupo y Ctrl-C no le llega.
+parable() { trap 'PARAR=1; [ -z "$AGENTE" ] || kill -TERM "$AGENTE" 2>/dev/null' TERM INT HUP; }
+# triar <repo>: 0 clasificó · 1 falló · 2 no pudo leer · 4 nada que hacer · 130 parado.
+# El motivo de un fallo, en FALLO. Cierra el lock (fd 9) quien llama.
 triar() {
   local repo="$1" e run src rc salida cuantas quedan usd="${FACTORY_TRIAGE_USD:-2}"
-  FALLO=""
   # El mismo lock que factory-dispatch.sh: comparten el límite de uso de la cuenta.
   exec 9> "$ESTADO/lock"
-  flock -n 9 || { di "hay otra en marcha; no trío $repo"; exec 9>&-; return 4; }
-  lee "$repo" || { FALLO="gh no pudo leer $repo"; exec 9>&-; return 2; }
+  flock -n 9 || { di "hay otra en marcha; no trío $repo"; return 4; }
+  lee "$repo" || return 2
   jq --argjson n "${FACTORY_TRIAGE_N:-15}" '[.[] | select(.libre and .triaje == null)] | .[:$n]' "$TMP/issues.json" > "$TMP/lote.json"
   cuantas="$(jq length "$TMP/lote.json")"
-  [ "${cuantas:-0}" -gt 0 ] || { di "nada que clasificar en $repo"; exec 9>&-; return 4; }
-  if ! e="$(espejo "$repo" al-dia)"; then FALLO="no pude traer $repo"; exec 9>&-; return 2; fi
-  touch "$ESTADO/triaje/$(ficha "$repo").ultimo"
+  touch "$ESTADO/triaje/$(ficha "$repo").ultimo" # también sin nada que hacer: preguntar cada 15 min dobla las llamadas a gh
+  [ "${cuantas:-0}" -gt 0 ] || { di "nada que clasificar en $repo"; rm -f "$ESTADO/errores/triaje-$(ficha "$repo")"; return 4; }
+  if ! e="$(espejo "$repo" al-dia)"; then falla "no pude traer $repo"; return 2; fi
   run="$ESTADO/runs/triaje-$(ficha "$repo")-$(date +%Y%m%d-%H%M%S)"; src="$run/src/${repo#*/}"; CLON="$run/src"
   if ! { mkdir -p "$src" && git init -q "$src" && git -C "$src" fetch -q "$e" HEAD && git -C "$src" reset -q --hard FETCH_HEAD; }; then
-    FALLO="no pude preparar el checkout en $run"; exec 9>&-; return 2
+    falla "no pude preparar el checkout en $run"; return 2
   fi
   { cat <<'PROMPT'; jq '[.[] | {numero: .number, titulo: .texto[0], cuerpo: .texto[1], comentarios_del_dueno: .texto[2]}]' "$TMP/lote.json"; } > "$run/prompt.md"
 Clasifica estas issues del repo que tienes en el directorio actual, que es su rama principal. Solo lees: no arreglas nada. Lo que clasifiques como apta lo construirá después otro agente sin nadie delante, sin credenciales, sin emulador ni móvil y sin acceso a producción, y su dueño lee tu lista para decidir.
@@ -167,15 +170,18 @@ En «motivo», una frase corta en castellano que diga por qué. Devuelve todas l
 
 Issues:
 PROMPT
+  [ "$PARAR" -eq 0 ] || return 130
   printf '%s\n' "$usd" > "$run/presupuesto"
   di "clasificando $cuantas issues de $repo en $run"
   # --restricted le impide leer fuera del checkout; el entorno vacío, cobrar de una API key.
   ( cd "$src" && exec env -i HOME="$HOME" USER="${USER:-}" PATH="$PATH" LANG="${LANG:-C.UTF-8}" TERM=dumb \
-      timeout --kill-after=30s 30m claude -p --model "${FACTORY_TRIAGE_MODEL:-sonnet}" --restricted --tools Read,Grep,Glob \
+      timeout --kill-after=30s 30m claude -p --model "sonnet" --restricted --tools Read,Grep,Glob \
       --strict-mcp-config --permission-prompts none --max-budget-usd "$usd" --output-format json --json-schema "$ESQUEMA" \
-      < "$run/prompt.md" > "$run/resultado.json" 2> "$run/stderr.log" 9>&- ); rc=$?
-  rm -rf "$CLON"; CLON=""
-  exec 9>&-
+      < "$run/prompt.md" > "$run/resultado.json" 2> "$run/stderr.log" 9>&- ) & AGENTE=$!
+  [ "$PARAR" -eq 0 ] || kill -TERM "$AGENTE" 2>/dev/null
+  wait "$AGENTE"; rc=$?
+  if [ "$PARAR" -ne 0 ]; then di "parando el triaje de $repo"; wait "$AGENTE"; AGENTE=""; return 130; fi
+  AGENTE=""; rm -rf "$CLON"; CLON=""
   salida="$ESTADO/triaje/$(ficha "$repo").json"
   [ -s "$salida" ] || echo '{}' > "$salida"
   if [ "$rc" -ne 0 ] || ! jq -n --arg f "$(date +%F)" --slurpfile v "$salida" --slurpfile l "$TMP/lote.json" --slurpfile r "$run/resultado.json" '
@@ -184,9 +190,10 @@ PROMPT
       | $v[0] + ([$r[0].structured_output.issues[] | (.numero | tostring) as $n | select($h[$n])
           | {key: $n, value: ({hash: $h[$n], fecha: $f} + {clase, motivo, pregunta, donde}
              | map_values(if type == "string" then gsub("[[:cntrl:]]+"; " ") else . end))}] | from_entries)' > "$TMP/clases.json" 2> "$run/clases.err"; then
-    FALLO="el triaje de $repo no terminó bien (detalle en $run)"; di "$FALLO"; return 1
+    falla "el triaje de $repo no terminó bien (detalle en $run)"; return 1
   fi
-  if ! { cp "$TMP/clases.json" "$salida.nuevo" && mv "$salida.nuevo" "$salida"; }; then FALLO="no pude guardar $salida"; di "$FALLO"; return 1; fi
+  if ! { cp "$TMP/clases.json" "$salida.nuevo" && mv "$salida.nuevo" "$salida"; }; then falla "no pude guardar $salida"; return 1; fi
+  rm -f "$ESTADO/errores/triaje-$(ficha "$repo")"
   quedan="$(jq --slurpfile c "$salida" '[.[] | select(.libre) | select($c[0][.number | tostring].hash? != .hash)] | length' "$TMP/issues.json")"
   di "clasificadas de $repo: $(jq -r --slurpfile l "$TMP/lote.json" '[$l[0][] as $i | .[$i.number | tostring].clase // "sin respuesta"] | group_by(.) | map("\(length) \(.[0])") | join(", ")' "$salida"); quedan $quedan; coste declarado: $(jq -r '.total_cost_usd // "?"' "$run/resultado.json") USD"
 }
@@ -201,7 +208,7 @@ tick() {
     || { di "no lanzo: hoy van ${g:-?} USD de $DIARIO"; return 0; }
   # systemd avisa a todo el grupo a la vez. Aquí se espera: si este proceso muriese antes,
   # mandaría otra señal al despachador mientras devuelve la etiqueta.
-  PARAR=0; trap 'PARAR=1' TERM INT HUP
+  parable
   for repo in "${REPOS[@]}"; do
     [ "$PARAR" -eq 0 ] || return 0
     ficha="$(ficha "$repo")"; error="$ESTADO/errores/$ficha"
@@ -220,9 +227,9 @@ tick() {
     [ "$PARAR" -eq 0 ] || return 0
     ficha="$(ficha "$repo")"; error="$ESTADO/errores/triaje-$ficha"
     [ -z "$(find "$ESTADO/triaje/$ficha.ultimo" -mmin -360 2>/dev/null)" ] || continue
-    triar "$repo"; rc=$?
-    [ "$rc" -eq 4 ] && continue
-    if [ "$rc" -eq 0 ]; then rm -f "$error"; return 0; fi
+    triar "$repo"; rc=$?; exec 9>&-
+    [ "$rc" -ne 4 ] || continue
+    [ "$rc" -ne 0 ] && [ "$rc" -ne 130 ] || return 0
     printf '%s triaje: %s\n' "$(date '+%d-%m %H:%M')" "$FALLO" > "$error"
     [ "$rc" -eq 2 ] || return 0
   done
@@ -230,7 +237,7 @@ tick() {
 
 # ── La lista de la mañana ────────────────────────────────────────────────────
 estado_prs() { # estado_prs <repo>
-  local repo="$1" e salida nums buenos orden
+  local repo="$1" e salida nums buenos orden n sha base
   jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("factory/issue-")))] | sort_by(.number)' "$TMP/prs.json" > "$TMP/suyos.json"
   mapfile -t nums < <(jq -r '.[].number' "$TMP/suyos.json")
   echo "PARA MERGEAR"
@@ -243,15 +250,19 @@ estado_prs() { # estado_prs <repo>
     if [ -z "$orden" ] && [ "${#buenos[@]}" -gt 0 ]; then
       orden="$(cd "$e" && "$TANDA" check "${buenos[@]}" 2>&1 | sed -n 's/^mergear: *tanda //p')"
     fi
-  else salida="tanda: no pude preparar el espejo de $repo" orden=""; fi
-  jq -r --arg t "$salida" '
+    # Del diff de ahora y no del cuerpo del PR: ese lo escribió el agente y no cambia si reescriben la rama.
+    while read -r n sha; do
+      base="$(git -C "$e" merge-base HEAD "$sha" 2>/dev/null)" \
+        && "$RAIZ/scripts/factory-supresiones.sh" "$e" "$base" "$sha" 2>/dev/null | jq -Rs --arg n "$n" '{($n): .}'
+    done < <(jq -r '.[] | "\(.number) \(.headRefOid)"' "$TMP/suyos.json") > "$TMP/supresiones.json"
+  else : > "$TMP/supresiones.json"; salida="tanda: no pude preparar el espejo de $repo" orden=""; fi
+  jq -r --arg t "$salida" --slurpfile s "$TMP/supresiones.json" '
     def linea: gsub("[[:cntrl:]]+"; " ");
     def corta($n): if length > $n then .[:$n] + "…" else . end;
     ($t | split("\n")) as $t
     | .[] | (.number | tostring) as $n | (.body | gsub("\r"; "") | split("\n")) as $b
     | ([$t[] | select(startswith("OK \($n) ") or startswith("NO \($n) "))][0]) as $v
-    | ([$b | to_entries[] | select(.value == "## Supresiones y tests quitados") | .key][0]) as $s
-    | (if $s == null then null else $b[$s + 1:] | .[:(map(startswith("## ")) | index(true)) // length] | map(select(startswith("- `") or startswith("- … y "))) end) as $supr
+    | (($s | add // {})[$n] // "" | if startswith("## Supresiones") then split("\n## Capturas")[0] | split("\n") | map(select(startswith("- `") or startswith("- … y "))) else null end) as $supr
     | ([$b | to_entries[] | select(.value | test("^\\s*(#+|\\*\\*|- \\*\\*)\\s*(no (lo )?(he )?visto|(qué )?falta por ver)"; "i")) | .key][0]) as $f
     | (if $f == null then null
        elif $b[$f] | test("^\\s*#") then $b[$f + 1:] | .[:(map(startswith("#")) | index(true)) // length]
@@ -260,7 +271,7 @@ estado_prs() { # estado_prs <repo>
       "     " + (if $v == null then "sin comprobar: \([$t[] | select(startswith("tanda: "))][-1] // "tanda no dijo nada")"
                  elif $v | startswith("OK ") then "CI verde y sin conflictos"
                  else "NO se puede mergear: " + ($v | sub("^NO [0-9]+ [0-9a-f]*[:;]? *"; "")) end),
-      "     supresiones y tests quitados: " + (if $supr == null then "no se pudo comprobar, mira el diff" elif $supr == [] then "ninguno" else "\($supr | length)" end),
+      "     supresiones y tests quitados: " + (if $supr == null then "no se pudo comprobar, mira el diff" elif $supr == [] then "ninguno" else "\([$supr[] | if startswith("- … y ") then (capture("y (?<k>[0-9]+)").k | tonumber) else 1 end] | add)" end),
       (($supr // [])[:5][] | "       " + (linea | corta(160))),
       "     falta por ver: " + (if $falta == null then "el PR no trae ese apartado" else ($falta | map(select(. != "")) | join(" ") | linea | corta(400)) end)' "$TMP/suyos.json"
   [ -z "$orden" ] || printf '  Mergear los que pasan:\n    (cd %q && %q %s)\n' "$e" "$TANDA" "$orden"
@@ -274,7 +285,7 @@ estado() {
     echo "TE PREGUNTAN"
     jq -r '[.[] | (select(.etiquetas | index("factory:blocked"))
           | "  #\(.number) \(.titulo)\n     bloqueada: \((.fabrica // "la fábrica no dejó comentario") | sub("^La fábrica no pudo cerrar esta issue: "; ""))"),
-        (select(.libre and .triaje.clase? == "decision") | "  #\(.number) \(.titulo)\n     \(.triaje.pregunta // .triaje.motivo)")]
+        (select(.libre and .triaje.clase? == "decision") | "  #\(.number) \(.titulo)\n     \(if (.triaje.pregunta // "") == "" then .triaje.motivo else .triaje.pregunta end)")]
       | if length == 0 then "  nada" else .[], "  Contesta en la issue. Las que no están bloqueadas se vuelven a clasificar; las bloqueadas, fírmalas otra vez." end' "$TMP/issues.json"
     echo "PARA FIRMAR"
     jq -r --arg f "$(printf '%q firmar %q' "$RAIZ/scripts/factory" "$repo")" '
@@ -294,7 +305,9 @@ estado() {
   done
   echo "══ Averías ══"
   freno="$(stop_vigente)" && averias=("parada $freno (se quita con: factory seguir)" "${averias[@]}")
-  for f in "$ESTADO"/errores/*; do [ ! -s "$f" ] || averias+=("$(basename "$f"), $(head -n1 "$f")"); done
+  for repo in "${REPOS[@]}"; do for f in "$(ficha "$repo")" "triaje-$(ficha "$repo")"; do
+    [ ! -s "$ESTADO/errores/$f" ] || averias+=("$repo, $(head -n1 "$ESTADO/errores/$f")")
+  done; done
   if punta="$(git -C "$RAIZ" ls-remote origin refs/heads/main 2>/dev/null | cut -f1)" && [ -n "$punta" ]; then
     git -C "$RAIZ" merge-base --is-ancestor "$punta" HEAD 2>/dev/null \
       || averias+=("el checkout de exo ($RAIZ) no lleva lo último de origin/main: la fábrica corre con scripts viejos")
@@ -333,6 +346,7 @@ firmar() { # firmar <repo> <n>...
 }
 instalar() {
   pide systemctl
+  git -C "$RAIZ" rev-parse --git-dir >/dev/null 2>&1 || fin "$RAIZ no es un checkout de git: instala desde el de exo"
   # Desde un worktree la unidad apuntaría a una carpeta que se borra al mergear.
   [ "$(git -C "$RAIZ" rev-parse --path-format=absolute --git-dir)" = "$(git -C "$RAIZ" rev-parse --path-format=absolute --git-common-dir)" ] \
     || fin "$RAIZ es un worktree: instala desde el checkout principal de exo"
@@ -392,9 +406,7 @@ case "$orden" in
   tick) pide gh git jq claude flock timeout; lee_repos; prepara; tick ;;
   triar)
     [ $# -eq 1 ] && [[ "$1" =~ $ES_REPO ]] || fin "uso: factory triar <owner/repo>"
-    pide gh git jq claude flock timeout; prepara; triar "$1"; rc=$?
-    [ "$rc" -ne 2 ] || di "$FALLO"
-    exit "$rc" ;;
+    pide gh git jq claude flock timeout; prepara; parable; triar "$1" ;;
   instalar) lee_repos; instalar ;;
   desinstalar) desinstalar ;;
   -h|--help) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0" ;;

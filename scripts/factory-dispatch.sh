@@ -177,7 +177,8 @@ bloquear() { # bloquear <motivo> [factory:resolved | sin-informe]
   local eti="${2:-factory:blocked}" frase="La fábrica no pudo cerrar esta issue" informe texto cuerpo="$RUN/comentario/comentario.md" con_informe=1
   [ "$eti" != sin-informe ] || { eti=factory:blocked; con_informe=0; }
   [ "$eti" = factory:blocked ] || frase="La fábrica no ha cambiado nada: cree que esta issue ya está resuelta"
-  HECHO=1
+  # Una señal a medias no puede devolverla además: quedaría en ready y blocked, que no tiene salida.
+  trap '' INT TERM HUP; HECHO=1
   di "$eti la #$N: $1 (detalle en $RUN)"
   gh issue edit "$N" -R "$REPO" --remove-label factory:running --add-label "$eti" >/dev/null \
     || di "además no pude etiquetar la #$N"

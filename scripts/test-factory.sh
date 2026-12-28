@@ -23,7 +23,7 @@ case "$1 $2" in
   "issue list") cat "$F/$r/issues.json" ;;
   "repo view") case "$*" in *mergeCommitAllowed*) echo "main true" ;; *) echo main ;; esac ;;
   "issue view") case "$*" in *state*) jq --argjson n "$3" '.[] | select(.number == $n) | {state: (.state // "OPEN"), author, labels, url: (.url // "x/issues/1")}' "$F/$r/issues.json" ;; *) echo '{"comments":[]}' ;; esac ;;
-  "pr view") jq -r --argjson n "$3" '.[] | select(.number == $n) | ["OPEN", "false", "main", .sha, .headRefName, "CLEAN"] | join(" ")' "$F/$r/prs.json" ;;
+  "pr view") jq -r --argjson n "$3" '.[] | select(.number == $n) | ["OPEN", "false", "main", .headRefOid, .headRefName, "CLEAN"] | join(" ")' "$F/$r/prs.json" ;;
   "pr checks") jq -r --argjson n "$3" '.[] | select(.number == $n) | .ci' "$F/$r/prs.json" ;;
   "pr create") echo "https://github.com/yo/r/pull/9" ;;
   "api "*) exit 1 ;;
@@ -43,6 +43,7 @@ cat > "$T/bin/claude" <<'CL'
 RUN="${PWD%/src*}"; F="$(cat "$HOME/caso")"; prompt="$(cat)"
 echo "$RUN" >> "$F/claude.log"; printf '%s\n' "$@" > "$RUN/args.txt"; env > "$RUN/env.txt"
 if grep -q "^Clasifica" <<<"$prompt"; then
+  [ ! -e "$F/triaje-lento" ] || { echo $$ > "$F/vivo"; exec sleep 20; }
   [ ! -e "$F/triaje-roto" ] || { echo '{"is_error":true,"total_cost_usd":0.4}'; exit 1; }
   sed '1,/^Issues:/d' <<<"$prompt" | jq '{is_error:false, total_cost_usd:0.25, structured_output:{issues:([.[] | (.cuerpo | sub("^clase: "; "")) as $c
     | {numero, clase:$c, motivo:"motivo-\(.numero)\u001b[31m", pregunta:(if $c == "decision" then "¿pregunta-\(.numero)?" else "" end), donde:(if $c == "resuelta" then "a.py:3" else null end)}]
@@ -159,24 +160,37 @@ FACTORY_TRIAGE_N=1 f triar yo/r; tiene "por lotes, y dice cuántas quedan" "$C/e
 FACTORY_TRIAGE_N=1 f triar yo/r; ok "el segundo lote no pisa el primero" "$(jq -r 'keys | join(",")' "$C/estado/triaje/yo-r.json")" 1,2
 caso triaje-roto r; pon r "$(issue 1 yo "clase: apta" -)"; touch "$C/triaje-roto"; f tick
 ok "un triaje roto no pone la parada" "$rc-$([ -e "$C/estado/STOP" ] || echo no)" 0-no
-f estado; tiene "pero sale en averías" "$C/out" "triaje-yo-r, "; tiene "su gasto cuenta" "$C/out" "gasto declarado de hoy: 0.4 de 15"; tiene "y la issue sigue sin clasificar" "$C/out" "sin clasificar: 1"
+f estado; tiene "pero sale en averías" "$C/out" "yo/r, "; tiene "su gasto cuenta" "$C/out" "gasto declarado de hoy: 0.4 de 15"; tiene "y la issue sigue sin clasificar" "$C/out" "sin clasificar: 1"
+rm "$C/triaje-roto"; f triar yo/r; f estado; no_tiene "y arreglado a mano, deja de salir" "$C/out" "no terminó bien"
+
+# Un Ctrl-C le llega al script y no al agente, que `timeout` pone en otro grupo. Aquí va
+# TERM: bash ignora INT si la suite se lanza en segundo plano.
+caso triaje-parado r; pon r "$(issue 1 yo "clase: apta" -)"; touch "$C/triaje-lento"
+set -m; bash "$EXO/scripts/factory" triar yo/r > "$C/out" 2> "$C/err" & tp=$!; set +m
+for _ in $(seq 100); do [ -s "$C/vivo" ] && break; sleep 0.1; done
+AG="$(cat "$C/vivo")"; ok "canario: el triador estaba vivo" "$(kill -0 "$AG" 2>/dev/null && echo si)" si
+t0=$SECONDS; kill -TERM -- "-$tp"; wait "$tp"; rc=$?
+ok "parar el triaje para también a su agente" "$rc-$([ $((SECONDS - t0)) -lt 5 ] && echo si)-$(kill -0 "$AG" 2>/dev/null || echo muerto)" 130-si-muerto
+
+caso ociosa r; f tick; antes="$(wc -l < "$C/gh.log")"; f tick
+ok "sin nada que hacer, el tick siguiente no vuelve a buscar qué clasificar" "$(($(wc -l < "$C/gh.log") - antes))" 2
 
 # ── estado ──
 caso estado r
 g() { git -C "$C/semilla-r" "$@"; }
 for n in 1 2 3; do
-  g checkout -q -b "factory/issue-$n" main; echo "$n" > "$C/semilla-r/f$n"; g add -A; g commit -qm "c$n"; g push -q "$C/remoto/yo/r.git" "factory/issue-$n"
+  g checkout -q -b "factory/issue-$n" main; echo "$n" > "$C/semilla-r/f$n"; [ "$n" != 1 ] || for i in $(seq 45); do echo "x = $i  # noqa"; done > "$C/semilla-r/a.py"; g add -A; g commit -qm "c$n"; g push -q "$C/remoto/yo/r.git" "factory/issue-$n"
 done
 pr() { jq -cn --argjson n "$1" --arg s "$(g rev-parse "factory/issue-$2")" --arg h "factory/issue-$2" --arg ci "$3" --arg b "$4" \
-  '{number:$n,title:"PR \($n)",url:"u/\($n)",body:$b,additions:10,deletions:2,headRefName:$h,isCrossRepository:false,closingIssuesReferences:[],sha:$s,ci:$ci}'; }
-printf '%s\n' "$(pr 11 1 "pass t" $'## Cambio\n\n**No visto correr:** el móvil\ny la tele.\n\n## Supresiones y tests quitados\n\n- `a.py:1` `x # noqa`\n- Tests quitados: ninguno.\n\n## Capturas\n\n- `z.png` (nueva)')" \
+  '{number:$n,title:"PR \($n)",url:"u/\($n)",body:$b,additions:10,deletions:2,headRefName:$h,isCrossRepository:false,closingIssuesReferences:[],headRefOid:$s,ci:$ci}'; }
+printf '%s\n' "$(pr 11 1 "pass t" $'## Cambio\n\n**No visto correr:** el móvil\ny la tele.\n\n## Supresiones y tests quitados\n\n- Supresiones nuevas: ninguna.')" \
   "$(pr 12 2 "fail lint" $'## No visto correr\n\nproducción\n\n## Otro\n\nruido')" "$(pr 13 3 "pass t" $'## Supresiones y tests quitados\n\n- Supresiones nuevas: ninguna.')" | jq -s . > "$C/r/prs.json"
 pon r "$(issue 4 yo "clase: apta" -)" "$(issue 5 yo "clase: decision" -)" "$(issue 6 yo "clase: no-apta" -)" "$(issue 7 yo "clase: resuelta" -)" \
   "$(issue 8 yo x factory:blocked "La fábrica no pudo cerrar esta issue: falta elegir el color.")" "$(issue 9 yo x factory:running)"
 f triar yo/r; : > "$C/gh.log"; f estado
 ok "estado no escribe en GitHub" "$rc-$(escribe_gh)" 0-0
 plano="$C/plano"; tr -s '\n ' ' ' < "$C/out" > "$plano"
-tiene "el PR bueno" "$plano" "#11 PR 11 (+10 −2) u/11 CI verde y sin conflictos supresiones y tests quitados: 1 - \`a.py:1\`"
+tiene "el PR bueno" "$plano" "#11 PR 11 (+10 −2) u/11 CI verde y sin conflictos supresiones y tests quitados: 45 - \`a.py:1\`"
 tiene "lo que falta por ver, en línea" "$plano" "el móvil y la tele."; tiene "y como apartado" "$plano" "falta por ver: producción #13"
 tiene "el malo dice por qué" "$plano" "NO se puede mergear: CI roja (lint)"
 tiene "la pregunta de la decisión" "$plano" "#5 título 5 ¿pregunta-5?"; tiene "y el motivo de la bloqueada" "$plano" "bloqueada: falta elegir el color."
@@ -201,7 +215,7 @@ for a in "firmar yo/r" "firmar r 1" "firmar yo/r uno" "triar" "triar r" "estado 
   # shellcheck disable=SC2086 # se parte a propósito: es una línea de órdenes
   f $a; ok "«$a» es error de uso" "$rc-$(lanzadas)" 2-0
 done
-echo "no es un repo" >> "$HOME/.config/exo-factory/repos"; f tick; ok "una config mala para" "$rc-$(lanzadas)" 2-0; tiene "y dice la línea" "$C/err" "noesunrepo"
+echo "no es un repo" >> "$HOME/.config/exo-factory/repos"; f tick; ok "una config mala para" "$rc-$(lanzadas)" 2-0; tiene "y dice la línea" "$C/err" "«no es un repo»"
 
 # ── instalar ──
 caso instalar r; U="$HOME/.config/systemd/user"; PATH="$PATH:/con espacio/100%" f instalar

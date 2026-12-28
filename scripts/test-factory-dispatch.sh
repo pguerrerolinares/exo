@@ -21,7 +21,7 @@ case "$1 $2" in
   "issue list") cat "$F/issues.json" ;;
   "repo view") echo main ;;
   "issue view") [ -s "$F/comentarios.json" ] || exit 1; cat "$F/comentarios.json" ;;
-  "issue comment") while [ $# -gt 1 ]; do [ "$1" != --body-file ] || cat "$2" > "$F/comentario.md"; shift; done ;;
+  "issue comment") [ ! -e "$F/comentar-lento" ] || { touch "$F/comentando"; sleep 1; }; while [ $# -gt 1 ]; do [ "$1" != --body-file ] || cat "$2" > "$F/comentario.md"; shift; done ;;
   "pr create") [ ! -e "$F/pr-lento" ] || { touch "$F/creando"; sleep 1; }; echo "https://github.com/yo/r/pull/9" ;;
 esac
 GH
@@ -263,6 +263,12 @@ bash "$D" yo/r > "$C/out" 2> "$C/err" & dp=$!
 for _ in $(seq 100); do [ -e "$C/creando" ] && break; sleep 0.1; done
 kill -TERM "$dp"; wait "$dp"; rc=$?
 ok "una señal al publicar no deja la rama sin PR" "$rc-$(subida 1)" 0-si; tiene "y el PR sale" "$C/out" "pull/9"
+
+caso para-al-bloquear '[]' "$(issue 1 yo bloqueada factory:ready)"; touch "$C/comentar-lento"
+bash "$D" yo/r > "$C/out" 2> "$C/err" & dp=$!
+for _ in $(seq 100); do [ -e "$C/comentando" ] && break; sleep 0.1; done
+kill -TERM "$dp"; wait "$dp"; rc=$?
+ok "una señal al bloquear no la devuelve además" "$rc-$(grep -c -- '--add-label factory:ready' "$C/gh.log")" 1-0
 
 echo "test-factory-dispatch: $pass pass, $fail fail"
 [ "$fail" -eq 0 ]
