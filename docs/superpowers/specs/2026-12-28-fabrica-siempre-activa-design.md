@@ -18,8 +18,7 @@ qué entra y qué sale, en menos de 10 minutos al día.
   temporizador tira de la cola siempre; Paul firma lotes; un agente le trae las
   issues ya clasificadas. El consultor dejaba la clasificación a Paul.
 - **Activa solo cuando Paul no usa el PC.** Descartada: una pieza frágil para
-  proteger lo que ya protegen una corrida a la vez, la prioridad baja y el tope
-  diario.
+  proteger lo que ya protegen una corrida a la vez, `nice` y el tope diario.
 - **Servicio residente con cola propia.** Descartada: duplica en estado local lo
   que ya dicen las etiquetas y la carpeta de corridas.
 - **Merge sin Paul desde el principio.** Aplazada, ver «Fuera».
@@ -27,8 +26,8 @@ qué entra y qué sale, en menos de 10 minutos al día.
 `Simple: un timer que llama al despachador — deja fuera: triaje y resumen — no
 basta porque: ninguna issue abierta de los dos repos lleva factory:ready, así
 que el timer no tendría qué lanzar, y un límite de uso bloquea issues sanas
-(visto en el código) — se complica cuando: más de la mitad de los ticks no
-encuentran cola.`
+(visto en el código) — se complica cuando: hay cola firmada todos los días y una
+corrida a la vez no la vacía.`
 
 ## Qué se construye
 
@@ -49,53 +48,70 @@ Empieza con ai-news-platform y bizkaia-now. Los topes son variables con defecto.
 
 ### El tick
 
-Cada 15 minutos, con `nice`, `ionice` y el lock que ya usa el despachador. En
-orden, para en lo primero que haga:
+Cada 15 minutos (`OnCalendar=*:0/15`), con `nice`. No coge el lock: lo cogen el
+despachador y el triaje, cada uno el mismo (si lo tuviera el tick, el
+despachador se vería siempre ocupado). Los ticks solapados los impide systemd,
+que no arranca un servicio que sigue corriendo. En orden:
 
-1. Con `STOP`, sale.
-2. Si lo declarado hoy (suma de `total_cost_usd` de corridas, triajes y
-   auditorías) llega a `FACTORY_DAILY_USD` (15), sale.
-3. Lanza el despachador en el primer repo que tenga una issue lista y hueco. Los
-   repos se turnan: empieza por el que lleva más tiempo sin corrida.
-4. Si ningún repo tenía nada que lanzar, tría el repo con issues sin clasificar,
-   como mucho una vez cada 6 h por repo.
+1. Con `STOP` vigente, sale.
+2. Si lo declarado hoy (corridas, triajes y auditorías) llega a
+   `FACTORY_DAILY_USD` (15), sale. Una corrida sin `total_cost_usd` (tiempo
+   agotado, interrumpida) cuenta como su presupuesto entero.
+3. Llama al despachador repo a repo, en el orden de la configuración, con
+   `FACTORY_BUDGET_USD=6` (lo más caro visto: 3,16), hasta la primera salida que
+   no sea 4 ni 2. El tick no recalcula qué issue toca: eso solo lo sabe el
+   despachador.
+4. Si no se lanzó nada, tría un repo con issues sin clasificar, como mucho una vez
+   cada 6 h por repo.
 
 ### Cambios en `factory-dispatch.sh`
 
-- **Un fallo de infraestructura no bloquea la issue.** Hoy un límite de uso
-  acaba en `factory:blocked` con un comentario público. Si `claude` termina con
-  error y no dejó `bloqueada.txt` ni `resuelta.txt`, la issue vuelve a
-  `factory:ready`, sin comentario, y el script sale con 3. El tiempo agotado
-  sigue bloqueando: es de esa issue.
-- **Salida 4: «no lancé nada»** (lock cogido, tope de PR, sin issues), hoy
-  indistinguible de «PR abierto» (parte de #382). `desatendida.md` y la ayuda se
-  actualizan en el mismo cambio.
-- **El PR y los commits pasan por la búsqueda de secretos** antes del push
-  (#374). ai-news-platform es público.
+| Qué pasa | Hoy | Con el cambio |
+|---|---|---|
+| El agente acaba con error (límite de uso, caída del servicio) | bloquea y comenta en público | vuelve a `factory:ready`, sin comentario, salida 3 |
+| Se agota el presupuesto (`error_max_budget_usd`) o el tiempo | bloquea | bloquea: es de esa issue, y relanzarla repetiría el gasto |
+| Llega una señal (apagado, `systemctl stop`) | bloquea y comenta | vuelve a `factory:ready`, sin comentario, salida 130 |
+| No lanza nada (lock, tope de PR, sin issues) | salida 0 | salida 4 (parte de #382) |
+
+- La unidad lleva `TimeoutStopSec=180`: con los 90 s por defecto, systemd puede
+  matar al script antes de que devuelva la etiqueta.
+- **Secretos antes del push (#374).** Las líneas añadidas del historial de la
+  rama, los mensajes de commit, el título y el cuerpo del PR se vuelcan a un
+  `.md` (lo único que lee `exo secrets`). Un hallazgo bloquea la issue con un
+  motivo fijo y sin informe. Coste conocido: 3 de 40 PR ya mergeados en
+  ai-news-platform habrían saltado, por URL con credenciales; en su historial las
+  que llevan contraseña literal apuntan a `localhost` o a un host de prueba.
+- `desatendida.md`, la ayuda del script y sus mensajes cambian a la vez.
 
 ### Fusible
 
-Tras una salida 2 o 3 del despachador, el tick escribe `STOP` con el motivo. Si
-el motivo es el límite de uso (`api_error_status` 429 en `resultado.json`),
-`STOP` caduca solo a las 5 h; con cualquier otro espera a `factory seguir`. Así
-una avería cuesta como mucho una corrida.
+Solo salta con la salida 3: el tick escribe `STOP` con el motivo y caduca a las
+5 h, sea cual sea. Peor caso, unos cuatro arranques fallidos al día. Un `STOP`
+puesto con `factory parar` no caduca.
+
+La salida 2 (GitHub no contesta, la rama ya existe) no gasta cuota ni para la
+fábrica: el tick sigue con el repo siguiente y `estado` enseña el último mensaje.
+
+No se intenta reconocer el límite de uso: en las 14 corridas no hay ninguno y no
+sabemos qué deja en `resultado.json`. El primero real se guarda y se decide.
 
 ### Triaje
 
-Un `claude -p` en sonnet, con `--json-schema` y solo `Read`, `Grep` y `Glob`,
-sobre un checkout de la rama principal. Sin credenciales de GitHub y con el
-entorno vacío, como el agente. Recibe las issues del dueño sin clasificar y
-devuelve por cada una:
+Un `claude -p` en sonnet, con `--json-schema`, `--restricted` y solo `Read`,
+`Grep` y `Glob`, sobre un checkout de la rama principal. `--restricted` es lo que
+le impide leer fuera de ese checkout: sin él abrió un fichero ajeno (probado).
+Coge el mismo lock que el despachador. Recibe las issues abiertas del dueño que no
+tengan etiqueta `factory:*` ni PR, y devuelve por cada una:
 
 - `apta`: efecto comprobable en local, sin decisión pendiente.
 - `decision`: con la pregunta concreta que tiene que contestar Paul.
-- `dispositivo`: hay que verlo en un móvil o en producción.
-- `aparcada`: el texto dice que espera a algo.
+- `no-apta`: necesita un dispositivo o producción, o espera a algo.
 - `resuelta`: el código actual ya no tiene el problema, con fichero y línea.
 
-Más una frase de motivo y los ficheros que cree que toca. El resultado vive en
-`~/.local/state/exo-factory/triaje/<repo>.json`, con el `updatedAt` de la issue:
-si cambia, se clasifica otra vez. **No escribe en GitHub.**
+Más una frase de motivo. El resultado vive en
+`~/.local/state/exo-factory/triaje/<repo>.json`, con un hash del título, el cuerpo
+y los comentarios del dueño: si cambia, se clasifica otra vez. No se usa
+`updatedAt`, que también cambiaría al etiquetar. **No escribe en GitHub.**
 
 El triaje propone y no lanza nunca: el agente corre con el usuario de Paul y sin
 sandbox, y el filtro «la escribió el dueño» no distingue las que escribieron
@@ -110,10 +126,11 @@ Por repo, en este orden y sin nada más:
    ver» y la orden `tanda merge` ya montada con los que `tanda check` da por
    buenos.
 2. **Te preguntan:** issues `decision` y `factory:blocked`, con su pregunta.
-3. **Para firmar:** las `apta`, con la orden `factory firmar` montada. Las que
-   comparten ficheros van marcadas.
-4. **Averías:** `STOP` y su motivo, gasto de hoy, corridas muertas en
-   `factory:running` y si el checkout de exo va por detrás de `origin/main`.
+3. **Para firmar:** las `apta`, con la orden `factory firmar` montada. Debajo, en
+   una línea cada una, las `no-apta` y las `resuelta`, por si se equivoca.
+4. **Averías:** `STOP` y su motivo, gasto de hoy, el último error del despachador
+   por repo, corridas muertas en `factory:running` y si el checkout de exo va por
+   detrás de `origin/main`.
 
 `tanda` corre sobre el espejo de la fábrica, no sobre los checkouts de Paul. El
 espejo necesita un `HEAD` que resuelva: hoy no lo tiene y `tanda check` falla
@@ -144,13 +161,15 @@ su coste está sin medir: se mide en los 5 primeros PR.
 Los tests siguen `scripts/test-factory-dispatch.sh`: `gh`, `claude` y `exo`
 falsos, sin red ni cuenta. Casos que tienen que fallar sin el cambio:
 
-- error del agente → la issue vuelve a `ready`, sin comentario, salida 3;
+- error del agente o señal → la issue vuelve a `ready`, sin comentario (hoy el
+  trap de salida la bloquearía); presupuesto agotado → bloqueada;
 - tras esa salida, el siguiente tick no lanza nada;
-- `STOP` por límite de uso caduca; `STOP` manual no;
-- el tope diario para; una salida 4 no salta el fusible;
+- `STOP` del fusible caduca; el manual no; las salidas 2 y 4 no lo escriben;
+- el tope diario para, y una corrida sin coste cuenta como su presupuesto;
+- el despachador lanzado desde el tick no se encuentra el lock cogido;
 - un secreto en el cuerpo, el diff o un mensaje de commit impide el push;
-- el triaje no recibe credenciales ni escribe en GitHub, y una issue editada se
-  clasifica de nuevo;
+- el triaje va con `--restricted`, no escribe en GitHub, clasifica de nuevo una
+  issue editada y no una que solo cambió de etiqueta;
 - `estado` no llama a ninguna orden de `gh` que escriba.
 
 **En real, con Paul:** triaje del backlog, su firma de la primera lista y una
@@ -159,7 +178,7 @@ corrida completa, y un límite de uso real.
 
 ## Coste diario
 
-9–15 USD declarados, que salen de su plan y no de una factura; unas 600 llamadas
+Hasta 15 USD declarados (más lo que se pase la última corrida, 6 como mucho), que salen de su plan y no de una factura; unas 600 llamadas
 a `gh` para 3 repos; el triaje, sin medir con el backlog real (una prueba de dos
 issues inventadas costó 0,05 USD). De Paul, menos de 10 minutos.
 
