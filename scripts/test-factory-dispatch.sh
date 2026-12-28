@@ -98,6 +98,7 @@ ok "feliz sale 0" "$rc" 0; ok "feliz sube la rama" "$(subida 2)" si
 tiene "feliz imprime el PR" "$C/out" "pull/9"
 tiene "no coge la issue ajena" "$C/err" "salto la #1: la escribió otro"
 ok "el HEAD del espejo resuelve (lo pide tanda)" "$(git -C "$C/estado/yo/r.git" rev-parse -q --verify HEAD)" "$(git -C "$C/remoto/yo/r.git" rev-parse main)"
+ok "el espejo no guarda la rama en local (tanda la daría por trabajo sin subir)" "$(git -C "$C/estado/yo/r.git" for-each-ref refs/heads | wc -l | tr -d ' ')" 0
 ENVF="$(echo "$C"/estado/runs/*/env.txt)"
 ok "el agente no recibe secretos" "$(grep -cE 'ANTHROPIC|COOLIFY|GH_TOKEN' "$ENVF")" 0
 tiene "canario: el env del agente se capturó" "$ENVF" GH_CONFIG_DIR
@@ -226,6 +227,14 @@ corre; ok "sin etiqueta no se coge" "$rc-$(subida 1)" 4-no
 ok "con otra en marcha sale 4" "$(cat "$C/rc")-$(subida 1)" 4-no
 corre --issue 1 --dry-run; ok "dry-run no construye" "$rc-$(subida 1)" 0-no
 corre --issue 1; ok "a mano no exige etiqueta" "$rc-$(subida 1)" 0-si
+
+# Una rama sin PR (un PR cerrado sin mergear) es cosa de esa issue: con salida 2 pararía la cola entera.
+caso rama-viva '[]' "$(issue 1 yo bien factory:ready)" "$(issue 2 yo bien factory:ready)"
+git -C "$C/semilla" push -q "$C/remoto/yo/r.git" main:factory/issue-1
+corre --issue 1; ok "a mano, la rama viva es error y no toca la issue" "$rc-$(grep -c 'issue edit' "$C/gh.log")" 2-0
+corre; ok "desde la cola la bloquea sin lanzar al agente" "$rc-$(find "$C/estado/runs" -name resultado.json | wc -l | tr -d ' ')" 1-0
+tiene "y dice qué hacer" "$C/comentario.md" "bórrala"; tiene "sin dejarla también en la cola" "$C/gh.log" "issue edit 1 -R yo/r --remove-label factory:ready"
+ok "y no guarda el clon" "$(find "$C/estado/runs" -name src | wc -l | tr -d ' ')" 0
 
 caso imposible '[]' "$(issue 1 yo bien factory:ready | jq -c '.labels += [{name:"factory:blocked"}]')"
 corre; tiene "ready+blocked se nombra" "$C/err" "no se cogerá nunca"

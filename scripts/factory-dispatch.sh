@@ -36,6 +36,9 @@
 # la terminal, que paran también al agente (hasta 60 s). Lanzada con --issue y sin
 # la etiqueta, se queda sin ella. Agotar el tiempo o el presupuesto sí la bloquea.
 #
+# Si la rama factory/issue-N ya existe sin PR abierto, la issue se bloquea y la cola
+# sigue; con --issue es un error de uso y no se toca.
+#
 # Antes de subir la rama, sus commits enteros y el texto del PR pasan por `exo secrets`:
 # un hallazgo la bloquea con un motivo fijo y sin informe.
 #
@@ -133,8 +136,10 @@ BASE="$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name
 "$(dirname "$0")/factory-espejo.sh" "$URL" "$ESPEJO" "$BASE" || fin "no pude clonar o actualizar $REPO"
 BASE_SHA="$(git -C "$ESPEJO" rev-parse --verify -q "refs/remotes/origin/$BASE")" || fin "no existe origin/$BASE"
 RAMA="factory/issue-$N"
+RAMA_VIVA=""
 if git -C "$ESPEJO" show-ref -q --verify "refs/remotes/origin/$RAMA"; then
-  fin "la rama $RAMA ya existe en GitHub sin PR abierto: bórrala o ábrele PR antes de repetir"
+  RAMA_VIVA="la rama $RAMA ya existe en GitHub sin PR abierto: bórrala o ábrele PR antes de repetir"
+  [ -z "$ISSUE" ] || fin "$RAMA_VIVA"
 fi
 
 RUN="$ESTADO/runs/${REPO//\//-}-$N-$(date +%Y%m%d-%H%M%S)"
@@ -198,7 +203,8 @@ devolver() { # devolver <motivo> <salida>: la issue queda como estaba y sin come
   di "$1 con la #$N; la issue vuelve a como estaba (detalle en $RUN)"
   exit "$2"
 }
-trap 'parar_adb; [ "$HECHO" -eq 1 ] || bloquear "la corrida se interrumpió"' EXIT
+# La rama no se queda en el espejo: si alguien la reescribe en GitHub, `tanda` vería ahí trabajo sin subir.
+trap 'parar_adb; git -C "$ESPEJO" update-ref -d "refs/heads/$RAMA"; [ "$HECHO" -eq 1 ] || bloquear "la corrida se interrumpió"' EXIT
 # Bash no atiende un trap mientras espera a un hijo en primer plano: el agente va
 # en segundo plano con `wait`. Se avisa a `timeout`, que mata a todo su grupo.
 AGENTE=""
@@ -211,6 +217,8 @@ trap parar INT TERM HUP
 
 gh issue edit "$N" -R "$REPO" --remove-label factory:ready --add-label factory:running >/dev/null \
   || bloquear "no se pudo reservar"
+# Desde la cola se bloquea: saliendo con 2 se elegiría siempre la misma y las de detrás no saldrían nunca.
+[ -z "$RAMA_VIVA" ] || { rm -rf "$RUN/src"; bloquear "$RAMA_VIVA"; }
 
 # ── Construir ────────────────────────────────────────────────────────────────
 ANDROID=""
