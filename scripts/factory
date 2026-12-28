@@ -142,15 +142,16 @@ parable() { trap 'PARAR=1; [ -z "$AGENTE" ] || kill -TERM "$AGENTE" 2>/dev/null'
 # El motivo de un fallo, en FALLO. Cierra el lock (fd 9) quien llama.
 triar() {
   local repo="$1" e run src rc salida cuantas quedan usd="${FACTORY_TRIAGE_USD:-2}"
+  local ultimo; ultimo="$ESTADO/triaje/$(ficha "$repo").ultimo" # el tick espera 6 h desde aquí, hubiera o no qué clasificar
   # El mismo lock que factory-dispatch.sh: comparten el límite de uso de la cuenta.
   exec 9> "$ESTADO/lock"
   flock -n 9 || { di "hay otra en marcha; no trío $repo"; return 4; }
-  lee "$repo" || return 2
+  lee "$repo" || return $((PARAR ? 130 : 2))
   jq --argjson n "${FACTORY_TRIAGE_N:-15}" '[.[] | select(.libre and .triaje == null)] | .[:$n]' "$TMP/issues.json" > "$TMP/lote.json"
   cuantas="$(jq length "$TMP/lote.json")"
-  touch "$ESTADO/triaje/$(ficha "$repo").ultimo" # también sin nada que hacer: preguntar cada 15 min dobla las llamadas a gh
-  [ "${cuantas:-0}" -gt 0 ] || { di "nada que clasificar en $repo"; rm -f "$ESTADO/errores/triaje-$(ficha "$repo")"; return 4; }
-  if ! e="$(espejo "$repo" al-dia)"; then falla "no pude traer $repo"; return 2; fi
+  [ "${cuantas:-0}" -gt 0 ] || { di "nada que clasificar en $repo"; touch "$ultimo"; rm -f "$ESTADO/errores/triaje-$(ficha "$repo")"; return 4; }
+  if ! e="$(espejo "$repo" al-dia)"; then falla "no pude traer $repo"; return $((PARAR ? 130 : 2)); fi
+  touch "$ultimo"
   run="$ESTADO/runs/triaje-$(ficha "$repo")-$(date +%Y%m%d-%H%M%S)"; src="$run/src/${repo#*/}"; CLON="$run/src"
   if ! { mkdir -p "$src" && git init -q "$src" && git -C "$src" fetch -q "$e" HEAD && git -C "$src" reset -q --hard FETCH_HEAD; }; then
     falla "no pude preparar el checkout en $run"; return 2
@@ -180,7 +181,7 @@ PROMPT
       < "$run/prompt.md" > "$run/resultado.json" 2> "$run/stderr.log" 9>&- ) & AGENTE=$!
   [ "$PARAR" -eq 0 ] || kill -TERM "$AGENTE" 2>/dev/null
   wait "$AGENTE"; rc=$?
-  if [ "$PARAR" -ne 0 ]; then di "parando el triaje de $repo"; wait "$AGENTE"; AGENTE=""; return 130; fi
+  if [ "$PARAR" -ne 0 ]; then trap '' INT TERM HUP; di "parando el triaje de $repo"; wait "$AGENTE"; AGENTE=""; return 130; fi
   AGENTE=""; rm -rf "$CLON"; CLON=""
   salida="$ESTADO/triaje/$(ficha "$repo").json"
   [ -s "$salida" ] || echo '{}' > "$salida"
