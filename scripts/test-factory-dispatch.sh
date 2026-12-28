@@ -22,7 +22,7 @@ case "$1 $2" in
   "repo view") echo main ;;
   "issue view") [ -s "$F/comentarios.json" ] || exit 1; cat "$F/comentarios.json" ;;
   "issue comment") while [ $# -gt 1 ]; do [ "$1" != --body-file ] || cat "$2" > "$F/comentario.md"; shift; done ;;
-  "pr create") echo "https://github.com/yo/r/pull/9" ;;
+  "pr create") [ ! -e "$F/pr-lento" ] || { touch "$F/creando"; sleep 1; }; echo "https://github.com/yo/r/pull/9" ;;
 esac
 GH
 cat > "$T/bin/exo" <<'EXO'
@@ -247,6 +247,13 @@ for sig in INT TERM HUP; do
   tiene "$sig: la issue vuelve a la cola" "$C/gh.log" "--remove-label factory:running --add-label factory:ready"
   no_tiene "$sig: sin comentario público" "$C/gh.log" "issue comment"
 done
+
+# Con la rama ya subida, devolver la issue la dejaría atascada: rama sin PR, salida 2 siempre.
+caso para-al-subir '[]' "$(issue 1 yo bien factory:ready)"; touch "$C/pr-lento"
+bash "$D" yo/r > "$C/out" 2> "$C/err" & dp=$!
+for _ in $(seq 100); do [ -e "$C/creando" ] && break; sleep 0.1; done
+kill -TERM "$dp"; wait "$dp"; rc=$?
+ok "una señal al publicar no deja la rama sin PR" "$rc-$(subida 1)" 0-si; tiene "y el PR sale" "$C/out" "pull/9"
 
 echo "test-factory-dispatch: $pass pass, $fail fail"
 [ "$fail" -eq 0 ]
