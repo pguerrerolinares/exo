@@ -11,26 +11,27 @@ en lo que se borra, y archivar corta la conversación.
 ## 1. Inventario, sin tocar nada
 
 - Tareas en segundo plano, procesos sueltos y sesiones hijas.
-- PR abiertos, worktrees, ramas, contenedores y temporales propios.
+- PR abiertos, worktrees y ramas propios.
 - Cambios sin commitear o sin subir, y lo que no se comprobó.
 
 **Propio** es lo que creó una orden de esta sesión que puedas señalar. Si no
 puedes, es ajeno: se lista y no se toca.
 
 Una rama que parece pendiente puede haber entrado ya. Tras `git fetch`, mira
-`git cherry origin/<principal> <rama>`: ningún `+` es que entró. Con squash da
-`+`: `gh pr list --head <rama> --state merged --json number,headRefOid` lo
-confirma si el sha es la punta de la rama.
+`git cherry origin/<principal> <rama>`: sin ningún `+`, entró (no ve los commits
+de merge: si la rama los tiene, compara el diff). Con squash da `+`; lo confirma
+`gh pr list --head <rama> --base <principal> --state merged --json
+number,headRefOid` si el sha es la punta de la rama.
 
 Procesos sueltos, solo en Linux:
 `grep -lzx "CLAUDE_CODE_SESSION_ID=$CLAUDE_CODE_SESSION_ID" /proc/[0-9]*/environ`.
 Descarta los servidores MCP y tu propia shell. Nunca imprimas el entorno. En
-otro sistema, di que no lo miraste.
+otro sistema, o con esa variable vacía, di que no lo miraste.
 
 ## 2. Documenta
 
-`exo:document`, con los pendientes: qué falta, dónde está (ruta, rama, PR) y
-cómo comprobarlo.
+`exo:document`, con los pendientes: qué falta, dónde está (ruta absoluta,
+rama, PR) y cómo comprobarlo.
 
 ## 3. Issues
 
@@ -58,8 +59,9 @@ lista con su motivo.
 
 ## 5. Informe y archiva
 
-Primero el informe completo: guardado, borrado y pendiente. Archivar esta
-sesión es la última llamada.
+Primero el informe completo, con rutas absolutas: guardado, borrado y
+pendiente. Archivar esta sesión es la última llamada; la herramienta
+(`archive_session`) puede estar entre las diferidas: búscala.
 
 **No archives, y di por qué, si:**
 
@@ -67,9 +69,9 @@ sesión es la última llamada.
   tuya se para y se anota);
 - un pendiente no quedó en la KB ni en una issue, por ejemplo porque falló el
   commit de la KB. Si surgió al limpiar, anótalo antes;
-- el worktree de la sesión, o el de una hija que se archiva con ella, tiene
-  ignorados que no se regeneran: archivar puede borrarlos (en WSL, solo los de
-  la hija).
+- hay ignorados que no se regeneran en un worktree que se archiva con ella: el
+  de la sesión (en WSL se conserva), el de una hija o una carpeta extra.
+  Archivar puede borrarlos.
 
 Los cambios sin commitear, anotados con su ruta, no frenan; si hay ficheros sin
 versionar y el PR ya está mergeado, avisa de que la app puede borrarlos.
