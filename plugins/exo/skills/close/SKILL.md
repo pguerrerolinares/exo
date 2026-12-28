@@ -52,7 +52,11 @@ rama sin mergear si está en su upstream. No borres un worktree con:
 - cambios o commits sin subir;
 - ignorados que no se regeneran (`git status --short --ignored`), como un
   `.env` o una base de datos;
-- procesos que lo usen (en Linux, `ls -l /proc/[0-9]*/cwd`).
+- procesos que lo usen, también de otras sesiones. Mira las dos, con su ruta
+  absoluta: `lsof +D <ruta>` (cwd y ficheros abiertos; cuenta la salida, no el
+  exit code) y `ps -eo pid,args | grep -F <ruta>` (un `.venv/bin/python`, que
+  `lsof` no ve; descarta tu propio `grep` y tu shell). Sin `lsof`, di que no lo
+  miraste y no lo borres.
 
 El worktree donde corre la sesión no lo borres tú. Si git rechaza un borrado
 (`branch -d` lo hace tras un squash o un rebase), sigue. Lo que no borres se
@@ -70,12 +74,13 @@ pendiente. Archivar esta sesión es la última llamada; la herramienta
   tuya se para y se anota);
 - un pendiente no quedó en la KB ni en una issue, por ejemplo porque falló el
   commit de la KB. Si surgió al limpiar, anótalo antes;
-- hay ignorados que no se regeneran en un worktree que se archiva con ella: el
-  de la sesión (en WSL se conserva), el de una hija o una carpeta extra.
-  Archivar puede borrarlos.
+- un worktree que se archiva con ella (el de la sesión, que en WSL se conserva;
+  el de una hija; una carpeta extra) tiene ignorados que no se regeneran, o
+  ficheros sin versionar con su PR ya mergeado. Archivar puede borrarlos:
+  nómbralos y pide al usuario que los guarde o confirme que se pueden perder.
+  Con eso resuelto, archiva.
 
-Los cambios sin commitear, anotados con su ruta, no frenan; si hay ficheros sin
-versionar y el PR ya está mergeado, avisa de que la app puede borrarlos.
+El resto de cambios sin commitear, anotados con su ruta, no frenan.
 
 Sin herramienta para archivar (CLI, Codex), haz el resto y avísalo. Si la app se
 niega (sesión fijada o abierta en pantalla), di el motivo y para: ni desfijes ni
