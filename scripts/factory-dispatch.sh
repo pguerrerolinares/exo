@@ -42,9 +42,26 @@
 # Antes de subir la rama, sus commits enteros y el texto del PR pasan por `exo secrets`:
 # un hallazgo la bloquea con un motivo fijo y sin informe.
 #
+# Opciones: una issue con factory:options y el plan que congeló `factory opciones` (o lanzada
+# con --issue y con plan) se construye de otra manera. Cada corrida construye UNA opción, la
+# primera del plan sin anotar, en la rama factory/issue-N-opt-<id>, y abre su PR en borrador.
+# Lo que mide el script (diff, supresiones, coste, minutos y la salida de FACTORY_CHECK_CMD)
+# queda en $FACTORY_STATE/opciones/<owner-repo>-N/<id>.json. Una opción que falla se anota y no
+# bloquea la issue ni la comenta; un error del agente o una señal no anotan nada y se repite.
+# Con todas anotadas sale UNA tabla en la issue; si el comentario falla, lo repite el arranque
+# siguiente antes de elegir. Sin ningún PR, la issue pasa a factory:blocked con la tabla.
+# Orden: un juego empezado, luego la cola firmada, luego un juego nuevo; no empieza otro juego
+# mientras haya borradores abiertos. El tope de PRs cuenta issues, no borradores.
+#
 # Entorno: FACTORY_STATE (~/.local/state/exo-factory), FACTORY_WIP (3 PRs
 #   abiertos), FACTORY_TIMEOUT (90m), FACTORY_BUDGET_USD (20), FACTORY_MODEL (opus),
 #   FACTORY_ADB_PORT (5137; el 5037 se rechaza).
+#   FACTORY_CHECK_CMD: la comprobación de una opción. Corre con bash en el clon, en la jaula del
+#   agente y con la rama ya leída: lo que ensucie no se publica y su fallo no bloquea. Sin
+#   ella la tabla dice «no medido».
+#   FACTORY_SIN_PUBLICAR=1: ensayo. De gh solo pasan las lecturas y la rama no se sube: lo no
+#   hecho queda en gh-no-hecho.log de la corrida, la rama en refs/opciones/ del espejo y la
+#   tabla en tabla.md. Úsalo con un FACTORY_STATE aparte.
 # Salida: 0 PR abierto (o --dry-run con issue elegida) · 1 la issue quedó bloqueada o ya
 #   resuelta · 2 uso o entorno · 3 error del agente, issue devuelta · 4 no lanzó nada (otra
 #   en marcha, tope de PRs o sin issues listas) · 130 señal, issue devuelta.
@@ -76,10 +93,19 @@ ADB_PUERTO="${FACTORY_ADB_PORT:-5137}"
 [[ "$ADB_PUERTO" =~ ^[1-9][0-9]{3,4}$ ]] && [ "$ADB_PUERTO" -ne 5037 ] && [ "$ADB_PUERTO" -le 65535 ] || fin "FACTORY_ADB_PORT pide un puerto que no sea el 5037"
 MARCA='<!-- exo-factory -->' # primera línea de todo comentario de la fábrica: sale con la cuenta del dueño
 mkdir -p "$ESTADO/$OWNER" "$ESTADO/runs" || fin "no puedo escribir en $ESTADO"
+# Ensayo (FACTORY_SIN_PUBLICAR=1): de gh solo pasan las lecturas; lo demás se apunta y no se hace.
+NO_HECHO="$ESTADO/gh-no-hecho.log"
+[ "${FACTORY_SIN_PUBLICAR:-}" != 1 ] || gh() {
+  case "${1:-} ${2:-}" in
+    "pr list"|"issue list"|"issue view"|"repo view") command gh "$@" ;;
+    *) printf 'gh %s\n' "$*" >> "$NO_HECHO" ;;
+  esac
+}
 
 # Una sola a la vez en la máquina: comparten el límite de uso de la cuenta.
 exec 9>"$ESTADO/lock"
 flock -n 9 || fin "ya hay otra en marcha; no hago nada" 4
+[ "${FACTORY_SIN_PUBLICAR:-}" != 1 ] || di "ensayo: no escribo en GitHub ni subo ramas; lo que haría queda en gh-no-hecho.log"
 
 # ── Selección ────────────────────────────────────────────────────────────────
 PRS="$(gh pr list -R "$REPO" --state open -L 200 --json number,headRefName,isCrossRepository,closingIssuesReferences)" \
@@ -96,23 +122,102 @@ jq -r '.[] | (.labels | map(.name)) as $l
       "la #\(.number) está a la vez en factory:ready y factory:blocked o factory:resolved y no se cogerá nunca: quita una de las dos"
     else empty end' <<<"$ABIERTAS" | while IFS= read -r aviso; do di "$aviso"; done
 
-en_cola="$(jq '[.[] | select(.isCrossRepository | not) | select(.headRefName | startswith("factory/issue-"))] | length' <<<"$PRS")"
-[ "$en_cola" -lt "$WIP" ] || fin "ya hay $en_cola PRs de la fábrica sin mergear (límite $WIP): revísalos primero" 4
+# ── Opciones ─────────────────────────────────────────────────────────────────
+# Todo el estado de un juego está en su carpeta: plan.json, un <id>.json por opción anotada
+# (entero o ausente: sale con mv) y la marca de la tabla publicada.
+OPC_BASE="$ESTADO/opciones/${REPO//\//-}"
+PUBLICADA=tabla.publicada; [ "${FACTORY_SIN_PUBLICAR:-}" != 1 ] || PUBLICADA=tabla.sin-publicar
+falta() { # falta <dir>: la primera opción del plan sin anotar; nada si están todas. Falla si el plan no se entiende
+  local id ids
+  ids="$(jq -r '.opciones[].id' "$1/plan.json" 2>/dev/null | tr -d '\r')" && [ -n "$ids" ] || return 1
+  for id in $ids; do
+    [[ "$id" =~ ^[a-c]$ ]] || return 1
+    [ -s "$1/$id.json" ] || { printf '%s' "$id"; return 0; }
+  done
+}
+por_publicar() { local f; [ ! -e "$1/$PUBLICADA" ] && f="$(falta "$1")" && [ -z "$f" ]; } # todas anotadas y la tabla sin salir
+# tabla <n>: con todas las opciones anotadas y sin publicar aún, UNA tabla en la issue, hecha solo
+# con el plan y los <id>.json. Si el comentario falla no queda marcada y se repite al arrancar.
+tabla() {
+  local n="$1" d="$OPC_BASE-$1" f=() cuerpo
+  por_publicar "$d" || return 0
+  trap '' INT TERM HUP # con el comentario hecho y sin marcar, saldría una segunda tabla
+  cuerpo="$d/revisar/tabla.md"
+  mapfile -t f < <(jq -r --arg d "$d" '.opciones[] | "\($d)/\(.id).json"' "$d/plan.json" | tr -d '\r')
+  rm -rf "$d/revisar"
+  if ! { mkdir -p "$d/revisar" && jq -rs --arg m "$MARCA" --slurpfile p "$d/plan.json" '
+      def celda: tostring | gsub("[[:cntrl:]]+"; " ") | gsub("\\|"; "\\|") | if length > 300 then .[:300] + "…" else . end;
+      $p[0] as $p | . as $r
+      | $m, "## Opciones para decidir: \($p.pregunta | celda)", "",
+        "| | Opción | PR | Comprobación | Diff | Supresiones | Coste | Tiempo | Renuncia (según el triaje) |", "|---|---|---|---|---|---|---|---|---|",
+        (range($p.opciones | length) as $i | $p.opciones[$i] as $o | $r[$i]
+         | "| \($o.id | ascii_upcase) | \($o.titulo | celda) | "
+           + (if .estado == "pr" then "\(.pr) | \(if .comprobacion == null then "no medido: mira la CI del PR" elif .comprobacion == 0 then "pasa" else "falla (\(.comprobacion))" end) | \(.diff) | \(.supresiones // "no se pudo contar")"
+              else "no construida: \(.motivo // "sin motivo" | celda) | — | — | —" end)
+           + " | \(if .coste == null then "no declarado" else "\(.coste) USD" end) | \(.minutos // "?") min | \($o.renuncia | celda) |"),
+        "", (if any($r[]; .estado == "pr") then "Decidir es mergear uno. Al cerrarse esta issue la fábrica cierra los demás; para ninguna, cierra la issue."
+             else "Ninguna opción llegó a PR: la issue queda en factory:blocked. Contesta en ella." end)' "${f[@]}" \
+      | sed 's/allow-secret/allow_secret/g' > "$cuerpo"; }; then
+    di "no pude componer la tabla de la #$n con lo que hay en $d"; return 1
+  fi
+  # Los títulos y los motivos los escribió un modelo: misma búsqueda que el comentario de una bloqueada.
+  { exo secrets --kb "$d/revisar" >/dev/null 2>&1 && ! grep -qiE '(store|key)Password[^[:alnum:]]*[=:]' "$cuerpo"; } \
+    || printf '%s\n## Opciones para decidir\n\nLa tabla no se publica porque no pasó la búsqueda de secretos, o no se pudo hacer: lo medido está en la carpeta de opciones de la fábrica.\n' "$MARCA" > "$cuerpo"
+  if ! { mv "$cuerpo" "$d/tabla.md" && rmdir "$d/revisar"; }; then di "no pude guardar la tabla de la #$n en $d"; return 1; fi
+  gh issue comment "$n" -R "$REPO" --body-file "$d/tabla.md" >/dev/null \
+    || { di "no pude publicar la tabla de la #$n: se repite en el próximo arranque"; return 1; }
+  touch "$d/$PUBLICADA"
+  di "tabla de opciones de la #$n publicada"
+  jq -es 'any(.[]; .estado == "pr")' "${f[@]}" >/dev/null \
+    || gh issue edit "$n" -R "$REPO" --remove-label factory:options --add-label factory:blocked >/dev/null \
+    || di "además no pude pasar la #$n a factory:blocked"
+}
+# Una tabla que se quedó sin publicar va antes que construir nada.
+CON_OPCIONES="$(jq -r --arg n "$ISSUE" '.[] | select((.labels | any(.name == "factory:options")) or (.number | tostring) == $n) | .number' <<<"$ABIERTAS" | tr -d '\r')" \
+  || fin "no entiendo lo que gh dice de las issues de $REPO"
+if [ "$DRY" -eq 0 ]; then
+  for n in $CON_OPCIONES; do
+    por_publicar "$OPC_BASE-$n" || continue
+    tabla "$n" || fin "la tabla de la #$n sigue sin publicar" 2
+    exit 0
+  done
+fi
+# Por issue de opciones: null sin carpeta; si no, qué opción le falta y si ya empezó. Una carpeta
+# con un plan que no se entiende para el repo: construirla como una issue normal sería peor.
+OPC="$(for n in $CON_OPCIONES; do
+  d="$OPC_BASE-$n"
+  [ -e "$d" ] || { jq -n --arg n "$n" '{($n): null}'; continue; }
+  id="$(falta "$d")" || exit 1
+  jq -n --arg n "$n" --arg f "$id" --arg p "$(jq -r '.opciones[0].id' "$d/plan.json" | tr -d '\r')" '{($n): {falta: $f, empezada: ($f != $p)}}'
+done | jq -sc 'add // {}')" || fin "hay un plan de opciones que no se entiende en $ESTADO/opciones: arréglalo o borra su carpeta"
 
-ELEGIDA="$(jq -c --arg o "$OWNER" --arg n "$ISSUE" --argjson prs "$PRS" '
+# Un juego de opciones ocupa un hueco, tenga uno o tres borradores.
+en_cola="$(jq '[.[] | select(.isCrossRepository | not) | .headRefName | select(startswith("factory/issue-")) | sub("-opt-[a-c]$"; "")] | unique | length' <<<"$PRS")"
+
+ELEGIDA="$(jq -c --arg o "$OWNER" --arg n "$ISSUE" --argjson prs "$PRS" --argjson opc "$OPC" '
   ([$prs[] | .closingIssuesReferences[]?.number]
    + [$prs[] | .headRefName | capture("^factory/issue-(?<n>[0-9]+)$")? | .n | tonumber]) as $con_pr
-  | [.[] | (.labels | map(.name)) as $l
-     | select(if $n != "" then .number == ($n | tonumber) else ($l | index("factory:ready")) end)
-     | . + {pega: (if (.author.login | ascii_downcase) != ($o | ascii_downcase) then "la escribió \(.author.login), no el dueño del repo"
-                   elif (.number as $x | $con_pr | index($x)) then "ya tiene un PR abierto"
+  | ([$prs[] | select(.headRefName | test("^factory/issue-[0-9]+-opt-"))] | length > 0) as $borradores
+  | [.[] | (.labels | map(.name)) as $l | $opc[.number | tostring] as $p
+     # De opciones: lleva la etiqueta, o tiene plan y la piden con --issue. Con etiqueta y sin plan no se construye.
+     | (($l | index("factory:options")) != null or $p != null) as $es
+     | select(if $n != "" then .number == ($n | tonumber) else ($l | index("factory:ready")) or $es end)
+     | . + {opcion: (if $es then $p.falta else null end), empezada: ($es and ($p.empezada // false)),
+            pega: (if (.author.login | ascii_downcase) != ($o | ascii_downcase) then "la escribió \(.author.login), no el dueño del repo"
+                   elif $es and $p == null then "lleva factory:options sin plan: pásale «factory opciones»"
+                   elif $es and $p.falta == "" then "sus opciones ya están construidas: se decide mergeando una"
+                   elif ($es | not) and (.number as $x | $con_pr | index($x)) then "ya tiene un PR abierto"
                    elif ($l | index("factory:blocked")) then "está en factory:blocked"
                    elif ($l | index("factory:resolved")) then "está en factory:resolved"
                    elif ($l | index("factory:running")) then "está en factory:running"
+                   elif $es and ($p.empezada | not) and $borradores then "ya hay otra issue de opciones con borradores abiertos: decide esa primero"
                    else null end)}]
-  | sort_by(.createdAt)' <<<"$ABIERTAS")" || fin "no pude elegir la issue"
+  | sort_by(.createdAt) | sort_by(if .empezada then 0 elif .opcion == null then 1 else 2 end)' <<<"$ABIERTAS")" || fin "no pude elegir la issue"
 jq -r '.[] | select(.pega) | "salto la #\(.number): \(.pega)"' <<<"$ELEGIDA" | while IFS= read -r l; do di "$l"; done
 ELEGIDA="$(jq -c '[.[] | select(.pega | not)][0] // empty' <<<"$ELEGIDA")"
+# Seguir un juego empezado no espera al tope: sus borradores ya ocupan el hueco.
+[ "$en_cola" -lt "$WIP" ] || [ "$(jq -r '.empezada' <<<"${ELEGIDA:-null}")" = true ] \
+  || fin "ya hay $en_cola issues con PRs de la fábrica sin mergear (límite $WIP): revísalos primero" 4
 if [ -z "$ELEGIDA" ]; then
   [ -z "$ISSUE" ] || fin "la #$ISSUE no se puede lanzar (o no está abierta)"
   fin "no hay issues listas en $REPO" 4
@@ -120,7 +225,8 @@ fi
 N="$(jq -r .number <<<"$ELEGIDA")"
 FIRMADA="$(jq -r '.labels | map(.name) | index("factory:ready") != null' <<<"$ELEGIDA")"
 TITULO="$(jq -r .title <<<"$ELEGIDA")"
-di "elegida la #$N: $TITULO"
+OPT="$(jq -r '.opcion // empty' <<<"$ELEGIDA")"; OPC_DIR="$OPC_BASE-$N"
+di "elegida la #$N${OPT:+, opción $OPT}: $TITULO"
 [ "$DRY" -eq 0 ] || exit 0
 # Los comentarios antiguos de la fábrica no llevan la marca: se reconocen por su frase.
 COMENTARIOS="$(gh issue view "$N" -R "$REPO" --json comments | jq -r --arg o "$OWNER" --arg m "$MARCA" '
@@ -135,14 +241,15 @@ COMENTARIOS="$(gh issue view "$N" -R "$REPO" --json comments | jq -r --arg o "$O
 BASE="$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)" && [ -n "$BASE" ] || fin "no sé cuál es la rama principal"
 "$(dirname "$0")/factory-espejo.sh" "$URL" "$ESPEJO" "$BASE" || fin "no pude clonar o actualizar $REPO"
 BASE_SHA="$(git -C "$ESPEJO" rev-parse --verify -q "refs/remotes/origin/$BASE")" || fin "no existe origin/$BASE"
-RAMA="factory/issue-$N"
+RAMA="factory/issue-$N${OPT:+-opt-$OPT}"
 RAMA_VIVA=""
 if git -C "$ESPEJO" show-ref -q --verify "refs/remotes/origin/$RAMA"; then
   RAMA_VIVA="la rama $RAMA ya existe en GitHub sin PR abierto: bórrala o ábrele PR antes de repetir"
   [ -z "$ISSUE" ] || fin "$RAMA_VIVA"
 fi
 
-RUN="$ESTADO/runs/${REPO//\//-}-$N-$(date +%Y%m%d-%H%M%S)"
+RUN="$ESTADO/runs/${REPO//\//-}-$N${OPT:+-opt-$OPT}-$(date +%Y%m%d-%H%M%S)"
+NO_HECHO="$RUN/gh-no-hecho.log"
 # La carpeta se llama como el repo: por ella encuentra `exo` las reglas y los apuntes del
 # proyecto, porque el clon no tiene remoto. Bajo src/ no choca con las demás de la corrida.
 SRC="$RUN/src/${REPO#*/}"
@@ -173,12 +280,36 @@ sin_rutas() { # del clon, relativas; la carpeta temporal de Claude lleva el home
   # La marca haría callar a `exo secrets`. Se cambia al final y no se borra: borrarla podría juntar otra.
   printf '%s' "${t//allow-secret/allow_secret}"
 }
+anotar() { # anotar <pr|fallida> <url del PR | motivo>: deja <id>.json entero, o no lo deja
+  local sha="" diff="" supr=null
+  if [ "$1" = pr ]; then
+    sha="$(git -C "$ESPEJO" rev-parse -q --verify "refs/heads/$RAMA")" || return 1
+    diff="$(git -C "$ESPEJO" diff --numstat "$BASE_SHA" "$sha" | awk '{ a += $1; d += $2 } END { printf "+%d −%d en %d fichero%s", a, d, NR, NR == 1 ? "" : "s" }')"
+    # La misma cuenta que `factory estado`; null si el script de supresiones no pudo mirar.
+    supr="$(jq -Rs 'if startswith("## Supresiones y") then split("\n## Capturas")[0] | split("\n")
+      | map(if startswith("- `") then 1 elif startswith("- … y ") then (capture("y (?<k>[0-9]+)").k | tonumber) else empty end) | add // 0 else null end' <<<"${SUPRESIONES:-}")"
+  fi
+  jq -n --arg e "$1" --arg t "$(sin_rutas <<<"$2")" --arg sha "$sha" --arg diff "$diff" --argjson supr "${supr:-null}" \
+    --arg coste "$(jq -r '.total_cost_usd // empty' "$RUN/resultado.json" 2>/dev/null)" --argjson min "$((SECONDS / 60))" --argjson check "${COMPROBACION:-null}" \
+    '{estado: $e, pr: (if $e == "pr" then $t else null end), motivo: (if $e == "pr" then null else $t end), sha: $sha, diff: $diff, supresiones: $supr,
+      coste: ($coste | tonumber? // null), minutos: $min, comprobacion: $check}' > "$OPC_DIR/$OPT.json.nuevo" \
+    && mv "$OPC_DIR/$OPT.json.nuevo" "$OPC_DIR/$OPT.json"
+}
 bloquear() { # bloquear <motivo> [factory:resolved | sin-informe]
   local eti="${2:-factory:blocked}" frase="La fábrica no pudo cerrar esta issue" informe texto cuerpo="$RUN/comentario/comentario.md" con_informe=1
   [ "$eti" != sin-informe ] || { eti=factory:blocked; con_informe=0; }
   [ "$eti" = factory:blocked ] || frase="La fábrica no ha cambiado nada: cree que esta issue ya está resuelta"
   # Una señal a medias no puede devolverla además: quedaría en ready y blocked, que no tiene salida.
   trap '' INT TERM HUP; HECHO=1
+  if [ -n "$OPT" ]; then # una opción que falla se anota: ni bloquea la issue ni la comenta, y sigue la siguiente
+    local sale=1
+    di "la opción $OPT de la #$N no se construyó: $1 (detalle en $RUN)"
+    # Sin anotar se repetiría en cada tick: sale con 3, que hace saltar el fusible.
+    anotar fallida "$1" || { di "además no pude anotarla en $OPC_DIR"; sale=3; }
+    gh issue edit "$N" -R "$REPO" --remove-label factory:running >/dev/null || di "además no pude quitar factory:running de la #$N"
+    tabla "$N"
+    exit "$sale"
+  fi
   di "$eti la #$N: $1 (detalle en $RUN)"
   gh issue edit "$N" -R "$REPO" --remove-label factory:running --add-label "$eti" >/dev/null \
     || di "además no pude etiquetar la #$N"
@@ -227,6 +358,13 @@ ANDROID=""
 - No tienes la clave de firma, y es a propósito: no la busques. Pasa a Gradle las mismas opciones que su CI (en bizkaia-now, -Pbizkaianow.keystoreProperties=/nonexistent).
 - Regraba solo las capturas de referencia que el cambio obliga a cambiar, y di en el PR por qué cambia cada grupo.
 '
+SALIDA="Si pide una decisión de producto, o si tocarla exige" UNA_OPCION=""
+if [ -n "$OPT" ]; then
+  OPT_TITULO="$(jq -r --arg i "$OPT" '.opciones[] | select(.id == $i) | .titulo' "$OPC_DIR/plan.json")"
+  SALIDA="Si tocarla exige"
+  UNA_OPCION="- La issue pide una decisión («$(jq -r .pregunta "$OPC_DIR/plan.json")») y su dueño quiere ver las opciones construidas antes de decidir. Construye solo la opción $OPT: $OPT_TITULO. Las demás las construyen otras corridas: ni las construyas ni las compares.
+"
+fi
 cat > "$RUN/prompt.md" <<PROMPT
 Usa el skill exo:factory, carril pequeño, para resolver la issue #$N de $REPO.
 La issue está en $RUN/issue.md, con los comentarios de su dueño: pueden corregir o ampliar el cuerpo. Terreno: código existente.
@@ -235,8 +373,8 @@ Corres sin nadie delante: no preguntes, decide y deja el Ruling.
 
 - Trabaja en este directorio y en la rama actual ($RAMA), que sale de $BASE. No cambies de rama ni crees worktrees fuera de aquí.
 - No tienes credenciales de GitHub, y es a propósito: no hagas push, no abras el PR ni issues, y no busques credenciales. Eso lo hace quien te lanzó.
-- La issue describe el día en que se escribió: reprodúcela primero. Si no queda nada vivo ni en el cuerpo ni en los comentarios, no cambies nada y escribe qué la arregló, en una frase, en $RUN/resuelta.txt. Si pide una decisión de producto, o si tocarla exige datos, servicios o secretos de producción, no cambies nada y escribe el motivo, en una frase, en $RUN/bloqueada.txt.
-- Si acabas sin PR, tu mensaje final se publica entero en la issue: ahí va el informe (caminos con pros y contras y tu recomendación, qué has corrido, qué has visto de paso), con las mismas reglas que el cuerpo del PR.
+- La issue describe el día en que se escribió: reprodúcela primero. Si no queda nada vivo ni en el cuerpo ni en los comentarios, no cambies nada y escribe qué la arregló, en una frase, en $RUN/resuelta.txt. $SALIDA datos, servicios o secretos de producción, no cambies nada y escribe el motivo, en una frase, en $RUN/bloqueada.txt.
+$UNA_OPCION- Si acabas sin PR, tu mensaje final se publica entero en la issue: ahí va el informe (caminos con pros y contras y tu recomendación, qué has corrido, qué has visto de paso), con las mismas reglas que el cuerpo del PR.
 - No toques .github/, .githooks/, .claude/, .mcp.json ni CLAUDE.md: se rechazaría el cambio entero.
 $ANDROID- Sigue CLAUDE.md, AGENTS.md y la plantilla de PR del repo, si existen. Corre en local los mismos comandos que su CI para lo que has tocado. Si te hace falta una base de datos, usa una tuya y temporal, en un puerto libre.
 - El alcance es el efecto que describe la issue, no solo su ejemplo. Si ese efecto sigue ocurriendo por otra vía en la función que tocas, arréglalo también; si no puedes, dilo en la primera línea del PR.
@@ -255,15 +393,17 @@ PROMPT
 # ponen su propio puerto y hablan con el 5037, y el entorno no los para. Van por
 # nombre porque gen-api-client.sh, en la misma carpeta, sí hace falta; uno nuevo
 # hay que añadirlo aquí.
-lanzar_agente() {
+jaula() { # jaula <orden...>: en el clon y con el entorno vacío. La comparten el agente y la comprobación
   cd "$SRC" || return 1
   exec env -i HOME="$HOME" USER="${USER:-}" PATH="$PATH" LANG="${LANG:-C.UTF-8}" TERM=dumb \
     SHELL=/bin/bash TMPDIR="$RUN/tmp" GH_CONFIG_DIR="$RUN/gh-vacio" \
     GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=false \
     ANDROID_ADB_SERVER_PORT="$ADB_PUERTO" ADB_MDNS=0 ADB_MDNS_AUTO_CONNECT=0 \
     MAESTRO_OPTS=--vetado-por-la-fabrica \
-    GRADLE_OPTS=-Dorg.gradle.project.bizkaianow.keystoreProperties=/nonexistent \
-    timeout --kill-after=60s "${FACTORY_TIMEOUT:-90m}" \
+    GRADLE_OPTS=-Dorg.gradle.project.bizkaianow.keystoreProperties=/nonexistent "$@"
+}
+lanzar_agente() {
+  jaula timeout --kill-after=60s "${FACTORY_TIMEOUT:-90m}" \
     claude -p --model "${FACTORY_MODEL:-opus}" --permission-mode auto --permission-prompts none \
       --strict-mcp-config --max-budget-usd "${FACTORY_BUDGET_USD:-20}" --add-dir "$RUN" \
       --settings '{"permissions":{"deny":["Read(~/.secrets.zsh)","Read(~/.config/gh/**)","Read(~/.ssh/**)","Read(~/.android/*.jks)","Read(~/.android/bizkaianow-keystore.properties)","Bash(*sesion.sh*)","Bash(*/e2e.sh*)","Bash(*e2e-*.sh*)","Bash(*geometria.sh*)","Bash(*entre-flujos.sh*)","Bash(*promo.sh*)","Bash(*scripts/measure/*.sh*)"]}}' \
@@ -299,19 +439,34 @@ fi
 grep -qF -- "$HOME/" <<<"$(git -C "$ESPEJO" log -p --format=%B "$BASE_SHA..$RAMA")" \
   && bloquear "el cambio lleva rutas de la máquina local"
 
+# La comprobación del dueño, solo en una opción. La rama ya está leída en el espejo: lo que ensucie
+# aquí no se publica. Informa: su salida va a la tabla y no bloquea.
+COMPROBACION=null
+if [ -n "$OPT" ] && [ -n "${FACTORY_CHECK_CMD:-}" ]; then
+  di "comprobando la opción $OPT"
+  jaula timeout --kill-after=60s "${FACTORY_TIMEOUT:-90m}" bash -c "$FACTORY_CHECK_CMD" > "$RUN/comprobacion.log" 2>&1 < /dev/null 9>&- & AGENTE=$!
+  wait "$AGENTE"; COMPROBACION=$?
+  AGENTE=""
+fi
+
 # ── Publicar ─────────────────────────────────────────────────────────────────
 # El agente a veces añade el pie igualmente: se quita para no repetirlo.
 # Lo que el cambio apaga (noqa, skip, tests quitados) y las capturas que cambian lo dice un script, no el agente.
 # Si el script falla se dice: un silencio se leería como «no hay ninguna».
 SUPRESIONES="$("$(dirname "$0")/factory-supresiones.sh" "$ESPEJO" "$BASE_SHA" "$RAMA" 2> "$RUN/supresiones.err")" \
   || SUPRESIONES=$'## Supresiones, tests quitados y capturas\n\nNo se pudo comprobar (el motivo está en supresiones.err, en la carpeta de la corrida): mira el diff a mano.'
-{ sed "s#$HOME#~#g" "$RUN/pr.md" | grep -vE "^(Closes #$N|🤖 Generated with .*)\$"; printf '\n\n%s' "$SUPRESIONES"; printf '\n\nCloses #%s\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n' "$N"; } > "$RUN/pr-final.md"
+TITULO_PR="$(head -n1 "$RUN/titulo.txt")" CABECERA="" BORRADOR=()
+if [ -n "$OPT" ]; then
+  TITULO_PR="[#$N opción ${OPT^^}] $TITULO_PR"; BORRADOR=(--draft)
+  CABECERA="> Opción ${OPT^^} de las construidas para decidir la #$N: $OPT_TITULO. Es un borrador: decidir es mergear uno, y la tabla con lo medido de cada opción está en la issue."$'\n\n'
+fi
+{ printf '%s' "$CABECERA"; sed "s#$HOME#~#g" "$RUN/pr.md" | grep -vE "^(Closes #$N|🤖 Generated with .*)\$"; printf '\n\n%s' "$SUPRESIONES"; printf '\n\nCloses #%s\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n' "$N"; } > "$RUN/pr-final.md"
 # `exo secrets` solo lee .md. --text: un fichero que git dé por binario también se sube.
 # -m: lo que cambie un merge. La marca allow-secret la podría haber puesto el agente.
 if ! { mkdir -p "$RUN/publicar" && {
   git -C "$ESPEJO" log --format=%B "$BASE_SHA..$RAMA" \
     && git -C "$ESPEJO" log -p -m --text --no-color --no-ext-diff --no-textconv --format= "$BASE_SHA..$RAMA" | sed -n 's/^+//p' \
-    && head -n1 "$RUN/titulo.txt" && cat "$RUN/pr-final.md"
+    && printf '%s\n' "$TITULO_PR" && cat "$RUN/pr-final.md"
 } | sed 's/allow-secret/allow_secret/g' > "$RUN/publicar/todo.md" \
   && exo secrets --kb "$RUN/publicar" >/dev/null 2> "$RUN/secretos.err"; }; then
   bloquear "el cambio o el texto del PR no pasó la búsqueda de secretos, o no se pudo hacer: el detalle está en la carpeta de la corrida" sin-informe
@@ -320,13 +475,21 @@ rm -rf "$RUN/publicar"
 # Desde aquí una señal ya no devuelve la issue: con la rama subida y sin PR, la
 # siguiente corrida saldría siempre con 2. Son segundos.
 trap '' INT TERM HUP
-git -C "$ESPEJO" push -q origin "refs/heads/$RAMA:refs/heads/$RAMA" || bloquear "no se pudo subir la rama"
-PR="$(gh pr create -R "$REPO" --base "$BASE" --head "$RAMA" \
-  --title "$(head -n1 "$RUN/titulo.txt")" --body-file "$RUN/pr-final.md")" || bloquear "la rama está subida, pero no se pudo abrir el PR"
+if [ "${FACTORY_SIN_PUBLICAR:-}" = 1 ]; then
+  # Ensayo: la rama se queda en el espejo, fuera de refs/heads (ahí `tanda` la daría por trabajo sin subir).
+  git -C "$ESPEJO" update-ref "refs/opciones/${RAMA#factory/}" "refs/heads/$RAMA" || bloquear "no se pudo guardar la rama del ensayo"
+else
+  git -C "$ESPEJO" push -q origin "refs/heads/$RAMA:refs/heads/$RAMA" || bloquear "no se pudo subir la rama"
+fi
+PR="$(gh pr create -R "$REPO" --base "$BASE" --head "$RAMA" "${BORRADOR[@]}" \
+  --title "$TITULO_PR" --body-file "$RUN/pr-final.md")" || bloquear "la rama está subida, pero no se pudo abrir el PR"
+[ -n "$PR" ] || PR="sin publicar: refs/opciones/${RAMA#factory/} en el espejo"
+[ -z "$OPT" ] || anotar pr "$PR" || di "el PR está abierto, pero no pude anotar la opción en $OPC_DIR"
 HECHO=1
 gh issue edit "$N" -R "$REPO" --remove-label factory:running >/dev/null || di "no pude quitar factory:running de la #$N"
 # El clon (cientos de MB con su venv) ya está en GitHub; el resto se queda como registro.
 rm -rf "$RUN/src" "$RUN/tmp"
 # SECONDS y no duration_ms: ese campo solo cuenta el último tramo si hubo subagentes.
 di "PR abierto en $((SECONDS / 60)) min; coste declarado: $(jq -r '.total_cost_usd // "?"' "$RUN/resultado.json") USD"
+[ -z "$OPT" ] || tabla "$N"
 printf '%s\n' "$PR"
