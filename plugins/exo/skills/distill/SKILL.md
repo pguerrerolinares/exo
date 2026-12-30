@@ -51,9 +51,29 @@ paso de este procedimiento depende ya de `kbx`.
 Todos los comandos de las secciones siguientes usan `$KB_ROOT` y `$EXO_BIN`
 — ninguna ruta literal, y ningún `$KBX_BIN`.
 
+### Antes de nada — ramas de sesiones cloud
+
+`/document` sube desde la nube a una rama `claude/*` de la KB y nadie más la lleva a
+la principal. Con el árbol limpio y en la rama principal:
+
+    git -C $KB_ROOT fetch origin
+    git -C $KB_ROOT for-each-ref --no-merged HEAD --sort=committerdate \
+      --format='%(committerdate:short) %(refname:short)' refs/remotes/origin/claude/
+
+Por cada una, de la más vieja a la más nueva: mira `git diff HEAD...<rama>` y, si
+solo trae notas, `git merge --no-edit <rama>`. Un conflicto por dos entradas al
+final de la misma bitácora se resuelve conservando las dos; en un canon, decide con
+el texto de ambas y, ante la duda, `git merge --abort` y pregunta al dueño de la KB. El
+merge no pasa por el pre-commit: después corre `$EXO_BIN budget`.
+
+En el resumen: cuántas había, cuántas entraron y la más antigua sin mergear. **Si
+alguna pasa de 14 días, dilo como fallo:** este flujo depende de que la pasada sea
+semanal, y toca automatizar el merge. No borres las ramas remotas: hasta que el
+dueño haga push de la principal son la única copia fuera de esta máquina.
+
 ### Primero — sidecars `.distill/*-moved.md` pendientes
 
-Primer paso de cada pasada, antes de rotar: `ls $KB_ROOT/.distill/*-moved.md`.
+Tras las ramas cloud y antes de rotar: `ls $KB_ROOT/.distill/*-moved.md`.
 Los deja el auto-distill de `/document` (formato en
 `plugins/exo/skills/document/auto-distill.md`), que commitea directo en la rama
 principal; el padre de `/document` aplica el sidecar, y los que quedan son los

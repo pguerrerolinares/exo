@@ -376,6 +376,14 @@ orden, está en [`instalar-con-agente.md`](instalar-con-agente.md) (paso 4).
    en `register.ts`): si no lo hace, el comando no tiene efecto. Tras
    usarla, comprueba que el aviso desaparece.
 
+### Sesiones cloud
+
+Para usar exo en Claude Code en la web (contenedor efímero, sin modelo de embeddings,
+con push desde `/document`): `docs/cloud.md`. El índice solo de texto,
+`[embeddings] enabled = false` en `config.toml`, vale también en local: `exo index`
+no carga el modelo y la búsqueda híbrida sirve texto con aviso. Al volver a activarlo,
+el siguiente `exo index` calcula los vectores que falten.
+
 ### Captura automática
 
 Con el plugin instalado y una KB configurada, toda sesión con trabajo (al menos

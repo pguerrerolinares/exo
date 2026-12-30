@@ -32,7 +32,11 @@ campo es `path`, nunca `ruta`. `exo targets` sigue sirviendo para ver headings s
 body mientras exista. Degradación con
 aviso visible: si el engine falla, cae a búsqueda por texto y añade una línea
 al resumen final (`<engine> unavailable → fallback`) — nunca bloquees el
-cierre por esto.
+cierre por esto. Sin índice (`DB no encontrada`) fallan `search`, `recall
+--query`, `targets` y también `exo write`: elige la nota con el `Mapa de la KB`
+y `Grep` sobre la raíz de la KB, y escribe con `Edit`/`Write` sobre el fichero
+(bitácora: bloque al final con su cabecera; nota nueva: `permalink`, `title`,
+`type`, `tags` y `tier` a mano). El pre-commit sigue validando.
 
 Regla de oro (tabla destino completa en `routing.md`): **canon como
 delta, bitácora como append, nota nueva casi nunca.** Avance de proyecto
@@ -119,9 +123,23 @@ wikilinks `[[...]]` — reusa el exacto al enlazar.
 Commitea SOLO los ficheros que esta invocación escribió o editó — nunca
 `git add -A`. Las rutas salen del campo `absolute_path` de cada envelope de
 `exo write` y de los `Edit` que hiciste; exo **no commitea**, a propósito.
-`git -C <repo>` (nunca `cd`). NUNCA push. Mensaje: `docs(kb): documenta
+`git -C <repo>` (nunca `cd`). NUNCA push, salvo en una sesión cloud (abajo). Mensaje: `docs(kb): documenta
 <resumen corto>`. Ante `.git/index.lock`: espera ~2s, reintenta una vez; si
 sigue bloqueado, reporta para commit manual — no fuerces borrando el lock.
+
+**Sesión cloud (`CLAUDE_CODE_REMOTE=true`): lo que no se sube se pierde** con el
+contenedor. Con el script `../../scripts/kb-nube.sh` (relativo al directorio de
+este skill):
+
+1. Antes del commit, `kb-nube.sh prepara <kb>`: instala el gate de pre-commit,
+   trae el historial completo y, si la KB está en su rama por defecto, crea una
+   `claude/kb-*`. Si falla, no commitees: di qué falló.
+2. Tras el commit, `kb-nube.sh sube <kb>`: push a la rama actual. Se niega si falta
+   el gate o la rama es la principal. Un rechazo no se rodea: ni `--force`, ni
+   `git push` a mano, ni a `main`. Dilo en el resumen: la nota sigue solo en el
+   contenedor.
+
+En el resumen va la rama subida. La lleva a `main` la siguiente pasada de `/distill`.
 
 Si el gate mordió, el cuerpo del commit lleva un trailer por nota (una línea
 cada una): `Gate: <ruta> bytes=<N> limit=<techo> routed=bitacora`. `<ruta>` va
@@ -139,6 +157,9 @@ detalle en la bitácora y deja la poda o la partición a
 `/distill`. Un commit sin hacer se arregla en un minuto; una nota mutilada, no.
 
 ## Paso 5 · Auto-distill (solo si el gate mordió)
+
+**En una sesión cloud, sáltalo:** aterriza en la rama principal local, que muere con
+el contenedor. El trailer `Gate:` viaja en la rama subida y lo recoge `/distill`.
 
 Tras el commit, y solo si el gate mordió en alguna nota: lanza un subagente
 (`model: sonnet`, contexto limpio) con el brief de `auto-distill.md` y **espéralo**

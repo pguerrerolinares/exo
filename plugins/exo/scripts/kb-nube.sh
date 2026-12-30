@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# La KB en una sesión cloud (contenedor efímero): `/document` lo llama antes del
+# commit (`prepara`) y después (`sube`). Fuera de la nube no hace nada y sale con 3.
+#
+# Uso: kb-nube.sh prepara|sube <kb>
+#
+# `.git/hooks`, el historial completo y la rama no viajan con el clon, y no está
+# documentado que lo que deje ahí el setup script sobreviva a la caché del
+# entorno. Por eso se comprueban aquí, justo antes de usarlos.
+set -uo pipefail
+AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
+GATE="$AQUI/kb-precommit.sh"
+
+di() { echo "kb-nube: $*" >&2; }
+muere() { di "$*"; exit 1; }
+
+[ $# -eq 2 ] || { di "uso: kb-nube.sh prepara|sube <kb>"; exit 2; }
+ACCION="$1"
+KB="$2"
+[ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || { di "no es una sesión cloud: nada que hacer"; exit 3; }
+git -C "$KB" rev-parse --show-toplevel >/dev/null 2>&1 || muere "$KB no es un repo git"
+
+# Respeta core.hooksPath; relativa a la raíz del repo si git la da relativa.
+ruta_hook() {
+  local h
+  h="$(git -C "$KB" rev-parse --git-path hooks/pre-commit)" || return 1
+  case "$h" in /*) ;; *) h="$KB/$h" ;; esac
+  printf '%s\n' "$h"
+}
+
+es_nuestro() {
+  if [ -L "$1" ]; then
+    [ "$(basename "$(readlink "$1")")" = "kb-precommit.sh" ]
+  else
+    grep -q 'kb-precommit\.sh' "$1" 2>/dev/null
+  fi
+}
+
+gate_vivo() {
+  local h
+  h="$(ruta_hook)" || return 1
+  [ -x "$h" ] && es_nuestro "$h"
+}
+
+protegida() {
+  case "$1" in ""|main|master) return 0 ;; esac
+  [ "refs/remotes/origin/$1" = "$(git -C "$KB" symbolic-ref -q refs/remotes/origin/HEAD)" ]
+}
+
+prepara() {
+  local h rama
+  h="$(ruta_hook)" || muere "no resuelvo la ruta del pre-commit"
+  if [ -e "$h" ] || [ -L "$h" ]; then
+    es_nuestro "$h" || muere "ya hay un pre-commit que no es el gate de la KB: $h"
+  fi
+  if ! gate_vivo; then
+    [ -x "$GATE" ] || muere "falta el gate: $GATE"
+    mkdir -p "$(dirname "$h")" && rm -f "$h" || muere "no puedo escribir $h"
+    printf '#!/usr/bin/env bash\n# Gate de la KB en una sesión cloud (kb-nube.sh).\nexec bash %q "$@"\n' "$GATE" >"$h" \
+      && chmod +x "$h" || muere "no puedo escribir $h"
+    di "gate de pre-commit instalado"
+  fi
+  # Con historial shallow el trinquete se abstiene y sale con 0.
+  if [ "$(git -C "$KB" rev-parse --is-shallow-repository)" = "true" ]; then
+    git -C "$KB" fetch -q --unshallow origin >&2 \
+      || di "aviso: no pude traer el historial completo; el trinquete se abstendrá"
+  fi
+  rama="$(git -C "$KB" branch --show-current)"
+  if protegida "$rama"; then
+    rama="claude/kb-$(date -u +%Y%m%d-%H%M%S)"
+    git -C "$KB" switch -q -c "$rama" || muere "no pude crear la rama $rama"
+    di "rama nueva: $rama"
+  fi
+  echo "$rama"
+}
+
+sube() {
+  local rama
+  gate_vivo || muere "gate de pre-commit ausente o no ejecutable: push BLOQUEADO (corre antes «prepara» y revisa los commits hechos sin él)"
+  rama="$(git -C "$KB" branch --show-current)"
+  protegida "$rama" && muere "no subo a «${rama:-HEAD suelto}»: la KB se sube desde una rama de sesión"
+  git -C "$KB" push -q -u origin "HEAD:refs/heads/$rama" >&2 \
+    || muere "push rechazado; los commits siguen SOLO en este contenedor"
+  echo "$rama"
+}
+
+case "$ACCION" in
+  prepara) prepara ;;
+  sube) sube ;;
+  *) di "acción desconocida: $ACCION"; exit 2 ;;
+esac
