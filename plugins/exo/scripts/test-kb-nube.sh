@@ -92,11 +92,26 @@ corre prepara "$TMP/kb"
 ok "prepara en main: crea rama claude/kb-*" contiene claude/kb-
 ok "main de origin intacto" test "$(remoto main)" = "$MAIN"
 
+# El pre-push frena un push a mano a la principal, se nombre como se nombre.
+commit "$TMP/kb" amano
+empuja() { OUT="$(git -C "$TMP/kb" push origin "$@" 2>&1)"; RC=$?; }
+empuja HEAD:main
+ok "pre-push: main bloqueada" test "$RC" -ne 0 -a "$(remoto main)" = "$MAIN"
+ok "pre-push: dice por qué" contiene "rama principal de la KB"
+empuja HEAD:refs/heads/claude/a-mano HEAD:main
+ok "pre-push: main entre varias refs, no sube ninguna" test "$RC" -ne 0 -a -z "$(remoto claude/a-mano)"
+empuja HEAD:refs/heads/claude/a-mano
+ok "pre-push: otra rama pasa" test "$RC" -eq 0 -a -n "$(remoto claude/a-mano)"
+
 git -C "$TMP/origin.git" branch trunk main
 git -C "$TMP/origin.git" symbolic-ref HEAD refs/heads/trunk
 clona
 "$SCRIPT" >/dev/null 2>&1
 corre prepara "$TMP/kb"
+TRUNK="$(remoto trunk)"
+commit "$TMP/kb" amano
+empuja HEAD:trunk
+ok "pre-push: rama por defecto con otro nombre, bloqueada" test "$RC" -ne 0 -a "$(remoto trunk)" = "$TRUNK"
 git -C "$TMP/kb" switch -q trunk
 corre sube "$TMP/kb"
 ok "rama por defecto con otro nombre: bloqueado" test "$RC" -eq 1
@@ -118,6 +133,13 @@ mkdir -p "$TMP/kb/.git/hooks"
 printf '#!/bin/sh\necho ajeno\n' >"$TMP/kb/.git/hooks/pre-commit"
 corre prepara "$TMP/kb"
 ok "pre-commit ajeno: no lo pisa" test "$RC" -eq 1 -a "$(tail -1 "$TMP/kb/.git/hooks/pre-commit")" = "echo ajeno"
+
+clona
+mkdir -p "$TMP/kb/.git/hooks"
+printf '#!/bin/sh\necho ajeno\n' >"$TMP/kb/.git/hooks/pre-push"
+corre prepara "$TMP/kb"
+ok "pre-push ajeno: no lo pisa, avisa y sigue" test "$RC" -eq 0 -a "$(tail -1 "$TMP/kb/.git/hooks/pre-push")" = "echo ajeno"
+ok "pre-push ajeno: lo dice" contiene "pre-push ajeno"
 
 printf '\n%s PASS, %s FAIL\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -21,9 +21,9 @@ KB="$2"
 git -C "$KB" rev-parse --show-toplevel >/dev/null 2>&1 || muere "$KB no es un repo git"
 
 # Respeta core.hooksPath; relativa a la raíz del repo si git la da relativa.
-ruta_hook() {
+ruta_hook() { # <nombre del hook>
   local h
-  h="$(git -C "$KB" rev-parse --git-path hooks/pre-commit)" || return 1
+  h="$(git -C "$KB" rev-parse --git-path "hooks/$1")" || return 1
   case "$h" in /*) ;; *) h="$KB/$h" ;; esac
   printf '%s\n' "$h"
 }
@@ -38,7 +38,7 @@ es_nuestro() {
 
 gate_vivo() {
   local h
-  h="$(ruta_hook)" || return 1
+  h="$(ruta_hook pre-commit)" || return 1
   [ -x "$h" ] && es_nuestro "$h"
 }
 
@@ -47,9 +47,36 @@ protegida() {
   [ "refs/remotes/origin/$1" = "$(git -C "$KB" symbolic-ref -q refs/remotes/origin/HEAD)" ]
 }
 
+# Red contra un `git push` a mano a la rama principal: sin protección de rama en GitHub
+# (y la sesión sube con el usuario del dueño) nada más lo frena. No es una barrera:
+# `--no-verify` se lo salta. Un pre-push ajeno se respeta, y se avisa.
+instala_prepush() {
+  local h marca='exo: pre-push de kb-nube.sh'
+  h="$(ruta_hook pre-push)" || { di "aviso: no resuelvo la ruta del pre-push"; return; }
+  if { [ -e "$h" ] || [ -L "$h" ]; } && ! grep -qF "$marca" "$h" 2>/dev/null; then
+    di "aviso: ya hay un pre-push ajeno ($h); un push a mano a la principal no se frena"
+    return
+  fi
+  if ! { printf '#!/usr/bin/env bash\n# %s\n' "$marca" && cat <<'HOOK'
+principal="$(git symbolic-ref -q "refs/remotes/$1/HEAD")"
+principal="${principal#"refs/remotes/$1/"}"
+while read -r _ _ destino _; do
+  case "$destino" in
+    refs/heads/main|refs/heads/master|"refs/heads/${principal:-main}")
+      echo "pre-push: BLOQUEADO, «${destino#refs/heads/}» es la rama principal de la KB; desde la nube sube la rama de la sesión con kb-nube.sh" >&2
+      exit 1 ;;
+  esac
+done
+exit 0
+HOOK
+  } >"$h" || ! chmod +x "$h"; then
+    di "aviso: no pude escribir $h"
+  fi
+}
+
 prepara() {
   local h rama
-  h="$(ruta_hook)" || muere "no resuelvo la ruta del pre-commit"
+  h="$(ruta_hook pre-commit)" || muere "no resuelvo la ruta del pre-commit"
   if [ -e "$h" ] || [ -L "$h" ]; then
     es_nuestro "$h" || muere "ya hay un pre-commit que no es el gate de la KB: $h"
   fi
@@ -62,6 +89,7 @@ prepara() {
     fi
     di "gate de pre-commit instalado"
   fi
+  instala_prepush
   # Con historial shallow el trinquete se abstiene y sale con 0.
   if [ "$(git -C "$KB" rev-parse --is-shallow-repository)" = "true" ]; then
     git -C "$KB" fetch -q --unshallow origin >&2 \
