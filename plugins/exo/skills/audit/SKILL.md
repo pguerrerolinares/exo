@@ -30,10 +30,13 @@ scratchpad.
   transcript. Búscalo por directorio de trabajo, no por el nombre de la
   carpeta, que sale de donde arrancó la sesión:
   ```
-  grep -rlE --include='*.jsonl' '"cwd":"[^"]*/<carpeta de la corrida o worktree>[/"]' ~/.claude/projects
+  patron='"cwd":"[^"]*/<carpeta de la corrida o worktree>[/"]'
+  if command -v rg >/dev/null; then rg -uuu -l -g '*.jsonl' "$patron" ~/.claude/projects
+  else grep -rlE --include='*.jsonl' "$patron" ~/.claude/projects; fi
   python3 -I <directorio base de este skill>/scripts/transcript <fichero> [máximo por bloque]
   ```
-  Si solo tienes la rama, busca `'"gitBranch":"<rama>"'`.
+  `rg` es más rápido con muchos GB; `-uuu` evita que se salte ficheros ocultos,
+  ignorados o binarios. Si solo tienes la rama, el patrón es `'"gitBranch":"<rama>"'`.
   `subagents/agent-*.meta.json` dice qué papel tenía cada subagente.
 - **El commit que juzgas**: apunta su sha. Si el PR se movió después de la
   corrida, separa lo que entregó la corrida de lo que vino luego.

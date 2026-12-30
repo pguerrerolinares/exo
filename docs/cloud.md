@@ -59,8 +59,9 @@ hasta la primera parada. Por eso el script deja esa instrucción en `~/.claude/C
 es una petición al agente, no una garantía. Un hook `SessionStart` en el repo no sirve
 aquí, porque las sesiones con varios repos no cargan los hooks de ninguno.
 
-Comprueba la primera sesión con `exo doctor`. Este montaje aún no se ha probado en una
-sesión cloud real.
+Comprueba la primera sesión con `exo doctor`: el único aviso propio de la nube es el gate
+de pre-commit, que instala `/document`. Probado en una sesión cloud real el 2026-12-30: el
+plugin de la cuenta carga skills y hooks, y el mapa de la KB llega al arrancar.
 
 ## Qué cambia respecto a local
 
@@ -78,12 +79,17 @@ sesión cloud real.
 - **Captura apagada.** Escribe tras media hora ociosa o al cerrar la sesión, y la VM se
   pausa a los pocos minutos: a menudo no llegaría.
 
-## Protege la rama principal
+## Que nada suba a la rama principal
 
 El proxy de git de la plataforma
 [no limita a qué ramas se hace push](https://code.claude.com/docs/en/cloud-environments.md).
-`kb-nube.sh` se niega a subir a la principal, pero eso no frena un `git push` a mano:
-para garantizarlo hace falta una regla de protección de rama en GitHub.
+`kb-nube.sh` se niega a subir a la principal e instala un `pre-push` que frena un
+`git push` a mano. Son redes contra despistes, no una barrera: el hook existe solo desde
+que `/document` prepara la KB, y `--no-verify` se lo salta.
+
+Una regla de protección de rama en GitHub tampoco lo garantiza si trabajas tú solo: la
+sesión sube con tu usuario, así que eximirte a ti la exime a ella, y no eximir a nadie
+te obliga a pasar tus propias subidas por un PR. En repos privados pide GitHub Pro.
 
 No configures tu email de git en el entorno: la plataforma firma los commits como
 `noreply@anthropic.com` y da por no verificables los de otro autor. exo solo lo usa
