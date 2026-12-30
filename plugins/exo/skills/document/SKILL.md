@@ -136,7 +136,8 @@ este skill):
    trae el historial completo y, si la KB está en su rama por defecto, crea una
    `claude/kb-*`. Si falla, no commitees: di qué falló.
 2. Tras el commit, `kb-nube.sh sube <kb>`: push a la rama actual. Se niega si falta
-   el gate o la rama es la principal. Un rechazo no se rodea: ni `--force`, ni
+   el gate o la rama es la principal, y falla si queda algo sin commitear o no hay
+   commits nuevos: arregla lo que nombre, commitea y repite. Un rechazo no se rodea: ni `--force`, ni
    `git push` a mano, ni a `main`. Dilo en el resumen: la nota sigue solo en el
    contenedor.
 

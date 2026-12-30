@@ -76,13 +76,28 @@ prepara() {
   echo "$rama"
 }
 
+# Falla también si queda algo sin commitear (el gate rechazó la nota) o no hay nada
+# nuevo: un 0 aquí significa que toda la KB del contenedor está en origin.
 sube() {
-  local rama
+  local rama nuevos pendientes remotos sha
   gate_vivo || muere "gate de pre-commit ausente o no ejecutable: push BLOQUEADO (corre antes «prepara» y revisa los commits hechos sin él)"
   rama="$(git -C "$KB" branch --show-current)"
   protegida "$rama" && muere "no subo a «${rama:-HEAD suelto}»: la KB se sube desde una rama de sesión"
+  pendientes="$(git -C "$KB" -c core.quotePath=false status --porcelain)" \
+    || muere "no puedo leer el estado de $KB"
+  # Se pregunta a origin: un clon de una sola rama no guarda ref de las demás.
+  remotos="$(git -C "$KB" ls-remote --heads origin)" || muere "no puedo leer las ramas de origin"
+  nuevos="$(while read -r sha _; do
+      if git -C "$KB" cat-file -e "$sha^{commit}" 2>/dev/null; then echo "^$sha"; fi
+    done <<<"$remotos" | git -C "$KB" rev-list --count --stdin HEAD --not --remotes=origin)" \
+    || muere "no puedo contar los commits nuevos"
+  [ -z "$pendientes" ] || di "sin commitear:
+$pendientes"
+  [ "$nuevos" -gt 0 ] || muere "NADA SUBIDO: no hay commits nuevos en «$rama» (¿el gate rechazó el commit?)"
   git -C "$KB" push -q -u origin "HEAD:refs/heads/$rama" >&2 \
     || muere "push rechazado; los commits siguen SOLO en este contenedor"
+  [ -z "$pendientes" ] \
+    || muere "subidos los commits de «$rama», pero lo de arriba sigue SOLO en este contenedor"
   echo "$rama"
 }
 

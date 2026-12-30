@@ -52,6 +52,33 @@ corre sube "$TMP/kb"
 ok "sube: rc 0" test "$RC" -eq 0
 ok "sube: la rama llega a origin" test "$(remoto claude/s1)" = "$(git -C "$TMP/kb" rev-parse HEAD)"
 
+# Lo que el gate rechaza se queda sin commitear: `sube` no puede darlo por subido.
+git -C "$TMP/kb" switch -q -c claude/s2
+echo x >"$TMP/kb/rechazada.md"
+git -C "$TMP/kb" add rechazada.md
+corre sube "$TMP/kb"
+ok "sin commit nuevo: falla" test "$RC" -eq 1
+ok "sin commit nuevo: nombra lo pendiente" contiene rechazada.md
+ok "sin commit nuevo: no crea la rama en origin" test -z "$(remoto claude/s2)"
+commit "$TMP/kb" otra
+echo y >"$TMP/kb/suelta.md"
+corre sube "$TMP/kb"
+ok "commit nuevo y algo pendiente: sube lo commiteado" test "$(remoto claude/s2)" = "$(git -C "$TMP/kb" rev-parse HEAD)"
+ok "commit nuevo y algo pendiente: falla" test "$RC" -eq 1
+ok "commit nuevo y algo pendiente: lo nombra" contiene suelta.md
+rm "$TMP/kb/suelta.md"
+corre sube "$TMP/kb"
+ok "ya subido: falla y dice que no hay nada nuevo" test "$RC" -eq 1
+# Otra sesión sube a una rama que este clon no conoce: no estorba.
+git clone -q "file://$TMP/origin.git" "$TMP/tercero"
+git -C "$TMP/tercero" switch -q -c zz-ajena
+commit "$TMP/tercero" ajeno
+git -C "$TMP/tercero" push -q -u origin zz-ajena
+commit "$TMP/kb" mas
+corre sube "$TMP/kb"
+ok "rama ajena desconocida en origin: sube igual" test "$RC" -eq 0 -a "$(remoto claude/s2)" = "$(git -C "$TMP/kb" rev-parse HEAD)"
+git -C "$TMP/kb" switch -q claude/s1
+
 chmod -x "$TMP/kb/.git/hooks/pre-commit"
 corre sube "$TMP/kb"
 ok "gate sin bit de ejecución: bloqueado" test "$RC" -eq 1
