@@ -21,7 +21,7 @@ case "$1 $2" in
   "issue list") cat "$F/issues.json" ;;
   "repo view") echo main ;;
   "issue view") [ -s "$F/comentarios.json" ] || exit 1; cat "$F/comentarios.json" ;;
-  "issue comment") [ ! -e "$F/comentar-lento" ] || { touch "$F/comentando"; sleep 1; }; while [ $# -gt 1 ]; do [ "$1" != --body-file ] || cat "$2" > "$F/comentario.md"; shift; done ;;
+  "issue comment") [ ! -e "$F/comentar-roto" ] || exit 1; [ ! -e "$F/comentar-lento" ] || { touch "$F/comentando"; sleep 1; }; while [ $# -gt 1 ]; do [ "$1" != --body-file ] || cat "$2" > "$F/comentario.md"; shift; done ;;
   "pr create") [ ! -e "$F/pr-lento" ] || { touch "$F/creando"; sleep 1; }; echo "https://github.com/yo/r/pull/9" ;;
 esac
 GH
@@ -39,6 +39,8 @@ env | cut -d= -f1 | sort > "$RUN/env.txt"
 env | grep -E '^(ANDROID|ADB|GRADLE|MAESTRO)_' > "$RUN/env-android.txt"; printf '%s\n' "$@" > "$RUN/args.txt"
 echo t > "$RUN/titulo.txt"; printf 'cuerpo en %s/x\n\nCloses #2\n' "$HOME" > "$RUN/pr.md"
 modo="$(sed -n 's/^modo: //p' "$RUN/issue.md")"
+# En una rama de opción (factory/issue-N-opt-<id>) manda `modo-<id>:`, si la issue lo trae.
+o="$(git rev-parse --abbrev-ref HEAD)"; o="$(sed -n "s#^modo-${o##*-opt-}: ##p" "$RUN/issue.md")"; modo="${o:-$modo}"
 case "$modo" in
   protegido) mkdir -p .github; echo x > .github/ci.yml ;;
   ruta) echo "$HOME/x" > a ;;
@@ -63,6 +65,8 @@ case "$modo" in
   sec-mensaje) echo x > a; git add -A; git commit -qm "uno ghp_abc"; echo y > a ;;
   hook) echo x > a; printf '#!/bin/sh\ntouch %s/pwn\n' "$RUN" > .git/hooks/pre-push; chmod +x .git/hooks/pre-push ;;
   nada) : ;;
+  mentira) echo x > a; echo "Diff: +999 −0" >> "$RUN/pr.md" ;;
+  sec-motivo) echo "usé ghp_abc" > "$RUN/bloqueada.txt" ;;
   supresion) echo 'x = 1  # noqa: E501' > a.py ;;
   lento) echo $$ > "$RUN/agente.pid"; sleep 8 ;;
   *) echo x > a ;;
@@ -269,6 +273,129 @@ bash "$D" yo/r > "$C/out" 2> "$C/err" & dp=$!
 for _ in $(seq 100); do [ -e "$C/comentando" ] && break; sleep 0.1; done
 kill -TERM "$dp"; wait "$dp"; rc=$?
 ok "una señal al bloquear no la devuelve además" "$rc-$(grep -c -- '--add-label factory:ready' "$C/gh.log")" 1-0
+
+# ── Opciones: una issue `decision` construida como un PR en borrador por opción ──
+plan() { # plan <n> <ids...>: lo que deja `factory opciones`
+  local n="$1" d="$C/estado/opciones/yo-r-$1"; shift; mkdir -p "$d"
+  printf '%s\n' "$@" | jq -R '{id: ., titulo: "titulo-\(.)", renuncia: "renuncia-\(.)"}' \
+    | jq -s --argjson n "$n" '{numero: $n, hash: "h", pregunta: "¿pregunta-\($n)?", opciones: .}' > "$d/plan.json"
+}
+O() { echo "$C/estado/opciones/yo-r-${1:-1}"; }
+borrador() { jq -cn --argjson n "$1" --argjson i "$2" --arg h "factory/issue-$3" '{number:$n,headRefName:$h,isCrossRepository:false,closingIssuesReferences:[{number:$i}]}'; }
+corridas() { find "$C/estado/runs" -name resultado.json | wc -l | tr -d ' '; }
+comentadas() { grep -c '^issue comment' "$C/gh.log"; }
+
+caso opciones '[]' "$(issue 1 yo mentira factory:options)"; plan 1 a b c
+corre; RA="$(echo "$C"/estado/runs/yo-r-1-opt-a-*)"
+ok "la primera corrida construye solo la opción a" "$rc-$(subida 1-opt-a)-$(subida 1-opt-b)-$(subida 1)" 0-si-no-no
+tiene "en borrador y con la opción en el título" "$C/gh.log" "--head factory/issue-1-opt-a --draft --title [#1 opción A] t"
+ok "el borrador cierra la issue una sola vez" "$(grep -c '^Closes #1$' "$RA/pr-final.md")" 1
+tiene "y dice que es una opción" "$RA/pr-final.md" "Opción A"
+tiene "el prompt nombra su opción" "$RA/prompt.md" "titulo-a"; no_tiene "y no las otras" "$RA/prompt.md" "titulo-b"
+no_tiene "sin la salida de «decisión de producto»" "$RA/prompt.md" "decisión de producto"
+tiene "canario: la otra salida sigue" "$RA/prompt.md" "secretos de producción"
+ok "la opción queda anotada" "$(jq -r '"\(.estado) \(.pr) \(.diff) \(.coste) \(.sha)"' "$(O)/a.json")" "pr https://github.com/yo/r/pull/9 +1 −0 en 1 fichero 1 $(git -C "$C/remoto/yo/r.git" rev-parse factory/issue-1-opt-a)"
+ok "sin tabla hasta la última" "$(comentadas)" 0
+tiene "de la issue solo se mueve factory:running" "$C/gh.log" "--add-label factory:running"
+ok "ni pierde factory:options ni entra en la cola o se bloquea" "$(grep -cE -- '(remove-label factory:options|add-label factory:(ready|blocked))' "$C/gh.log")" 0
+ok "el espejo no guarda la rama de la opción" "$(git -C "$C/estado/yo/r.git" for-each-ref refs/heads | wc -l | tr -d ' ')" 0
+corre; ok "la segunda, la b" "$rc-$(subida 1-opt-b)-$(subida 1-opt-c)-$(comentadas)" 0-si-no-0
+corre; ok "la tercera, la c, y con ella la tabla" "$rc-$(subida 1-opt-c)-$(comentadas)" 0-si-1
+TB="$(O)/tabla.md"
+ok "la tabla lleva la marca de la fábrica" "$(head -n1 "$TB")" "<!-- exo-factory -->"
+tiene "la pregunta" "$TB" "## Opciones para decidir: ¿pregunta-1?"
+ok "y una fila por opción" "$(grep -c '^| [ABC] | titulo-[abc] | https://github.com/yo/r/pull/9 |' "$TB")" 3
+tiene "las cifras las mide el script" "$TB" "| +1 −0 en 1 fichero | 0 | 1 USD |"; no_tiene "no las pone el agente" "$TB" "+999"
+tiene "canario: el agente sí escribió su cifra en el PR" "$RA/pr-final.md" "+999"
+tiene "sin comprobación lo dice" "$TB" "no medido: mira la CI del PR"; tiene "la renuncia es la del triaje" "$TB" "| renuncia-c |"
+tiene "y cómo se decide" "$TB" "Decidir es mergear uno. Al cerrarse esta issue la fábrica cierra los demás; para ninguna, cierra la issue."
+ok "se publica tal cual" "$(cmp -s "$TB" "$C/comentario.md" && echo igual)" igual
+corre; ok "con todas construidas no lanza más ni repite la tabla" "$rc-$(corridas)-$(comentadas)" 4-3-1
+
+# Orden: un juego empezado, luego la cola firmada, luego un juego nuevo.
+caso opciones-orden '[]' "$(issue 1 yo bien factory:options)" "$(issue 2 yo bien factory:ready)"; plan 1 a b
+corre --dry-run; tiene "un juego sin empezar espera a la cola" "$C/err" "elegida la #2"
+echo '{"estado":"fallida","motivo":"x"}' > "$(O)/a.json"
+corre --dry-run; tiene "uno empezado va antes" "$C/err" "elegida la #1, opción b"
+
+# Una opción que falla no bloquea la issue ni comenta: se anota y sigue la siguiente.
+for m in bloqueada gastado protegido; do
+  caso "opcion-$m" '[]' "$(issue 1 yo "bien"$'\n'"modo-a: $m" factory:options)"; plan 1 a b
+  corre; ok "$m en una opción: sale 1 y queda anotada" "$rc-$(jq -r .estado "$(O)/a.json")-$(subida 1-opt-a)" 1-fallida-no
+  no_tiene "$m: la issue no se bloquea" "$C/gh.log" "--add-label factory:blocked"; ok "$m: ni se comenta" "$(comentadas)" 0
+  tiene "$m: canario, deja de estar en marcha" "$C/gh.log" "issue edit 1 -R yo/r --remove-label factory:running"
+  corre; ok "$m: la siguiente se construye" "$rc-$(subida 1-opt-b)-$(comentadas)" 0-si-1
+  tiene "$m: y la tabla dice cuál no" "$(O)/tabla.md" "| A | titulo-a | no construida: "
+done
+tiene "el gasto de la que falló sale en la tabla" "$T/opcion-gastado/estado/opciones/yo-r-1/tabla.md" "| 6.1 USD |"
+caso opcion-error '[]' "$(issue 1 yo $'bien\nmodo-a: error' factory:options)"; plan 1 a b
+corre; ok "error del agente en una opción: sale 3 y no anota nada" "$rc-$(cd "$(O)" && echo *)" 3-plan.json
+tiene "deja de estar en marcha" "$C/gh.log" "issue edit 1 -R yo/r --remove-label factory:running"; no_tiene "y no se firma sola" "$C/gh.log" "--add-label factory:ready"
+caso opciones-ninguna '[]' "$(issue 1 yo bloqueada factory:options)"; plan 1 a b
+corre; corre
+ok "sin ningún PR sale 1 y hay tabla" "$rc-$(comentadas)" 1-1
+tiene "y la issue se bloquea con la tabla de informe" "$C/gh.log" "issue edit 1 -R yo/r --remove-label factory:options --add-label factory:blocked"
+tiene "que lo dice" "$C/comentario.md" "Ninguna opción llegó a PR"
+caso opcion-secreto '[]' "$(issue 1 yo $'bien\nmodo-a: sec-motivo' factory:options)"; plan 1 a b
+corre; corre
+no_tiene "un secreto en un motivo no llega a la issue" "$C/comentario.md" "ghp_"; tiene "y se dice" "$C/comentario.md" "búsqueda de secretos"
+
+# Parar: o no queda nada o queda la opción anotada entera, y nunca una segunda tabla.
+caso opcion-parada '[]' "$(issue 1 yo $'bien\nmodo-a: lento' factory:options)"; plan 1 a b
+bash "$D" yo/r > "$C/out" 2> "$C/err" & dp=$!
+for _ in $(seq 50); do AG="$(cat "$C"/estado/runs/*/agente.pid 2>/dev/null)" && [ -n "$AG" ] && break; sleep 0.1; done
+kill -TERM "$dp"; wait "$dp" 2>/dev/null; rc=$?
+ok "una señal a media opción: sale 130 y no anota nada" "$rc-$(cd "$(O)" && echo *)-$(comentadas)" 130-plan.json-0
+tiene "y la issue deja de estar en marcha" "$C/gh.log" "issue edit 1 -R yo/r --remove-label factory:running"
+for m in bien bloqueada; do
+  caso "para-tabla-$m" '[]' "$(issue 1 yo "$m" factory:options)"; plan 1 a b; echo '{"estado":"fallida","motivo":"x","coste":null,"minutos":0}' > "$(O)/a.json"; touch "$C/comentar-lento"
+  bash "$D" yo/r > "$C/out" 2> "$C/err" & dp=$!
+  for _ in $(seq 100); do [ -e "$C/comentando" ] && break; sleep 0.1; done
+  kill -TERM "$dp"; wait "$dp"; rc=$?
+  ok "una señal al publicar la tabla ($m) no la deja a medias" "$rc-$([ -e "$(O)/tabla.publicada" ] && echo si)-$(jq -r .estado "$(O)/b.json")" "$([ "$m" = bien ] && echo 0-si-pr || echo 1-si-fallida)"
+  rm "$C/comentar-lento"; corre; ok "ni hay segunda tabla ($m)" "$rc-$(comentadas)" 4-1
+done
+caso tabla-rota '[]' "$(issue 1 yo bien factory:options)"; plan 1 a b; touch "$C/comentar-roto"
+corre; corre
+ok "si el comentario falla, la tabla queda escrita y sin marcar" "$rc-$([ -s "$(O)/tabla.md" ] && echo si)-$([ -e "$(O)/tabla.publicada" ] || echo no)" 0-si-no
+rm "$C/comentar-roto"; corre
+ok "el arranque siguiente la publica sin construir" "$rc-$(corridas)-$([ -e "$(O)/tabla.publicada" ] && echo si)-$([ -s "$C/comentario.md" ] && echo si)" 0-2-si-si
+corre; ok "y una sola vez" "$rc-$(comentadas)" 4-2
+
+caso sin-plan '[]' "$(issue 1 yo bien factory:options)" "$(issue 2 yo bien factory:ready)"
+corre; tiene "una etiqueta sin plan se salta y lo dice" "$C/err" "salto la #1: lleva factory:options sin plan"
+ok "y la cola sigue" "$rc-$(subida 2)-$(subida 1-opt-a)" 0-si-no
+
+# El tope de PRs cuenta issues: un juego de opciones ocupa un hueco, y solo hay uno a la vez.
+TRES="$(printf '%s\n' "$(borrador 21 5 5-opt-a)" "$(borrador 22 5 5-opt-b)" "$(borrador 23 5 5-opt-c)" | jq -sc .)"
+caso opciones-hueco "$TRES" "$(issue 1 yo bien factory:ready)"
+FACTORY_WIP=2 corre; ok "tres borradores de una issue ocupan un hueco" "$rc-$(subida 1)" 0-si
+caso opciones-otra "$TRES" "$(issue 6 yo bien factory:options)"; plan 6 a b
+corre; ok "con borradores abiertos no empieza otro juego" "$rc-$(subida 6-opt-a)" 4-no
+tiene "y lo dice" "$C/err" "ya hay otra issue de opciones con borradores abiertos"
+caso opciones-sigue "$(printf '%s\n' "$(borrador 21 1 1-opt-a)" "$(borrador 8 7 7)" | jq -sc .)" "$(issue 1 yo bien factory:options)"; plan 1 a b; echo '{"estado":"pr"}' > "$(O)/a.json"
+FACTORY_WIP=1 corre; ok "seguir un juego empezado no lo para el tope ni su propio borrador" "$rc-$(subida 1-opt-b)" 0-si
+
+# La comprobación del dueño: sin credenciales, después de leer la rama, y sin bloquear.
+caso comprobacion '[]' "$(issue 1 yo bien factory:options)"; plan 1 a b
+# shellcheck disable=SC2016 # lo expande la jaula, no este test
+FACTORY_CHECK_CMD='env | cut -d= -f1 | sort > "$TMPDIR/../check-env.txt"; echo x > sucio; exit 1' corre
+RA="$(echo "$C"/estado/runs/yo-r-1-opt-a-*)"
+ok "la comprobación corre sin credenciales" "$(grep -cE 'ANTHROPIC|COOLIFY|GH_TOKEN' "$RA/check-env.txt")" 0
+tiene "canario: su entorno se capturó" "$RA/check-env.txt" GH_CONFIG_DIR
+ok "que falle no bloquea, y lo que ensucia no se sube" "$rc-$(git -C "$C/remoto/yo/r.git" ls-tree -r --name-only factory/issue-1-opt-a | paste -sd,)" 0-a
+FACTORY_CHECK_CMD=true corre
+tiene "su fallo sale en la tabla" "$(O)/tabla.md" "| falla (1) |"; tiene "y cuando pasa, también" "$(O)/tabla.md" "| pasa |"
+
+# FACTORY_SIN_PUBLICAR=1: todo el camino sin escribir en GitHub ni en el remoto.
+caso ensayo '[]' "$(issue 1 yo bien bug)"; plan 1 a b
+FACTORY_SIN_PUBLICAR=1 corre --issue 1; FACTORY_SIN_PUBLICAR=1 corre --issue 1
+ok "ensayo: construye las dos opciones sin escribir en GitHub" "$rc-$(corridas)-$(grep -cE '^(issue (edit|comment)|pr create|label create)' "$C/gh.log")" 0-2-0
+tiene "canario: gh sí se usó para leer" "$C/gh.log" "pr list"
+tiene "lo que no hizo queda apuntado" "$(echo "$C"/estado/runs/yo-r-1-opt-a-*/gh-no-hecho.log)" "pr create"
+ok "nada en el remoto" "$(git -C "$C/remoto/yo/r.git" for-each-ref | wc -l | tr -d ' ')" 1
+ok "las ramas quedan en el espejo, fuera de refs/heads" "$(git -C "$C/estado/yo/r.git" for-each-ref --format='%(refname)' refs/opciones refs/heads | paste -sd,)" "refs/opciones/issue-1-opt-a,refs/opciones/issue-1-opt-b"
+ok "y la tabla, en su fichero y sin darla por publicada" "$([ -s "$(O)/tabla.md" ] && echo si)-$([ -e "$(O)/tabla.publicada" ] || echo no)" si-no
 
 echo "test-factory-dispatch: $pass pass, $fail fail"
 [ "$fail" -eq 0 ]
