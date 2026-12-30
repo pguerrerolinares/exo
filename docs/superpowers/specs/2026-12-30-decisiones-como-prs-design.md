@@ -179,7 +179,6 @@ lado. La revisión añadió 59, de las que 44 fallaban antes de su arreglo. Caso
 **No visto contra GitHub de verdad** (los falsos de `gh` dicen lo que se supone
 que hace, no lo que hace):
 
-- el triaje real proponiendo opciones;
 - `gh pr create --draft`, y su fallo donde el plan del repo no admite borradores;
 - que `gh pr list` devuelva `headRefOid` y `url` como los espera la reanudación,
   y cuánto tarda en aparecer en esa lista un PR recién abierto;
@@ -189,6 +188,36 @@ que hace, no lo que hace):
 
 Límite conocido: un `SIGKILL` entre el comentario y `tabla.publicada` deja dos
 tablas.
+
+## Ensayo real (2026-12-30, issue #378)
+
+Con `FACTORY_SIN_PUBLICAR=1`, agentes de verdad y un `gh` de solo lectura, sobre
+el código de `55a4030` (antes de los arreglos de la revisión):
+
+| Opción | Comprobación | Diff | Coste | Tiempo |
+|---|---|---|---|---|
+| A: `delegar-decision` a solo registro | pasa | +146 −77 en 12 ficheros | 3,29 USD | 11 min |
+| B: retirar `delegar-decision` | pasa | +95 −982 en 23 ficheros | 3,65 USD | 16 min |
+| C: dejarlo bloqueando | pasa | +124 −15 en 8 ficheros | 3,16 USD | 21 min |
+
+Total declarado 10,36 USD (triaje 0,25 en tres pasadas) y 50 min de
+construcción. Escrituras intentadas en GitHub: 0. Los tres diffs hacen lo que
+dice su título. La comprobación fueron las suites de los dos gates y
+`test-hooks-json.sh`.
+
+Lo que enseñó:
+
+- **El triaje no es estable**: la misma issue salió con opciones en 1 de 3
+  pasadas; en las otras dos, `decision` sin opciones. Sin arreglar.
+- **La mitad común se construye tres veces y diverge**: las tres opciones
+  acotan `red-gate` igual de intención y distinto de código (los tests de una
+  fallan contra el script de otra). Elegir A, B o C elige también una variante
+  de `red-gate`, y la tabla no lo enseña. Sin arreglar.
+- El coste salía sin redondear y, con el juego entero, `--issue` salía con 2 y
+  no con 4. Arreglados, con su test.
+- Las suites heredaban `FACTORY_SIN_PUBLICAR` y `FACTORY_CHECK_CMD` de quien las
+  lanza. Arreglado.
+- `estado` en un ensayo no enseña «Para decidir». Sin arreglar.
 
 ## Invalidación
 
