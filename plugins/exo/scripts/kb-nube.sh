@@ -55,9 +55,11 @@ prepara() {
   fi
   if ! gate_vivo; then
     [ -x "$GATE" ] || muere "falta el gate: $GATE"
-    mkdir -p "$(dirname "$h")" && rm -f "$h" || muere "no puedo escribir $h"
-    printf '#!/usr/bin/env bash\n# Gate de la KB en una sesión cloud (kb-nube.sh).\nexec bash %q "$@"\n' "$GATE" >"$h" \
-      && chmod +x "$h" || muere "no puedo escribir $h"
+    if ! { mkdir -p "$(dirname "$h")" && rm -f "$h" \
+      && printf '#!/usr/bin/env bash\n# Gate de la KB en una sesión cloud (kb-nube.sh).\nexec bash %q "$@"\n' "$GATE" >"$h" \
+      && chmod +x "$h"; }; then
+      muere "no puedo escribir $h"
+    fi
     di "gate de pre-commit instalado"
   fi
   # Con historial shallow el trinquete se abstiene y sale con 0.
