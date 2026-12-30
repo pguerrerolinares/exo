@@ -239,7 +239,8 @@ tick() {
 # ── La lista de la mañana ────────────────────────────────────────────────────
 estado_prs() { # estado_prs <repo>
   local repo="$1" e salida nums buenos orden n sha base
-  jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("factory/issue-")))] | sort_by(.number)' "$TMP/prs.json" > "$TMP/suyos.json"
+  # Sin los borradores de opción (factory/issue-N-opt-<id>): mergear uno ES la decisión y se hace a mano, nunca por lotes.
+  jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("factory/issue-")) and (.headRefName | contains("-opt-") | not))] | sort_by(.number)' "$TMP/prs.json" > "$TMP/suyos.json"
   mapfile -t nums < <(jq -r '.[].number' "$TMP/suyos.json")
   echo "PARA MERGEAR"
   [ "${#nums[@]}" -gt 0 ] || { echo "  nada"; return 0; }
