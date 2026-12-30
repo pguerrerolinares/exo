@@ -49,6 +49,11 @@ cola, clasifica issues. Lee su `--help`. Si el timer está puesto:
   esperan respuesta, qué se propone firmar y qué está averiado.
 - `factory firmar` es la firma de entrada del usuario: prepárale la lista, no la
   ejecutes sin su sí. El triaje solo propone.
+- `factory opciones <owner/repo> <n>` es su otra firma: para una `decision` a
+  la que el triaje le ve dos o tres opciones construibles. La issue pasa a
+  `factory:options` y la fábrica construye un PR en borrador por opción, una por
+  tick, cada una con su presupuesto entero; con todas deja una tabla en la issue
+  con lo que midió el script. Tampoco la ejecutes sin su sí.
 - Antes de lanzar tú una tanda a mano, `factory parar <motivo>`; al acabar,
   `factory seguir`. Si no, el timer se cuela entre dos issues.
 
@@ -60,6 +65,10 @@ cola, clasifica issues. Lee su `--help`. Si el timer está puesto:
   en el comentario de la issue, salvo que lo parase la búsqueda de secretos;
   entonces, en `.result` de `resultado.json`. `factory:resolved` es lo que cree
   el agente: compruébalo antes de cerrar nada.
+- **Borradores de opciones** (`factory/issue-N-opt-<id>`, en «Para decidir»):
+  no entran en ninguna tanda de merge. Decidir es mergear uno, y lo hace el
+  usuario; al cerrarse la issue la fábrica cierra los demás. Las columnas de la
+  tabla son hechos; la renuncia es lo que dijo el triaje.
 - **Repo Android**: el agente no usa emulador ni dispositivo. Mira las capturas
   que lista el PR y prueba tú lo que dice que falta por ver.
 - **No mergees con la auditoría a medias**, aunque su primer veredicto sea bueno.
