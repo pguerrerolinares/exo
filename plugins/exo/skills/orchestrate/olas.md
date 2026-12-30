@@ -121,7 +121,9 @@ Cada hallazgo se resuelve con un Ruling ledgerizado, junto a su fila.
 
 Se activa con spec ❌, cualquier Critical/Important o un ⚠️ que confirmaste
 como gap real. Antes de entrar salen dos rutas: los Minor no entran nunca
-(`Task N: minor (deferred): <una línea>` al ledger, y el final los triagea), y
+(`Task N: minor (deferred): <una línea>` al ledger, y el final los triagea; los
+del pase de over-engineering, como `Task N: minor (deferred): sobra — <línea del
+reviewer>`, y se aplican en los arreglos finales, § Arreglos finales), y
 un finding plan-mandated o que choca con el texto del plan sale a Ruling del
 orquestador (regla única en `SKILL.md`, con `PR-pendiente` si es caro).
 
@@ -216,10 +218,30 @@ de ese encabezado al final del plan nada llegó a ningún brief. Léelas, corre 
 check que nombran comparando su `Expected:` (fix dispatch si falla); las notas
 del autor sobre cómo escribir o entregar el plan no son pasos.
 
-Review final: si devuelve findings, UN fix con `final-review.md` entero y exactamente
-una re-review acotada del rango del fix; los residuos se adjudican como en el
-breaker (Ruling en lo load-bearing). No hay segunda ola de fixes: lo load-bearing
+### Arreglos finales
+
+Una sola ola de fixes con todo lo del final: findings de la review whole-branch,
+escenarios que fallan del evaluador y lo que sobra. Después, exactamente una
+re-review acotada del rango del fix; los residuos se adjudican como en el
+breaker (Ruling en lo load-bearing). No hay segunda ola: lo load-bearing
 residual llega al humano en «Rulings I made» y al terminar la rama.
+
+- **Lo que sobra** (líneas `sobra` del ledger y del final): con `pierde: nada`
+  comprobado, se quita, aunque no haya más findings. Si la persona pierde algo,
+  o no está comprobado, se queda con un `Ruling: se conserva <qué> — <qué se
+  perdería>` y lo decide el humano en el PR.
+- **Reparto por ficheros.** Agrupa los arreglos por los ficheros que tocan: dos
+  que comparten fichero o causa van en el mismo grupo, y uno que cruza dos
+  grupos los une. Localiza antes los fallos del evaluador, que llegan sin
+  fichero; el que no localices impide repartir: todo a un solo executor.
+  Un grupo de un par de líneas se suma a otro.
+- **Dos grupos o más:** un executor por grupo, todos en un mensaje, cada uno en
+  su worktree `<workspace>/worktrees/fix-<g>` (rama `task/fix-<g>`), con su
+  parte de los findings y la lista de ficheros que puede tocar; necesitar otro
+  es BLOCKED con su nombre, y ese executor sigue tras el merge de los demás.
+  Mergeas todos, quitas sus worktrees y corres
+  `wave-close` de la última ola antes de la re-review, que mira el rango
+  completo. Un solo grupo: un executor, sin worktree nuevo.
 
 ## Mutación (review-package)
 
@@ -323,7 +345,7 @@ ahora es finding> — <coste si está mal>`.
 
 `sdd-workspace close` anexa al ledger, antes de archivarlo, una línea que se parsea con grep/awk:
 
-`Métricas: olas=N anchos=a,b,… plan_kb=K codigo=F mutacion=… wallclock=manual basura=manual turnos=manual`
+`Métricas: olas=N anchos=a,b,… plan_kb=K codigo=F mutacion=… wallclock=Nm olas_min=a,b,… cierre_min=C final_min=F basura=manual turnos=manual`
 
 - `olas`/`anchos`: nº de olas y tareas por ola, de la salida de `task-dag`.
 - `plan_kb`/`codigo`: KB del fichero del plan y fracción de sus bytes dentro de bloques con valla (` ``` `/`~~~`).
@@ -332,8 +354,10 @@ ahora es finding> — <coste si está mal>`.
   ningún score (`no disponible`/`parcial`) ⇒ `sin-dato`: es «sin dato», no neutro. Un proyecto con protocolo
   manual (#114) y sin score en ningún package sale `<proyecto>:manual`: el score está en el report del ejecutor y
   lo copia el orquestador a `Métricas manuales:`. La línea no nombra la herramienta, solo el proyecto.
-- `wallclock`: el ledger no lleva timestamps ni el header del plan lo declara, así que sale `manual`.
+- `wallclock` y los `*_min`: minutos de reloj (incluyen esperas y pausas), de `<workspace>/horas.tsv`. `olas_min`, de cada
+  ola hasta su primer cierre verde; `cierre_min`, lo que suman todas las corridas de `wave-close` (ya contado en las
+  otras); `final_min`, del último cierre de ola al `close`: review final, evaluador, arreglos y CI. Sin hora de inicio, `wallclock=manual`.
 - Un campo que no se pudo calcular sale `?` (p. ej. un package ilegible) y el close sigue igual: la métrica nunca rompe el cierre.
 
-Sigue siendo a mano del orquestador: wall-clock y turnos de la fase plan, y `basura` = nº de packages con una línea
+Sigue siendo a mano del orquestador: wall-clock de la fase plan, turnos, y `basura` = nº de packages con una línea
 `delete-test` propuesto (por categoría o por delta-kill) sobre el total de packages (`n/d` si no hubo packages); los anexa al ledger como línea aparte (`Métricas manuales: wallclock=… turnos=… basura=…`) antes del close.
