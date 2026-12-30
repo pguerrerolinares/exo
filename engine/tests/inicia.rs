@@ -35,6 +35,7 @@ fn escribe_una_config_que_se_puede_releer() {
     let dir = tempfile::tempdir().expect("tempdir");
     let destino = dir.path().join("config.toml");
     let emb = exo::config::Embeddings {
+        enabled: true,
         model: "m/x".into(),
         dims: 768,
         min_similarity: 0.35,
@@ -62,6 +63,7 @@ fn un_nombre_con_comillas_sigue_produciendo_toml_releible() {
     let dir = tempfile::tempdir().expect("tempdir");
     let destino = dir.path().join("config.toml");
     let emb = exo::config::Embeddings {
+        enabled: true,
         model: "m/x".into(),
         dims: 768,
         min_similarity: 0.35,
@@ -87,6 +89,7 @@ fn crea_el_directorio_padre_en_el_primer_arranque() {
     let dir = tempfile::tempdir().expect("tempdir");
     let destino = dir.path().join("sub/dir/nuevo/config.toml");
     let emb = exo::config::Embeddings {
+        enabled: true,
         model: "m/x".into(),
         dims: 768,
         min_similarity: 0.35,
@@ -111,6 +114,7 @@ fn no_pisa_una_config_existente_sin_force() {
     let destino = dir.path().join("config.toml");
     std::fs::write(&destino, "# la config del usuario\n").expect("sembrar");
     let emb = exo::config::Embeddings {
+        enabled: true,
         model: "m/x".into(),
         dims: 768,
         min_similarity: 0.35,

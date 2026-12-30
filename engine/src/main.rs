@@ -828,6 +828,7 @@ fn init_cmd(args: ArgsInit) -> Result<()> {
         // constante; un literal que divergiera silenciosamente destino a
         // `main` (móvil) y perdería la comparabilidad del índice y del eval.
         let emb = exo::config::Embeddings {
+            enabled: true,
             model: exo::MODELO_JINA_ES.to_string(),
             // 768 es la dimensionalidad DE ESTE modelo (MODELO_JINA_ES): si
             // se cambia uno, el otro tiene que cambiar con él.
@@ -950,6 +951,7 @@ fn config_cmd(args: ArgsConfig) -> Result<()> {
         "kb": { "path": exo::ruta_shell(&kb), "name": cfg.kb.name },
         "index": { "db": exo::ruta_shell(&db) },
         "embeddings": {
+            "enabled": cfg.embeddings.enabled,
             "model": cfg.embeddings.model,
             "dims": cfg.embeddings.dims,
             "min_similarity": cfg.embeddings.min_similarity,
@@ -970,7 +972,15 @@ fn config_cmd(args: ArgsConfig) -> Result<()> {
         println!("kb.path   {}", kb.display());
         println!("kb.name   {}", cfg.kb.name);
         println!("index.db  {}", db.display());
-        println!("model     {}", cfg.embeddings.model);
+        println!(
+            "model     {}{}",
+            cfg.embeddings.model,
+            if cfg.embeddings.enabled {
+                ""
+            } else {
+                " (desactivado: índice solo de texto)"
+            }
+        );
         println!("uso.mapa        {}", cfg.uso.mapa);
         println!("uso.compromiso  {}", cfg.uso.compromiso);
         println!("uso.bloqueo     {}", cfg.uso.bloqueo);

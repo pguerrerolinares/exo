@@ -123,17 +123,25 @@ fn avisos_cobertura_vector(conn: &rusqlite::Connection) -> Result<Vec<String>> {
         .query_row("SELECT count(*) FROM vectores", [], |f| f.get(0))
         .context("contar filas de vectores")?;
 
-    Ok(if vectores == 0 {
-        vec![format!(
-            "arm vector INERTE: 0 vectores para {trozos} trozos.              El resultado sale de FTS puro aunque se etiquete hybrid;              reindexa con `exo index` antes de fiarte del ranking."
-        )]
-    } else if vectores < trozos {
-        vec![format!(
-            "cobertura vectorial PARCIAL: {vectores} de {trozos} trozos embebidos.              El arm vector no puede aportar los que faltan."
-        )]
-    } else {
-        Vec::new()
-    })
+    Ok(
+        if vectores == 0 && crate::config_embeddings().is_ok_and(|c| !c.activos) {
+            vec![
+                "índice solo de texto (`[embeddings] enabled = false`): si no sale lo que \
+             buscas, prueba con otras palabras."
+                    .to_string(),
+            ]
+        } else if vectores == 0 {
+            vec![format!(
+                "arm vector INERTE: 0 vectores para {trozos} trozos.              El resultado sale de FTS puro aunque se etiquete hybrid;              reindexa con `exo index` antes de fiarte del ranking."
+            )]
+        } else if vectores < trozos {
+            vec![format!(
+                "cobertura vectorial PARCIAL: {vectores} de {trozos} trozos embebidos.              El arm vector no puede aportar los que faltan."
+            )]
+        } else {
+            Vec::new()
+        },
+    )
 }
 
 /// Rellena `ruta` en los resultados a partir de `notas`. Un único

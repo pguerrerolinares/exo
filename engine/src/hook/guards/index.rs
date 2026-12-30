@@ -90,11 +90,19 @@ fn db_indice(en: &Entorno) -> Option<PathBuf> {
 }
 
 /// Siempre `Allow`: nunca bloquea el cierre. Los fallos dejan `index-fallback`.
+///
+/// Refresca un índice que ya existe; solo lo crea si es de texto (segundos).
+/// Con embeddings, de cero son ~29 min de CPU, y en un contenedor efímero cada
+/// parada los relanzaría para nada.
 pub fn index(ev: &Evento, en: &Entorno) -> Decision {
     let Some(db) = db_indice(en) else {
         registra(en, "index-fallback", ev, "reason=no-db");
         return Decision::Allow;
     };
+    if !db.is_file() && crate::config_embeddings().map_or(true, |c| c.activos) {
+        registra(en, "index-fallback", ev, "reason=no-index");
+        return Decision::Allow;
+    }
     let bin = match &en.seams.exo_bin {
         Some(b) => b.clone(),
         None => match std::env::current_exe() {

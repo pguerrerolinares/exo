@@ -722,6 +722,14 @@ fn onnx_en_cache(dir_modelo: &std::path::Path) -> Option<(PathBuf, u64)> {
 /// deuda de tiempo, no una máquina rota—, pero decirlo AQUÍ es la diferencia
 /// entre un `exo index` que parece colgado y uno que se sabe descargando.
 fn check_modelo(entorno: &Entorno, cfg: Option<&crate::config::Config>) -> Check {
+    if cfg.is_some_and(|c| !c.embeddings.enabled) {
+        return Check::nuevo(
+            "embeddings_model",
+            Estado::Na,
+            "[embeddings] enabled = false",
+            "índice solo de texto: no se usa el modelo",
+        );
+    }
     let modelo = cfg
         .map(|c| c.embeddings.model.as_str())
         .unwrap_or(crate::MODELO_JINA_ES);
@@ -982,7 +990,7 @@ fn check_detach(_entorno: &Entorno) -> Check {
         Estado::Ok,
         "exo hook <h> Stop (guard Index)".to_string(),
         "el reindexado lo desacopla el propio binario (sin setsid ni cmd); si falla deja \
-             `index-fallback reason=no-db|detach-failed` en el reflex-log"
+             `index-fallback reason=no-db|no-index|detach-failed` en el reflex-log"
             .to_string(),
     )
 }
