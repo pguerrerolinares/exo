@@ -59,8 +59,9 @@ hasta la primera parada. Por eso el script deja esa instrucción en `~/.claude/C
 es una petición al agente, no una garantía. Un hook `SessionStart` en el repo no sirve
 aquí, porque las sesiones con varios repos no cargan los hooks de ninguno.
 
-Comprueba la primera sesión con `exo doctor`. Este montaje aún no se ha probado en una
-sesión cloud real.
+Comprueba la primera sesión con `exo doctor`: el único aviso propio de la nube es el gate
+de pre-commit, que instala `/document`. Probado en una sesión cloud real el 2026-12-30: el
+plugin de la cuenta carga skills y hooks, y el mapa de la KB llega al arrancar.
 
 ## Qué cambia respecto a local
 
