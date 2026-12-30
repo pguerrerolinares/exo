@@ -17,6 +17,12 @@ cat > "$TMP/bin/gh" <<'STUB'
 for s in ${STUB_CI-SUCCESS}; do echo "$s"; done
 STUB
 chmod +x "$TMP/bin/gh"
+# Stub de date: con STUB_CLOCK, `date +%s` da la hora de ese fichero; lo demás va al date real.
+cat > "$TMP/bin/date" <<STUB
+#!/usr/bin/env bash
+if [ "\${1:-}" = +%s ] && [ -n "\${STUB_CLOCK:-}" ]; then cat "\$STUB_CLOCK"; else exec "$(command -v date)" "\$@"; fi
+STUB
+chmod +x "$TMP/bin/date"
 export PATH="$TMP/bin:$PATH"
 
 PASS=0
@@ -220,9 +226,28 @@ dagout=$("$SCRIPT_DIR/../skills/orchestrate/scripts/task-dag" "$REPO/docs/plan.m
 close; M=$(metrica)
 if [ "$RC" = 0 ] && [ "$(printf '%s\n' "$M" | wc -l)" = 1 ] && contains "$M" 'olas=2 anchos=1,1 ' && contains "$dagout" '[[1], [2]]' \
    && contains "$M" "plan_kb=$kb " && contains "$M" 'codigo=0.1' && contains "$M" ' mutacion=sin-dato ' \
-   && contains "$M" 'wallclock=manual basura=manual turnos=manual'; then
+   && contains "$M" 'basura=manual turnos=manual'; then
   pass close_metricas_basicas; else fail close_metricas_basicas "rc=$RC M=$M dag=$dagout"; fi
 echo "# ejemplo: $M"
+
+# 13a. Tiempos por fase: la ola acaba en su PRIMER cierre verde; un cierre rojo antes cuenta dentro
+# de la ola y uno repetido tras los arreglos finales cuenta en final.
+# El comando de cierre adelanta el reloj 2 min para que se mida su duración.
+export STUB_CLOCK="$TMP/reloj"
+echo 0 > "$STUB_CLOCK"
+mkwave t1 "- \`[ ! -e rojo ] && echo \$((\$(cat '$STUB_CLOCK') + 120)) > '$STUB_CLOCK'\`"
+touch "$REPO/rojo"; echo 600 > "$STUB_CLOCK"; wclose 1; rm "$REPO/rojo"
+echo 1080 > "$STUB_CLOCK"; wclose 1            # verde en el minuto 20
+echo 2280 > "$STUB_CLOCK"; wclose 2            # verde en el minuto 40
+echo 3480 > "$STUB_CLOCK"; wclose 2            # repetido tras los arreglos: minuto 60
+echo 4200 > "$STUB_CLOCK"; close; M=$(metrica)
+if [ "$RC" = 0 ] && contains "$M" ' wallclock=70m olas_min=20,20 cierre_min=6 final_min=30 basura='; then
+  pass close_metricas_tiempos; else fail close_metricas_tiempos "rc=$RC M=$M"; fi
+# Workspace anterior a horas.tsv: sin hora de inicio no se inventa nada
+echo 0 > "$STUB_CLOCK"; mkwave t2 '- `true`'; rm -f "$WS/horas.tsv"; wclose 1; wclose 2; close; M=$(metrica)
+if [ "$RC" = 0 ] && contains "$M" ' wallclock=manual basura='; then
+  pass close_metricas_sin_horas; else fail close_metricas_sin_horas "rc=$RC M=$M"; fi
+unset STUB_CLOCK
 
 # 13b. mutación: score del package (single y por proyecto, peor caso entre packages, muestreados fuera)
 mkwave m2 '- `true`'; wclose 1; wclose 2

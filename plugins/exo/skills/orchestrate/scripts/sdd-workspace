@@ -49,7 +49,9 @@
 # nada. task-brief niega el brief de la ola K+1 sin ese `verde`.
 #
 # Antes de archivar, `close` anexa al ledger UNA línea `Métricas: clave=valor …` con lo calculable por
-# script (olas y anchos, KB del plan y fracción en código, mutación de los review packages, wallclock).
+# script (olas y anchos, KB del plan y fracción en código, mutación de los review packages, tiempos).
+# Los tiempos salen de `<workspace>/horas.tsv`, que escriben este script al crear el workspace
+# (`inicio<TAB>epoch`) y wave-close (`cierre<TAB>K<TAB>empieza<TAB>acaba<TAB>rojos`).
 # Un cálculo que falla da `?` en su campo y no cambia el exit ni el archivado del close.
 #
 # El repo es el del directorio actual (ver sdd-repo). -C DIR actúa como si se arrancara en
@@ -136,6 +138,7 @@ owns() {
   else
     mkdir -p "$1"
     printf '%s\n' "$plan_id" > "$1/plan-path"
+    printf 'inicio\t%s\n' "$(date +%s)" > "$1/horas.tsv"
   fi
 }
 
@@ -172,13 +175,14 @@ if [ "$wc" = 1 ]; then
   [ "$nwaves" -gt 0 ] || { echo "plan sin olas que cerrar, arréglalo antes: $dag" >&2; exit 2; }
   # Un K que desborda el entero de bash da error en la comparación, y eso también es fuera de rango.
   [ "$wave" -le "$nwaves" ] 2>/dev/null || { echo "K inválida: el plan tiene $nwaves ola(s) según task-dag y pediste cerrar la $wave" >&2; exit 2; }
-  red=0
+  red=0; t0=$(date +%s)
   for c in "${cmds[@]}"; do
     rc=0; o=$(cd -- "$root" && bash -c "$c" </dev/null 2>&1) || rc=$?
     last=$(printf '%s\n' "$o" | awk 'NF { l = $0 } END { print substr(l, 1, 120) }')
     [ "$rc" = 0 ] || red=$((red + 1))
     printf 'Ola %s: cierre — %s: exit=%s (%s)\n' "$wave" "$c" "$rc" "$last" | tee -a "$ledger"
   done
+  printf 'cierre\t%s\t%s\t%s\t%s\n' "$wave" "$t0" "$(date +%s)" "$red" >> "$dir/horas.tsv" || true
   sha=$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo sin-commit)
   if [ "$red" = 0 ]; then
     printf 'Ola %s: cierre — verde (%s/%s) @%s\n' "$wave" "${#cmds[@]}" "${#cmds[@]}" "$sha" | tee -a "$ledger"
@@ -239,7 +243,7 @@ if [ "$close" = 1 ]; then
   # Métricas de la serie: una línea al ledger. Cada campo es independiente y degrada a `?`:
   # medir nunca cambia el exit ni el archivado.
   metricas() {
-    local anchos kb cod mut f bad=0 todas="" una
+    local anchos kb cod mut tiempos f bad=0 todas="" una
     anchos=$(printf '%s\n' "$dag" | awk '{ s = $0; sub(/^\{"olas": \[/, "", s); sub(/\], "avisos".*/, "", s)
       if (s == "") { print "-"; exit }
       gsub(/\], \[/, "|", s); gsub(/[\[\]" ]/, "", s); n = split(s, o, "|")
@@ -276,8 +280,26 @@ if [ "$close" = 1 ]; then
               for (x in man) if (!(x in m)) printf "%s%s:manual", (n++ ? "," : ""), x }') || mut='?'
       [ -n "$mut" ] || mut=sin-dato
     fi
-    printf 'Métricas: olas=%s anchos=%s plan_kb=%s codigo=%s mutacion=%s wallclock=manual basura=manual turnos=manual\n' \
-      "$nwaves" "$anchos" "$kb" "$cod" "$mut"
+    # Una ola acaba en su primer cierre verde: repetirlo tras los arreglos finales cuenta en final.
+    tiempos=$(awk -F '\t' -v n="$nwaves" -v fin="$(date +%s)" '
+      function m(s) { return int(s / 60 + 0.5) }
+      $1 == "inicio" { ini = $2 }
+      $1 == "cierre" { c += $4 - $3; if ($5 == 0 && !($2 in v)) v[$2] = $4 }
+      END {
+        if (ini == "") { print "wallclock=manual"; exit }
+        printf "wallclock=%dm", m(fin - ini)
+        if (n > 0) {
+          prev = ini; printf " olas_min="
+          for (k = 1; k <= n; k++) {
+            printf "%s%s", (k > 1 ? "," : ""), ((k in v) && prev != "") ? m(v[k] - prev) : "?"
+            prev = v[k]
+          }
+          printf " cierre_min=%d final_min=%s", m(c), prev != "" ? m(fin - prev) : "?"
+        }
+        print ""
+      }' "$dir/horas.tsv" 2>/dev/null) || tiempos=wallclock=manual
+    printf 'Métricas: olas=%s anchos=%s plan_kb=%s codigo=%s mutacion=%s %s basura=manual turnos=manual\n' \
+      "$nwaves" "$anchos" "$kb" "$cod" "$mut" "$tiempos"
   }
   if [ -f "$dir/progress.md" ]; then
     { metricas >> "$dir/progress.md"; } 2>/dev/null || true

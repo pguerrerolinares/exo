@@ -83,8 +83,8 @@ Si el header del plan lleva `**Modo:** libre` (carril grande sin Workflow de
   bloqueen queda en `Pendiente humano:` y el resto sigue. Los checkpoints
   humanos del final de este skill no aplican.
 - **Cierre:** la review final whole-branch y el evaluador (abajo) se
-  despachan a la vez. Sus findings y fallos van juntos al único fix
-  dispatch. «Rulings I made» incluye los `Ruling:` de `## Decisiones` del
+  despachan a la vez. Sus findings y fallos van juntos a la única ola
+  de arreglos finales. «Rulings I made» incluye los `Ruling:` de `## Decisiones` del
   plan. Rama: PR, o merge según `exo:factory`; sin PR, `close --no-ci
   "<motivo>"`. La red line de main/master de abajo cede solo en ese caso
   (repo personal del usuario o merge pedido por él); en cualquier otro repo
@@ -95,7 +95,7 @@ Si el header del plan lleva `**Modo:** libre` (carril grande sin Workflow de
 Un plan que trae `## Aceptación` se cierra con un evaluador que no construyó
 nada (`../factory/agentes.md` § Evaluador): arranca el producto y recorre los
 escenarios. Va tras la review final (en modo libre, a la vez). Los escenarios
-que fallan son findings del final: entran en su único fix dispatch y el
+que fallan son findings del final: entran en su única ola de arreglos y el
 evaluador repasa después solo esos. Su `pasan/total` va en el mensaje final
 y en el PR. En el flujo guiado va antes de los gates humanos: el humano
 prueba una build ya recorrida.
@@ -149,8 +149,9 @@ remite aquí.
 Inline del padre, lista cerrada: comentario, doc, formato y rename sin
 cambio de comportamiento. Todo lo demás va a fix dispatch con re-review, o
 lleva un Ruling `inline — <qué> — <por qué no fue a dispatch>`; también tras
-la review final limpia. Todo fix dispatch re-corre sus tests. Findings del final ⇒
-UN fix subagent con la lista completa (una re-review, sin segunda ola).
+la review final limpia. Todo fix dispatch re-corre sus tests. Findings del final, fallos del evaluador y lo que sobra ⇒
+una sola ola de arreglos, un executor por grupo de ficheros disjuntos (`olas.md`
+§ Arreglos finales; una re-review, sin segunda ola).
 
 ## Olas
 

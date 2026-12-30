@@ -45,7 +45,10 @@ Antes de llenar los placeholders de abajo:
   un fichero en vez de re-derivar el diff de la rama con git, y `model` =
   el tier top, una vez por rama. Pásale además los `Review Focus` de todas
   las tareas del plan, verbatim: son los inputs y fallos que los tests del
-  plan no ejercitan y el reviewer final comprueba uno a uno.
+  plan no ejercitan y el reviewer final comprueba uno a uno. Pásale también
+  las líneas `sobra` del ledger, para que no las repita, y esta frase: «las
+  tareas se construyeron sin verse entre sí: busca lógica repetida entre ellas
+  o que ya existía en el repo, y repórtala con el tag `reuse`».
 
 ```
 Subagent (general-purpose):
@@ -267,8 +270,12 @@ Subagent (general-purpose):
     `delete` (código o rama muerta/no pedida), `stdlib` (reimplementa lo
     que ya da la librería estándar), `native` (reimplementa lo que ya da el
     framework o la plataforma), `yagni` (abstracción, opción o extensión
-    sin uso actual), `shrink` (misma conducta en menos líneas, sin perder
-    claridad). Cierra con `net: -N lines possible`. Sin hallazgos: `net: 0
+    sin uso actual), `reuse` (repite lógica que ya está en el repo o en otra
+    parte del diff; cita las dos), `shrink` (misma conducta en menos líneas,
+    sin perder claridad). Cada línea acaba en `pierde: nada (<con qué lo
+    comprobaste>)` o `pierde: <qué deja de tener quien lo usa>`: lo primero se
+    quita sin preguntar, así que no lo escribas sin haber mirado quién lo usa.
+    Cierra con `net: -N lines possible`. Sin hallazgos: `net: 0
     lines possible`. Un hallazgo de este pase es Minor salvo que dañe la
     mantenibilidad como define la Calibración.
 
@@ -302,6 +309,12 @@ Subagent (general-purpose):
     de un bloque de lógica, errores tragados, tests que no aseveran nada.
     "La cobertura podría ser más amplia" y sugerencias de polish son
     Minor.
+    Un comportamiento incorrecto es Important o Critical solo si nombras
+    quién llega a él: alguien que usa el producto, un dato de fuera (tercero,
+    URL, fichero, almacenamiento), un fallo real de red o de concurrencia, o
+    un llamador que existe. Si nadie puede producir esa entrada, es Minor y
+    dices por qué. No necesita llegada demostrada lo que toca seguridad,
+    privacidad o datos guardados, ni un requirement del brief sin cumplir.
     Si el plan o el brief manda explícitamente algo que este rubric
     llamaría defecto (un test que no asevera nada, duplicación verbatim de
     un bloque de lógica), ESO es un finding — repórtalo como Important,
@@ -361,7 +374,8 @@ Subagent (general-purpose):
 
     ### Over-engineering
 
-    - `<tag>` file:line — qué sobra (una línea por hallazgo)
+    - `<tag>` file:line — qué sobra — pierde: nada (<comprobado con>) | <qué>
+      (una línea por hallazgo)
     - net: -N lines possible
 
     ### Strengths
