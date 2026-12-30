@@ -53,9 +53,11 @@ Para repetir un juego se borra la carpeta.
 
 Una issue es de opciones si lleva la etiqueta, o si tiene plan y se lanza con
 `--issue`. Con etiqueta y sin plan se salta y se dice. Orden: un juego empezado,
-la cola `factory:ready`, un juego nuevo. No empieza otro juego mientras haya
-borradores abiertos. El tope de PR abiertos cuenta issues: un juego ocupa un
-hueco, y seguir uno empezado no espera al tope.
+la cola `factory:ready`, un juego nuevo. Un juego está empezado si tiene algo
+anotado o pendiente, o un borrador suyo abierto. No empieza otro mientras haya
+borradores de otra issue u otro juego a medias, tampoco con `--issue`. El tope
+de PR abiertos cuenta issues: un juego ocupa un hueco, y seguir uno empezado no
+espera al tope.
 
 ### Una opción
 
@@ -67,6 +69,17 @@ producto». La issue conserva `factory:options`; solo se mueve `factory:running`
 | Pasa las comprobaciones | PR en borrador, título `[#N opción A] …`, `<id>.json` con `estado: pr` |
 | Falla (bloqueada, presupuesto, tiempo, ficheros protegidos, secretos) | `<id>.json` con `estado: fallida` y el motivo. Sin comentario, sin `factory:blocked`, salida 1. Sigue la siguiente |
 | Error del agente o señal | No se anota nada y se repite. La salida 3 sigue haciendo saltar el fusible |
+| No se puede reservar la issue | No se anota nada: no ha gastado. Salida 2, se reintenta |
+| La rama no sube o el borrador no se abre | `<id>.pendiente.json` con lo medido, el título y el cuerpo; la rama queda en `refs/opciones/` del espejo. Salida 2: el juego se para y sale en averías de `estado` |
+
+Publicar a medias no gasta otra corrida. El arranque siguiente, antes de
+construir nada: si hay un borrador abierto con esa rama, lo anota (con lo
+pendiente si es el mismo commit; si no, con el diff de lo que dice GitHub, sin
+coste ni minutos); si hay pendiente y la rama remota falta o sigue en el commit
+anotado, sube la rama si hace falta y reintenta solo `gh pr create`. Mientras
+falle, sale 2 y no pasa a la opción siguiente ni a la cola de ese repo: se sale
+quitando `factory:options`. Una rama remota en otro commit no se reutiliza: la
+opción se anota como fallida, igual que cualquier rama viva sin PR.
 
 Lo que mide el script, nunca el texto del modelo: líneas y ficheros del diff,
 supresiones (`factory-supresiones.sh`), `total_cost_usd`, minutos y la salida de
@@ -87,8 +100,12 @@ comprobación es «pasa», «falla (n)» o «no medido: mira la CI del PR». Pie
 «Decidir es mergear uno. Al cerrarse esta issue la fábrica cierra los demás;
 para ninguna, cierra la issue.»
 
-Se compone solo con el plan y los `<id>.json`, pasa por `exo secrets` y se
-publica una vez: `tabla.publicada` se toca después del comentario. Si el
+Se compone solo con el plan y los `<id>.json`. El texto del triaje (pregunta,
+títulos, renuncias) y los motivos se publican sin el home de la máquina y con
+las @menciones como código; el título de la opción en la cabecera del PR, igual.
+La tabla pasa entera por `exo secrets` y solo después se recorta si no cabe en
+un comentario. Se publica una vez: `tabla.publicada` se toca después del
+comentario. Si el
 comentario falla, lo repite el arranque siguiente antes de elegir nada. Sin
 ningún PR, la issue pasa a `factory:blocked` con la tabla como informe.
 
@@ -96,14 +113,23 @@ ningún PR, la issue pasa a `factory:blocked` con la tabla como informe.
 
 Una regla sobre un hecho, sin LLM, después de mirar `STOP` y antes del tope
 diario: si la issue está cerrada, `gh pr close` a cada borrador suyo abierto. La
-rama solo se borra si sigue en el commit que anotó la fábrica.
+rama solo se borra si sigue en el commit que anotó la fábrica. No recoge con una
+corrida en marcha, ni da por recogido un juego si un cierre falla o la lista de
+PRs no se entiende. Una issue que vuelve a estar abierta deja de estar recogida:
+el dispatcher borra la marca `cerrada` al verla.
 
 ### Ensayo
 
 `FACTORY_SIN_PUBLICAR=1`, en los dos scripts: de `gh` solo pasan las lecturas y
 la rama no se sube. Lo que se habría hecho queda en `gh-no-hecho.log`, la rama
-en `refs/opciones/` del espejo y la tabla en `tabla.md`. Como la etiqueta no
-llega a GitHub, las opciones se lanzan con `--issue`.
+en `refs/opciones/` del espejo y la tabla en `tabla.md`.
+
+Ensayo y real no comparten estado. El ensayo pide un `FACTORY_STATE` explícito,
+vacío o de otro ensayo, y lo marca con el fichero `ENSAYO`; una corrida real se
+niega a entrar en un estado marcado, y un ensayo en uno que no lo está. Como la
+etiqueta no llega a GitHub, el tick del ensayo no lanza corridas y el dispatcher
+solo acepta `--issue`: desde la cola reconstruiría la misma issue en cada
+arranque.
 
 ## Coste
 
@@ -126,7 +152,7 @@ se construye mañana. Como mucho tres borradores abiertos de más.
 `scripts/test-factory.sh` y `scripts/test-factory-dispatch.sh`, con `gh`,
 `claude` y `exo` falsos. Contra el código anterior fallan 96 de las 128
 aserciones nuevas; las que pasan son canarios y negativas con su positiva al
-lado. Casos:
+lado. La revisión añadió 59, de las que 44 fallaban antes de su arreglo. Casos:
 
 - un borrador de opción no entra en «Mergear los que pasan» y sí en «Para
   decidir»; la orden `factory opciones` montada funciona;
@@ -140,10 +166,29 @@ lado. Casos:
 - las cifras de la tabla salen del script aunque el agente escriba otras;
 - una señal mientras se publica la tabla no deja una segunda;
 - issue cerrada: cierra los borradores una vez y conserva la rama movida;
-- el ensayo no escribe en GitHub ni en el remoto.
+- el ensayo no escribe en GitHub ni en el remoto, tampoco desde
+  `scripts/factory`; no entra en un estado real ni una corrida real en el suyo;
+- un borrador propio sin anotar se anota sin construir otra vez, también con
+  `--issue`; si su commit no se conoce, no se anota nada;
+- un `gh pr create` o un push que fallan dejan la opción pendiente, el juego
+  parado y el motivo en `estado`; después solo se termina de publicar;
+- una ruta local o una @mención del triaje no llegan a la tabla ni al PR; un
+  secreto que un recorte partiría tampoco;
+- un cierre que falla o una lista de PRs ilegible no dan el juego por recogido.
 
-**No visto:** una corrida real. Ni el triaje real proponiendo opciones, ni
-`gh pr create --draft` ni `gh pr close --delete-branch` contra GitHub.
+**No visto contra GitHub de verdad** (los falsos de `gh` dicen lo que se supone
+que hace, no lo que hace):
+
+- el triaje real proponiendo opciones;
+- `gh pr create --draft`, y su fallo donde el plan del repo no admite borradores;
+- que `gh pr list` devuelva `headRefOid` y `url` como los espera la reanudación,
+  y cuánto tarda en aparecer en esa lista un PR recién abierto;
+- `gh pr close --delete-branch` y `gh issue view --json state`;
+- que GitHub no notifique una @mención escrita como código;
+- el push de un commit suelto (`<sha>:refs/heads/…`) al reintentar una rama.
+
+Límite conocido: un `SIGKILL` entre el comentario y `tabla.publicada` deja dos
+tablas.
 
 ## Invalidación
 
