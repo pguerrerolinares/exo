@@ -19,13 +19,14 @@ r=""; a=("$@"); for i in "${!a[@]}"; do [ "${a[$i]}" != -R ] || r="${a[$((i+1))]
 [ -n "$r" ] || { r="${PWD##*/}"; r="${r%.git}"; }
 [ ! -e "$F/$r/caido" ] || exit 1
 case "$1 $2" in
-  "pr list") cat "$F/$r/prs.json" ;;
+  "pr list") [ ! -e "$F/prs-basura" ] || { echo "<html>no es JSON"; exit 0; }; cat "$F/$r/prs.json" ;;
   "issue list") jq '[.[] | select((.state // "OPEN") == "OPEN")]' "$F/$r/issues.json" ;; # como --state open
   "repo view") case "$*" in *mergeCommitAllowed*) echo "main true" ;; *) echo main ;; esac ;;
   "issue view") case "$*" in *state*) jq --argjson n "$3" '.[] | select(.number == $n) | {state: (.state // "OPEN"), author, labels, url: (.url // "x/issues/1")}' "$F/$r/issues.json" ;; *) echo '{"comments":[]}' ;; esac ;;
   "pr view") jq -r --argjson n "$3" '.[] | select(.number == $n) | ["OPEN", "false", "main", .headRefOid, .headRefName, "CLEAN"] | join(" ")' "$F/$r/prs.json" ;;
   "pr checks") jq -r --argjson n "$3" '.[] | select(.number == $n) | .ci' "$F/$r/prs.json" ;;
-  "pr create") echo "https://github.com/yo/r/pull/9" ;;
+  "pr create") [ ! -e "$F/pr-roto" ] || exit 1; echo "https://github.com/yo/r/pull/9" ;;
+  "pr close") [ ! -e "$F/cerrar-roto" ] || exit 1 ;;
   "api "*) exit 1 ;;
 esac
 GH
@@ -96,7 +97,7 @@ sin_triaje() { mkdir -p "$C/estado/triaje"; local r; for r in "$@"; do touch "$C
 caso tick r; pon r "$(issue 1 yo "modo: bien" factory:ready)" "$(issue 2 yo "modo: bien" factory:ready)"
 f tick; ok "el tick construye, y una sola cosa" "$rc-$(lanzadas)" 0-1
 tiene "abre el PR" "$C/out" "pull/9"; no_tiene "el despachador no se encuentra el lock cogido" "$C/err" "otra en marcha"
-tiene "con el presupuesto del tick" "$(echo "$C"/estado/runs/yo-r-1-*/args.txt)" 6
+ok "con el presupuesto del tick" "$(grep -A1 -x -- --max-budget-usd "$(echo "$C"/estado/runs/yo-r-1-*/args.txt)" | tail -n1)" 6
 
 caso fusible r; pon r "$(issue 1 yo "modo: error" factory:ready)"
 f tick; ok "un error del agente pone la parada" "$rc-$(lanzadas)-$([ -s "$C/estado/STOP" ] && echo si)" 0-1-si
@@ -259,7 +260,7 @@ pon r "$(issue 1 yo $'clase: decision\nopciones: a,b,c' factory:options)"; sin_t
 f tick; f tick; f tick
 ok "tres ticks, tres corridas, una opción cada una" "$(lanzadas)-$(find "$C/estado/runs" -maxdepth 1 -name 'yo-r-1-opt-*' | sed 's/.*-opt-\(.\)-.*/\1/' | sort | paste -sd,)" "4-a,b,c"
 ok "tres borradores y una tabla" "$(grep -c '^pr create .* --draft ' "$C/gh.log")-$(grep -c '^issue comment' "$C/gh.log")" 3-1
-tiene "con el presupuesto del tick" "$(echo "$C"/estado/runs/yo-r-1-opt-a-*/args.txt)" 6
+ok "con el presupuesto del tick" "$(grep -A1 -x -- --max-budget-usd "$(echo "$C"/estado/runs/yo-r-1-opt-a-*/args.txt)" | tail -n1)" 6
 f tick; ok "el cuarto no lanza nada ni repite la tabla" "$(lanzadas)-$(grep -c '^issue comment' "$C/gh.log")" 4-1
 f estado; tiene "las corridas de opciones cuentan en el gasto de hoy" "$C/out" "gasto declarado de hoy: 4.75 de 15"
 
@@ -301,6 +302,43 @@ tiene "cerrada la issue, cierra el borrador y borra su rama" "$C/gh.log" "pr clo
 tiene "si la rama se movió, la deja" "$C/gh.log" "pr close 22 -R yo/r --comment"
 ok "solo los borradores de esa issue" "$(grep -c '^pr close' "$C/gh.log")" 2
 f tick; ok "y una sola vez" "$(grep -c '^pr close' "$C/gh.log")-$([ -e "$D5/cerrada" ] && echo si)" 2-si
+
+# ── Lo que encontró la revisión ──
+juego5() { # un juego de la #5 con sus dos borradores abiertos, como en `recoger`
+  D5="$C/estado/opciones/yo-r-5"; mkdir -p "$D5"; touch "$D5/tabla.publicada"
+  echo '{"numero":5,"pregunta":"¿p?","opciones":[{"id":"a","titulo":"ta","renuncia":"ra"},{"id":"b","titulo":"tb","renuncia":"rb"}]}' > "$D5/plan.json"
+  echo '{"estado":"pr","sha":"aaa"}' > "$D5/a.json"; echo '{"estado":"pr","sha":"bbb"}' > "$D5/b.json"
+  jq -n '[[21,"factory/issue-5-opt-a","aaa"],[22,"factory/issue-5-opt-b","bbb"]] | map({number:.[0],headRefName:.[1],headRefOid:.[2],isCrossRepository:false,closingIssuesReferences:[]})' > "$C/r/prs.json"
+  pon r "$(issue 5 yo x factory:options | jq -c '.state="CLOSED"')"
+}
+# Lo que no se pudo cerrar o leer no se da por recogido.
+caso recoger-mal r; sin_triaje r; juego5; touch "$C/cerrar-roto"
+f tick; ok "si gh no cierra un borrador, el juego no se da por recogido" "$(grep -c '^pr close' "$C/gh.log")-$([ -e "$D5/cerrada" ] || echo no)" 2-no
+rm "$C/cerrar-roto"; touch "$C/prs-basura"; f tick
+ok "ni si la lista de PRs no se entiende" "$(grep -c '^pr close' "$C/gh.log")-$([ -e "$D5/cerrada" ] || echo no)" 2-no; tiene "y lo dice" "$C/err" "no entiendo los PRs"
+rm "$C/prs-basura"; f tick; ok "cuando se puede, sí" "$(grep -c '^pr close' "$C/gh.log")-$([ -e "$D5/cerrada" ] && echo si)" 4-si
+
+# Un borrador que no se abre para el juego, sale en averías y no gasta otra corrida.
+caso opcion-sin-pr r; sin_triaje r; pon r "$(issue 1 yo x factory:options)"; mkdir -p "$C/estado/opciones/yo-r-1"; touch "$C/pr-roto"
+echo '{"numero":1,"pregunta":"¿p?","opciones":[{"id":"a","titulo":"ta","renuncia":"ra"},{"id":"b","titulo":"tb","renuncia":"rb"}]}' > "$C/estado/opciones/yo-r-1/plan.json"
+f tick; f tick; ok "el tick siguiente no construye nada más" "$(lanzadas)-$(grep -c '^pr create' "$C/gh.log")" 1-2
+f estado; tiene "y estado dice por qué está parado" "$C/out" "no se pudo abrir su PR en borrador"
+tiene "una firmada sin borradores se ve en PARA DECIDIR" "$C/out" "#1 título 1: opciones firmadas, aún sin borradores"
+
+# Ensayo (FACTORY_SIN_PUBLICAR=1) en scripts/factory: ni escribe en GitHub ni lanza corridas, y su estado no sirve a una real.
+caso ensayo r; pon r "$(issue 1 yo $'clase: decision\nopciones: a,b' -)" "$(issue 2 yo "modo: bien" factory:ready)"
+export FACTORY_SIN_PUBLICAR=1
+f triar yo/r; f opciones yo/r 1
+ok "ensayo: opciones congela el plan sin tocar GitHub" "$rc-$(escribe_gh)-$([ -s "$C/estado/opciones/yo-r-1/plan.json" ] && echo si)" 0-0-si
+tiene "y apunta lo que habría hecho" "$C/estado/gh-no-hecho.log" "gh issue edit 1 -R yo/r --add-label factory:options"
+f firmar yo/r 2; ok "ensayo: firmar tampoco escribe" "$rc-$(escribe_gh)" 0-0; tiene "y lo apunta" "$C/estado/gh-no-hecho.log" "gh issue edit 2 -R yo/r --add-label factory:ready"
+sin_triaje r; f tick; ok "ensayo: el tick no lanza corridas" "$rc-$(lanzadas)" 0-1; tiene "y lo dice" "$C/err" "es un ensayo"
+juego5; f tick; ok "ensayo: recoger no cierra ni da por recogido" "$(escribe_gh)-$([ -e "$D5/cerrada" ] || echo no)" 0-no
+tiene "dice lo que cerraría" "$C/err" "cerraría el borrador #21"
+unset FACTORY_SIN_PUBLICAR
+pon r "$(issue 2 yo "modo: bien" factory:ready)"; f tick; ok "una corrida real no entra en el estado de un ensayo" "$rc-$(lanzadas)" 2-1; tiene "y lo dice" "$C/err" "es de un ensayo"
+caso ensayo-en-real r; pon r "$(issue 2 yo "modo: bien" factory:ready)"; sin_triaje r; f tick
+FACTORY_SIN_PUBLICAR=1 f firmar yo/r 2; ok "un ensayo no entra en un estado real" "$rc-$([ -e "$C/estado/ENSAYO" ] || echo no)-$([ -e "$C/estado/gh-no-hecho.log" ] || echo no)" 2-no-no
 
 echo "test-factory: $pass pass, $fail fail"
 [ "$fail" -eq 0 ]

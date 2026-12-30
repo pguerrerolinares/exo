@@ -22,7 +22,13 @@ case "$1 $2" in
   "repo view") echo main ;;
   "issue view") [ -s "$F/comentarios.json" ] || exit 1; cat "$F/comentarios.json" ;;
   "issue comment") [ ! -e "$F/comentar-roto" ] || exit 1; [ ! -e "$F/comentar-lento" ] || { touch "$F/comentando"; sleep 1; }; while [ $# -gt 1 ]; do [ "$1" != --body-file ] || cat "$2" > "$F/comentario.md"; shift; done ;;
-  "pr create") [ ! -e "$F/pr-lento" ] || { touch "$F/creando"; sleep 1; }; echo "https://github.com/yo/r/pull/9" ;;
+  "issue edit") [ ! -e "$F/editar-roto" ] || exit 1 ;;
+  "pr create") [ ! -e "$F/pr-roto" ] || exit 1; [ ! -e "$F/pr-lento" ] || { touch "$F/creando"; sleep 1; }; echo "https://github.com/yo/r/pull/9"
+    # Con pr-vivos, el PR abierto sale después en `pr list`, con la rama y el commit que tiene en el remoto.
+    [ -e "$F/pr-vivos" ] || exit 0
+    a=("$@"); for i in "${!a[@]}"; do [ "${a[$i]}" != --head ] || h="${a[$((i+1))]}"; done
+    jq --arg h "$h" --arg s "$(git -C "$F/remoto/yo/r.git" rev-parse "refs/heads/$h")" '. + [{number: (length + 31), headRefName: $h, headRefOid: $s, url: "https://github.com/yo/r/pull/9",
+      isCrossRepository: false, closingIssuesReferences: [{number: ($h | capture("issue-(?<n>[0-9]+)").n | tonumber)}]}]' "$F/prs.json" > "$F/prs.nuevo" && mv "$F/prs.nuevo" "$F/prs.json" ;;
 esac
 GH
 cat > "$T/bin/exo" <<'EXO'
@@ -67,6 +73,8 @@ case "$modo" in
   nada) : ;;
   mentira) echo x > a; echo "Diff: +999 −0" >> "$RUN/pr.md" ;;
   sec-motivo) echo "usé ghp_abc" > "$RUN/bloqueada.txt" ;;
+  sec-largo) { printf 'a%.0s' $(seq 298); echo "ghp_abc"; } > "$RUN/bloqueada.txt" ;;
+  motivo-enorme) { printf 'm%.0s' $(seq 70000); } > "$RUN/bloqueada.txt" ;;
   supresion) echo 'x = 1  # noqa: E501' > a.py ;;
   lento) echo $$ > "$RUN/agente.pid"; sleep 8 ;;
   *) echo x > a ;;
@@ -388,7 +396,7 @@ FACTORY_CHECK_CMD=true corre
 tiene "su fallo sale en la tabla" "$(O)/tabla.md" "| falla (1) |"; tiene "y cuando pasa, también" "$(O)/tabla.md" "| pasa |"
 
 # FACTORY_SIN_PUBLICAR=1: todo el camino sin escribir en GitHub ni en el remoto.
-caso ensayo '[]' "$(issue 1 yo bien bug)"; plan 1 a b
+caso ensayo '[]' "$(issue 1 yo bien bug)"; FACTORY_SIN_PUBLICAR=1 corre --issue 1 --dry-run; plan 1 a b
 FACTORY_SIN_PUBLICAR=1 corre --issue 1; FACTORY_SIN_PUBLICAR=1 corre --issue 1
 ok "ensayo: construye las dos opciones sin escribir en GitHub" "$rc-$(corridas)-$(grep -cE '^(issue (edit|comment)|pr create|label create)' "$C/gh.log")" 0-2-0
 tiene "canario: gh sí se usó para leer" "$C/gh.log" "pr list"
@@ -396,6 +404,68 @@ tiene "lo que no hizo queda apuntado" "$(echo "$C"/estado/runs/yo-r-1-opt-a-*/gh
 ok "nada en el remoto" "$(git -C "$C/remoto/yo/r.git" for-each-ref | wc -l | tr -d ' ')" 1
 ok "las ramas quedan en el espejo, fuera de refs/heads" "$(git -C "$C/estado/yo/r.git" for-each-ref --format='%(refname)' refs/opciones refs/heads | paste -sd,)" "refs/opciones/issue-1-opt-a,refs/opciones/issue-1-opt-b"
 ok "y la tabla, en su fichero y sin darla por publicada" "$([ -s "$(O)/tabla.md" ] && echo si)-$([ -e "$(O)/tabla.publicada" ] || echo no)" si-no
+
+# ── Lo que encontró la revisión ──
+# Ensayo y real no comparten estado, y un ensayo no coge de la cola: reconstruiría la misma issue en cada arranque.
+ok "el ensayo marca su estado" "$([ -e "$C/estado/ENSAYO" ] && echo si)" si
+: > "$C/gh.log"; corre
+ok "una corrida real no entra en el estado de un ensayo" "$rc-$(wc -l < "$C/gh.log" | tr -d ' ')" 2-0; tiene "y lo dice" "$C/err" "es de un ensayo"
+FACTORY_SIN_PUBLICAR=1 corre; ok "el ensayo no coge de la cola" "$rc-$(corridas)" 2-2; tiene "y dice cómo" "$C/err" "--issue"
+caso ensayo-en-real '[]' "$(issue 1 yo bien bug)"; corre --issue 1
+FACTORY_SIN_PUBLICAR=1 corre --issue 1; ok "un ensayo no entra en un estado real" "$rc-$(corridas)-$([ -e "$C/estado/ENSAYO" ] || echo no)" 2-1-no
+(unset FACTORY_STATE; FACTORY_SIN_PUBLICAR=1 corre --issue 1; echo "$rc" > "$C/rc"); ok "ni corre sin un FACTORY_STATE aparte" "$(cat "$C/rc")-$(corridas)" 2-1
+
+# Un borrador propio sin anotar (la corrida murió entre abrirlo y anotarlo) se retoma: ni para el juego ni se construye otra vez.
+caso retoma '[]' "$(issue 1 yo bien factory:options)"; plan 1 a b; touch "$C/pr-vivos"
+corre; ok "canario: la opción a tiene su borrador y está anotada" "$rc-$(jq length "$C/prs.json")-$(jq -r .estado "$(O)/a.json")" 0-1-pr
+rm "$(O)/a.json"; FACTORY_WIP=1 corre
+ok "un borrador propio sin anotar se anota sin construir otra vez" "$rc-$(corridas)-$(jq -r '"\(.estado) \(.pr) \(.sha) \(.diff)"' "$(O)/a.json")" "0-1-pr https://github.com/yo/r/pull/9 $(git -C "$C/remoto/yo/r.git" rev-parse factory/issue-1-opt-a) +1 −0 en 1 fichero"
+no_tiene "y no se toma por el juego de otra issue" "$C/err" "otra issue de opciones"
+corre; ok "el juego sigue con la b" "$rc-$(corridas)-$(subida 1-opt-b)-$(comentadas)" 0-2-si-1
+rm "$(O)/b.json"; corre --issue 1; ok "también lanzada con --issue" "$rc-$(corridas)-$(jq -r .estado "$(O)/b.json")" 0-2-pr
+
+# Publicar a medias (el borrador no se abre, la rama no sube): el juego se para a la vista, sin anotar la opción
+# como hecha ni como fallida, sin construir las demás, y el arranque siguiente solo termina de publicar.
+caso pr-roto '[]' "$(issue 1 yo bien factory:options)"; plan 1 a b; touch "$C/pr-vivos" "$C/pr-roto"
+corre; ok "si el borrador no se abre sale 2 y la opción queda pendiente, ni hecha ni fallida" "$rc-$(cd "$(O)" && echo *)-$(subida 1-opt-a)" "2-a.pendiente.json plan.json-si"
+tail -n1 "$C/err" > "$C/ultima"; tiene "la última línea, la que enseña estado, dice qué pasa" "$C/ultima" "no se pudo abrir su PR en borrador"
+no_tiene "la issue no se bloquea" "$C/gh.log" "--add-label factory:blocked"; ok "ni se comenta" "$(comentadas)" 0
+tiene "canario: deja de estar en marcha" "$C/gh.log" "issue edit 1 -R yo/r --remove-label factory:running"
+corre; ok "el arranque siguiente solo reintenta el PR: ni reconstruye la a ni pasa a la b" "$rc-$(corridas)-$(grep -c '^pr create' "$C/gh.log")-$(subida 1-opt-b)" 2-1-2-no
+rm "$C/pr-roto"; corre
+ok "cuando el PR se abre, anota lo que midió aquella corrida" "$rc-$(corridas)-$(jq -r '"\(.estado) \(.pr) \(.diff) \(.coste)"' "$(O)/a.json")-$([ -e "$(O)/a.pendiente.json" ] || echo no)" "0-1-pr https://github.com/yo/r/pull/9 +1 −0 en 1 fichero 1-no"
+corre; ok "y entonces sigue la b, con su tabla" "$rc-$(subida 1-opt-b)-$(comentadas)-$(grep -c '^| [AB] | titulo-[ab] | https' "$(O)/tabla.md")" 0-si-1-2
+caso pr-roto-movida '[]' "$(issue 1 yo bien factory:options)"; plan 1 a b; touch "$C/pr-roto"; corre; rm "$C/pr-roto"
+git -C "$C/semilla" commit -q --allow-empty -m otro; git -C "$C/semilla" push -qf "$C/remoto/yo/r.git" main:factory/issue-1-opt-a
+corre; ok "si la rama subida ya no es la que se anotó, no se reutiliza" "$rc-$(grep -c '^pr create' "$C/gh.log")-$(jq -r .estado "$(O)/a.json")" 1-1-fallida
+caso push-roto '[]' "$(issue 1 yo bien factory:options)"; plan 1 a b; touch "$C/pr-vivos" "$C/push-roto"
+printf '#!/bin/sh\n[ ! -e "%s/push-roto" ]\n' "$C" > "$C/remoto/yo/r.git/hooks/pre-receive"; chmod +x "$C/remoto/yo/r.git/hooks/pre-receive"
+corre; ok "si la rama no sube, la opción tampoco se da por fallida" "$rc-$(cd "$(O)" && echo *)-$(subida 1-opt-a)" "2-a.pendiente.json plan.json-no"
+rm "$C/push-roto"; corre; ok "y después se sube y se publica sin construirla otra vez" "$rc-$(corridas)-$(subida 1-opt-a)-$(jq -r .estado "$(O)/a.json")" 0-1-si-pr
+caso reserva-rota '[]' "$(issue 1 yo bien factory:options)"; plan 1 a b; touch "$C/editar-roto"
+corre; ok "si no se puede reservar, la opción no se quema: no ha gastado nada" "$rc-$(cd "$(O)" && echo *)-$(corridas)" 2-plan.json-0
+rm "$C/editar-roto"; corre; ok "y al arranque siguiente se construye" "$rc-$(subida 1-opt-a)" 0-si
+
+# El texto del triaje (pregunta, título, renuncia) se publica: sin rutas de la máquina ni menciones sueltas.
+caso opcion-ruta '[]' "$(issue 1 yo bien factory:options)"; plan 1 a b
+jq --arg h "$HOME" '.pregunta = "¿\($h)/y o @alguien?" | .opciones[0].titulo = "mira \($h)/secreto/x.py" | .opciones[1].renuncia = "pierde @otro-mas"' "$(O)/plan.json" > "$C/plan.json"; mv "$C/plan.json" "$(O)/plan.json"
+corre; corre; PA="$(echo "$C"/estado/runs/yo-r-1-opt-a-*/pr-final.md)"
+ok "ni la tabla ni el PR llevan la ruta local que escribió el triaje" "$(cat "$(O)/tabla.md" "$PA" | grep -c "$HOME")" 0
+tiene "canario: ese texto sí llega a la tabla" "$(O)/tabla.md" "mira ~/secreto/x.py"; tiene "y al PR" "$PA" "mira ~/secreto/x.py"
+tiene "las menciones van como código" "$(O)/tabla.md" '¿~/y o `@alguien`?'; ok "y ninguna queda suelta" "$(grep -cE '(^|[^`])@(alguien|otro-mas)' "$(O)/tabla.md")" 0
+# La búsqueda de secretos va antes de recortar: un recorte puede partir un token y dejar pasar su principio.
+caso opcion-secreto-largo '[]' "$(issue 1 yo $'bien\nmodo-a: sec-largo' factory:options)"; plan 1 a b
+corre; corre; tiene "un secreto que el recorte partiría tampoco pasa" "$C/comentario.md" "búsqueda de secretos"; no_tiene "ni su principio" "$C/comentario.md" "aaaaaaaa"
+caso opcion-enorme '[]' "$(issue 1 yo $'bien\nmodo-a: motivo-enorme' factory:options)"; plan 1 a b
+corre; corre; tiene "una tabla que no cabe se recorta después y lo dice" "$C/comentario.md" "… recortada"; ok "y cabe en GitHub" "$([ "$(jq -Rs length "$C/comentario.md")" -lt 65536 ] && echo si)" si
+
+# Reabierta y con opciones por construir, la issue deja de darse por recogida.
+caso reabierta '[]' "$(issue 1 yo bien factory:options)"; plan 1 a b; echo '{"estado":"fallida","motivo":"x"}' > "$(O)/a.json"; touch "$(O)/cerrada"
+corre; ok "una issue reabierta que sigue construyendo se volverá a recoger" "$rc-$([ -e "$(O)/cerrada" ] || echo no)" 0-no
+# Un juego a la vez, también con --issue y aunque el empezado no tenga borradores.
+caso dos-juegos '[]' "$(issue 1 yo bien factory:options)" "$(issue 2 yo bien factory:options)"; plan 1 a b; plan 2 a b; echo '{"estado":"fallida","motivo":"x"}' > "$(O)/a.json"
+corre --dry-run --issue 2; ok "con --issue tampoco empieza un juego si hay otro a medias" "$rc" 2; tiene "y lo dice" "$C/err" "otro juego de opciones a medias"
+corre --dry-run; tiene "canario: el que está a medias sí se elige" "$C/err" "elegida la #1, opción b"
 
 echo "test-factory-dispatch: $pass pass, $fail fail"
 [ "$fail" -eq 0 ]
