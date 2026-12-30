@@ -423,6 +423,8 @@ ok "un borrador propio sin anotar se anota sin construir otra vez" "$rc-$(corrid
 no_tiene "y no se toma por el juego de otra issue" "$C/err" "otra issue de opciones"
 corre; ok "el juego sigue con la b" "$rc-$(corridas)-$(subida 1-opt-b)-$(comentadas)" 0-2-si-1
 rm "$(O)/b.json"; corre --issue 1; ok "también lanzada con --issue" "$rc-$(corridas)-$(jq -r .estado "$(O)/b.json")" 0-2-pr
+caso retoma-rara "[$(borrador 21 1 1-opt-a | jq -c '. + {headRefOid: "0123456789012345678901234567890123456789", url: "https://github.com/yo/r/pull/21"}')]" "$(issue 1 yo bien factory:options)"; plan 1 a b
+corre; ok "un borrador cuyo commit no se conoce no se anota con medidas inventadas" "$rc-$(cd "$(O)" && echo *)-$(corridas)" 2-plan.json-0
 
 # Publicar a medias (el borrador no se abre, la rama no sube): el juego se para a la vista, sin anotar la opción
 # como hecha ni como fallida, sin construir las demás, y el arranque siguiente solo termina de publicar.
@@ -441,6 +443,7 @@ corre; ok "si la rama subida ya no es la que se anotó, no se reutiliza" "$rc-$(
 caso push-roto '[]' "$(issue 1 yo bien factory:options)"; plan 1 a b; touch "$C/pr-vivos" "$C/push-roto"
 printf '#!/bin/sh\n[ ! -e "%s/push-roto" ]\n' "$C" > "$C/remoto/yo/r.git/hooks/pre-receive"; chmod +x "$C/remoto/yo/r.git/hooks/pre-receive"
 corre; ok "si la rama no sube, la opción tampoco se da por fallida" "$rc-$(cd "$(O)" && echo *)-$(subida 1-opt-a)" "2-a.pendiente.json plan.json-no"
+ok "lo pendiente guarda el cuerpo del PR que no se abrió" "$([ -s "$(jq -r .cuerpo "$(O)/a.pendiente.json")" ] && echo si)" si
 rm "$C/push-roto"; corre; ok "y después se sube y se publica sin construirla otra vez" "$rc-$(corridas)-$(subida 1-opt-a)-$(jq -r .estado "$(O)/a.json")" 0-1-si-pr
 caso reserva-rota '[]' "$(issue 1 yo bien factory:options)"; plan 1 a b; touch "$C/editar-roto"
 corre; ok "si no se puede reservar, la opción no se quema: no ha gastado nada" "$rc-$(cd "$(O)" && echo *)-$(corridas)" 2-plan.json-0
@@ -452,6 +455,7 @@ jq --arg h "$HOME" '.pregunta = "¿\($h)/y o @alguien?" | .opciones[0].titulo = 
 corre; corre; PA="$(echo "$C"/estado/runs/yo-r-1-opt-a-*/pr-final.md)"
 ok "ni la tabla ni el PR llevan la ruta local que escribió el triaje" "$(cat "$(O)/tabla.md" "$PA" | grep -c "$HOME")" 0
 tiene "canario: ese texto sí llega a la tabla" "$(O)/tabla.md" "mira ~/secreto/x.py"; tiene "y al PR" "$PA" "mira ~/secreto/x.py"
+# shellcheck disable=SC2016 # las comillas invertidas son el texto que se espera
 tiene "las menciones van como código" "$(O)/tabla.md" '¿~/y o `@alguien`?'; ok "y ninguna queda suelta" "$(grep -cE '(^|[^`])@(alguien|otro-mas)' "$(O)/tabla.md")" 0
 # La búsqueda de secretos va antes de recortar: un recorte puede partir un token y dejar pasar su principio.
 caso opcion-secreto-largo '[]' "$(issue 1 yo $'bien\nmodo-a: sec-largo' factory:options)"; plan 1 a b
@@ -462,6 +466,7 @@ corre; corre; tiene "una tabla que no cabe se recorta después y lo dice" "$C/co
 # Reabierta y con opciones por construir, la issue deja de darse por recogida.
 caso reabierta '[]' "$(issue 1 yo bien factory:options)"; plan 1 a b; echo '{"estado":"fallida","motivo":"x"}' > "$(O)/a.json"; touch "$(O)/cerrada"
 corre; ok "una issue reabierta que sigue construyendo se volverá a recoger" "$rc-$([ -e "$(O)/cerrada" ] || echo no)" 0-no
+touch "$(O)/cerrada"; corre; ok "y también con todo construido: abierta y con factory:options no está recogida" "$rc-$([ -e "$(O)/cerrada" ] || echo no)" 4-no
 # Un juego a la vez, también con --issue y aunque el empezado no tenga borradores.
 caso dos-juegos '[]' "$(issue 1 yo bien factory:options)" "$(issue 2 yo bien factory:options)"; plan 1 a b; plan 2 a b; echo '{"estado":"fallida","motivo":"x"}' > "$(O)/a.json"
 corre --dry-run --issue 2; ok "con --issue tampoco empieza un juego si hay otro a medias" "$rc" 2; tiene "y lo dice" "$C/err" "otro juego de opciones a medias"
