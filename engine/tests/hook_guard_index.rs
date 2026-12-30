@@ -21,6 +21,13 @@ fn entorno(d: &Path, exo_bin: Option<PathBuf>, exo_index: Option<PathBuf>) -> En
     }
 }
 
+/// Db existente: el guard solo refresca, nunca crea.
+fn db(d: &Path) -> PathBuf {
+    let p = d.join("i.db");
+    std::fs::write(&p, "").unwrap();
+    p
+}
+
 fn stop() -> Evento {
     Evento {
         harness: Harness::Claude,
@@ -89,7 +96,7 @@ mod unix {
     fn no_espera() {
         let d = tempfile::tempdir().unwrap();
         let (bin, go, done) = stub(d.path());
-        let en = entorno(d.path(), Some(bin), Some(d.path().join("i.db")));
+        let en = entorno(d.path(), Some(bin), Some(db(d.path())));
         // Si el guard esperase al hijo no volvería: el stub sigue bloqueado en
         // `go` hasta que el test lo suelta. El hilo + recv_timeout convierte el
         // cuelgue en fallo.
@@ -120,7 +127,7 @@ mod unix {
     fn argumentos() {
         let d = tempfile::tempdir().unwrap();
         let (bin, go, done) = stub(d.path());
-        let db = d.path().join("i.db");
+        let db = db(d.path());
         let en = entorno(d.path(), Some(bin), Some(db.clone()));
         exo::hook::guards::index::index(&stop(), &en);
         suelta_y_espera(&go, &done);
@@ -133,7 +140,7 @@ mod unix {
     fn grupo_propio() {
         let d = tempfile::tempdir().unwrap();
         let (bin, go, done) = stub(d.path());
-        let en = entorno(d.path(), Some(bin), Some(d.path().join("i.db")));
+        let en = entorno(d.path(), Some(bin), Some(db(d.path())));
         exo::hook::guards::index::index(&stop(), &en);
         suelta_y_espera(&go, &done);
         let log = std::fs::read_to_string(&en.rutas.index_log).unwrap();
@@ -155,7 +162,7 @@ fn fallo_detach() {
     let en = entorno(
         d.path(),
         Some(d.path().join("no-existe")),
-        Some(d.path().join("i.db")),
+        Some(db(d.path())),
     );
     assert!(matches!(
         exo::hook::guards::index::index(&stop(), &en),
@@ -164,6 +171,23 @@ fn fallo_detach() {
     let p = payloads(&en);
     assert_eq!(p.len(), 1, "{p:?}");
     assert!(p[0].starts_with("reason=detach-failed"), "{p:?}");
+}
+
+#[test]
+fn sin_indice_no_lanza() {
+    let d = tempfile::tempdir().unwrap();
+    // Con un binario inexistente, lanzarlo dejaría `detach-failed`.
+    let en = entorno(
+        d.path(),
+        Some(d.path().join("no-existe")),
+        Some(d.path().join("i.db")),
+    );
+    assert!(matches!(
+        exo::hook::guards::index::index(&stop(), &en),
+        Decision::Allow
+    ));
+    assert_eq!(payloads(&en), vec!["reason=no-index".to_string()]);
+    assert!(!en.rutas.index_log.exists());
 }
 
 /// Sin `exo_index` la db sale de la config; `carga()` lee `EXO_CONFIG`, así que

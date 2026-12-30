@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 // Sin tildes a propósito: el golden lo fija así. Primer párrafo reescrito como orden (spec kb-uso-forzado §3.4).
-pub const FALLBACK: &str = "ANTES de tocar nada, consulta la KB: lanza `exo search <tema>` o `exo recall`. La KB guarda decisiones previas que no estan en este repo ni en tus pesos. Al cerrar una sesion con decisiones/aprendizajes, documentalos con /document (busca antes de escribir; edita la nota canonica en vez de duplicar).
+pub const FALLBACK: &str = "ANTES de tocar nada, consulta la KB: lanza `exo search <tema>` o `exo recall`; si responden «DB no encontrada», aqui no hay indice: usa el `Mapa de la KB`, Grep y Read. La KB guarda decisiones previas que no estan en este repo ni en tus pesos. Al cerrar una sesion con decisiones/aprendizajes, documentalos con /document (busca antes de escribir; edita la nota canonica en vez de duplicar).
 
 MODO ORQUESTADOR LIMPIO (por defecto): delega investigacion, ejecucion multi-paso y lecturas voluminosas a subagentes. Quedate con la CONCLUSION, no con el material crudo. Context-rot validado: mas contexto en el padre = peor rendimiento. Tu contexto es para sintetizar y decidir, no para acumular fuentes.
 

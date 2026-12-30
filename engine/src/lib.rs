@@ -226,6 +226,8 @@ pub fn refresca_indice(kb: &Path, db: &Path) -> Result<indexer::Resumen> {
 /// `Embedder` porque el indexer necesita `dims` (p.ej. para decidir si hay
 /// algo que embeber) sin pagar la carga del modelo.
 pub struct ConfigEmbeddings {
+    /// `[embeddings] enabled`: `false` = índice solo de texto.
+    pub activos: bool,
     pub modelo: String,
     pub dims: usize,
 }
@@ -234,6 +236,7 @@ pub struct ConfigEmbeddings {
 pub fn config_embeddings() -> Result<ConfigEmbeddings> {
     let cfg = config::carga()?;
     Ok(ConfigEmbeddings {
+        activos: cfg.embeddings.enabled,
         modelo: cfg.embeddings.model,
         dims: cfg.embeddings.dims,
     })

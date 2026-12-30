@@ -29,6 +29,7 @@ pub fn desde_basic_memory(json: &str) -> Result<(PathBuf, String, Embeddings)> {
         .and_then(|p| p.as_str())
         .with_context(|| format!("projects.{nombre}.path ausente en la config de basic-memory"))?;
     let emb = Embeddings {
+        enabled: true,
         model: v["semantic_embedding_model"]
             .as_str()
             .context("semantic_embedding_model ausente")?

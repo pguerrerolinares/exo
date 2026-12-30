@@ -1,6 +1,6 @@
 # Auto-distill (brief del subagente)
 
-**Cuándo cargar:** en el paso 5 de `SKILL.md`, cuando el gate mordió. Quien corre `/document` lanza el subagente (`model:
+**Cuándo cargar:** en el paso 5 de `SKILL.md`, cuando el gate mordió, nunca en una sesión cloud. Quien corre `/document` lanza el subagente (`model:
 sonnet`, contexto limpio, síncrono, tope 10 min) y le pasa el bloque de abajo
 literal, sustituyendo `<kb>`, `<ruta>`, `<slug>`, `<techo>` y `<wt>`. `<ruta>` va
 **relativa a la raíz de la KB** (la `path` de `search` y el trailer `Gate:` ya

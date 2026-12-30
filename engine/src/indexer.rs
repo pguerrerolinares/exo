@@ -179,6 +179,20 @@ pub fn indexa(kb: &Path, db_ruta: &Path) -> Result<Resumen> {
     // para cada ruta, `git_epoch_de` ya es fail-silent).
     let mut epochs_batch: Option<HashMap<String, i64>> = None;
 
+    // Notas con trozos sin vector: las dejó un índice solo de texto. Con los
+    // embeddings activos hay que rehacerlas aunque su mtime no haya cambiado.
+    let sin_vectores: HashSet<String> = if cfg.activos {
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT n.ruta FROM trozos t JOIN notas n ON n.permalink = t.permalink
+             WHERE t.id NOT IN (SELECT rowid FROM vectores)",
+        )?;
+        stmt.query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()
+            .context("listar notas sin vectores")?
+    } else {
+        HashSet::new()
+    };
+
     let existentes: HashMap<String, f64> = {
         let mut stmt = conn.prepare("SELECT ruta, mtime FROM notas")?;
         stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?)))?
@@ -197,7 +211,7 @@ pub fn indexa(kb: &Path, db_ruta: &Path) -> Result<Resumen> {
         vistas.insert(ruta_rel.clone());
 
         let mtime = mtime_de(ruta_abs)?;
-        if existentes.get(&ruta_rel) == Some(&mtime) {
+        if existentes.get(&ruta_rel) == Some(&mtime) && !sin_vectores.contains(&ruta_rel) {
             saltadas += 1;
             continue;
         }
@@ -268,8 +282,9 @@ pub fn indexa(kb: &Path, db_ruta: &Path) -> Result<Resumen> {
         reindexa_aristas_de_nota(&tx, &n.permalink, &n.cuerpo)
             .with_context(|| format!("reindexar aristas de {}", n.permalink))?;
 
-        let (embebidos, reusados) = reindexa_trozos_de_nota(&tx, &n.permalink, &n.cuerpo)
-            .with_context(|| format!("reindexar trozos/vectores de {}", n.permalink))?;
+        let (embebidos, reusados) =
+            reindexa_trozos_de_nota(&tx, &n.permalink, &n.cuerpo, cfg.activos)
+                .with_context(|| format!("reindexar trozos/vectores de {}", n.permalink))?;
         trozos_embebidos += embebidos;
         trozos_reusados += reusados;
 
@@ -340,11 +355,13 @@ fn borra_trozos_y_vectores_de_nota(conn: &Connection, permalink: &str) -> Result
 /// ante re-ejecución), trocea `cuerpo` (spec §2.1) y embebe en batch. Nota
 /// sin trozos (cuerpo vacío) jamás toca el embedder de proceso — ni lo
 /// inicializa si aún no lo estaba (Task 2 del brief: "solo si hay algo que
-/// embeber").
+/// embeber"). Con `embeber = false` los trozos sin vector previo se guardan
+/// sin él; los que ya lo tenían lo conservan.
 fn reindexa_trozos_de_nota(
     conn: &Connection,
     permalink: &str,
     cuerpo: &str,
+    embeber: bool,
 ) -> Result<(usize, usize)> {
     // Cache de embeddings por CONTENIDO del trozo (M6-01b): se leen los
     // vectores previos ANTES de borrarlos, indexados por su texto. Un trozo
@@ -378,7 +395,7 @@ fn reindexa_trozos_de_nota(
             .collect()
     };
 
-    let recien_embebidos: HashMap<String, Vec<f32>> = if pendientes.is_empty() {
+    let recien_embebidos: HashMap<String, Vec<f32>> = if pendientes.is_empty() || !embeber {
         // Ni una llamada al embedder: ni siquiera se inicializa el modelo si
         // no lo estaba (la propiedad de m2-06 se conserva).
         HashMap::new()
@@ -397,13 +414,14 @@ fn reindexa_trozos_de_nota(
         let vector = match previos.get(texto) {
             Some(v) => {
                 reusados += 1;
-                v
+                Some(v)
             }
+            None if !embeber => None,
             None => {
                 embebidos += 1;
-                recien_embebidos.get(texto).with_context(|| {
+                Some(recien_embebidos.get(texto).with_context(|| {
                     format!("embedding ausente del trozo {orden} de {permalink}")
-                })?
+                })?)
             }
         };
         conn.execute(
@@ -412,8 +430,10 @@ fn reindexa_trozos_de_nota(
         )
         .with_context(|| format!("insertar trozo {orden} de {permalink}"))?;
         let id = conn.last_insert_rowid();
-        vectores::inserta(conn, id, vector)
-            .with_context(|| format!("insertar vector del trozo id={id}"))?;
+        if let Some(v) = vector {
+            vectores::inserta(conn, id, v)
+                .with_context(|| format!("insertar vector del trozo id={id}"))?;
+        }
     }
 
     // `embebidos` cuenta trozos escritos con vector nuevo; si un mismo texto

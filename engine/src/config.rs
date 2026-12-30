@@ -156,9 +156,18 @@ pub struct Index {
 
 #[derive(Debug, Deserialize, PartialEq)]
 pub struct Embeddings {
+    /// `false` = índice solo de texto: `exo index` no carga el modelo ni escribe
+    /// vectores, y la búsqueda hybrid sale de FTS con aviso. Pensado para
+    /// contenedores efímeros. Ausente = `true`.
+    #[serde(default = "activado")]
+    pub enabled: bool,
     pub model: String,
     pub dims: usize,
     pub min_similarity: f64,
+}
+
+fn activado() -> bool {
+    true
 }
 
 /// Ruta del fichero de config: `$EXO_CONFIG` si está definida, si no
