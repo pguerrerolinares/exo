@@ -48,7 +48,9 @@ Comprueba la primera sesión con `exo doctor`.
 ## Qué cambia respecto a local
 
 - **Búsqueda.** `exo search` y `exo recall --query` sirven solo texto y lo avisan. El
-  índice se refresca al parar, en segundos.
+  índice se refresca al parar, en segundos. Para una cadena exacta, `rg` sobre la KB:
+  viene instalado y salta ocultos y lo ignorado por git. Por eso mismo no vale para
+  comprobar secretos: eso es `exo secrets`.
 - **Escritura.** `/document` llama a `plugins/exo/scripts/kb-nube.sh`: instala el gate
   de pre-commit, trae el historial completo (sin él el trinquete se abstiene) y sube
   la rama. Sin gate no hay push. Si se te olvida `/document`, el porqué de esa sesión

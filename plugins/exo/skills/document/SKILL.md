@@ -34,7 +34,8 @@ aviso visible: si el engine falla, cae a búsqueda por texto y añade una línea
 al resumen final (`<engine> unavailable → fallback`) — nunca bloquees el
 cierre por esto. Sin índice (`DB no encontrada`) fallan `search`, `recall
 --query`, `targets` y también `exo write`: elige la nota con el `Mapa de la KB`
-y `Grep` sobre la raíz de la KB, y escribe con `Edit`/`Write` sobre el fichero
+y `Grep` sobre la raíz de la KB (desde la shell, `rg`; salta ocultos y lo de
+`.gitignore`, así que no lo uses para comprobar secretos), y escribe con `Edit`/`Write` sobre el fichero
 (bitácora: bloque al final con su cabecera; nota nueva: `permalink`, `title`,
 `type`, `tags` y `tier` a mano). El pre-commit sigue validando.
 
