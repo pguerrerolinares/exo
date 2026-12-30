@@ -231,6 +231,23 @@ pub fn version_dir_mas_alta(base: &Path) -> Option<(PathBuf, (u32, u32, u32))> {
         .max_by_key(|(_, v)| *v)
 }
 
+/// El plugin exo que claude.ai sincroniza desde la cuenta (así llega a una sesión
+/// cloud): `~/.claude/plugins/synced/<cuenta>/exo`, sin directorio de versión, que
+/// sale de su `plugin.json`.
+fn plugin_sincronizado(home: &Path) -> Option<(PathBuf, (u32, u32, u32))> {
+    let base = home.join(".claude").join("plugins").join("synced");
+    std::fs::read_dir(base)
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let dir = e.path().join("exo");
+            let json = std::fs::read_to_string(dir.join(".claude-plugin/plugin.json")).ok()?;
+            let json: serde_json::Value = serde_json::from_str(&json).ok()?;
+            Some((dir, parse_semver(json["version"].as_str()?)?))
+        })
+        .max_by_key(|(_, v)| *v)
+}
+
 /// `ENGINE_MIN` es el fichero de una línea (`plugins/exo/ENGINE_MIN` en el
 /// repo, copiado tal cual al instalar) donde el PLUGIN declara la versión
 /// mínima de engine con la que fue probado. Este check compara ESE número
@@ -249,7 +266,11 @@ fn check_plugin_compat(entorno: &Entorno) -> Check {
         .join("cache")
         .join("exo")
         .join("exo");
-    let Some((dir, version)) = version_dir_mas_alta(&base) else {
+    let instalado = version_dir_mas_alta(&base)
+        .into_iter()
+        .chain(plugin_sincronizado(&entorno.home))
+        .max_by_key(|(_, v)| *v);
+    let Some((dir, version)) = instalado else {
         return Check::nuevo(
             "plugin_compat",
             Estado::Warn,
@@ -1099,6 +1120,24 @@ fn check_hook_precommit(entorno: &Entorno, cfg: Option<&crate::config::Config>) 
     if let Some(muerto) = gate_no_ejecutable(&hook) {
         return muerto;
     }
+    if let Some(script) = script_literal(&contenido) {
+        let artefacto = format!("{} -> {}", hook.display(), script.display());
+        return if script.is_file() {
+            Check::nuevo(
+                "kb_precommit_hook",
+                Estado::Ok,
+                artefacto,
+                "el shim ejecuta ese kb-precommit.sh",
+            )
+        } else {
+            Check::nuevo(
+                "kb_precommit_hook",
+                Estado::Fail,
+                artefacto,
+                "el shim apunta a un kb-precommit.sh que no existe: el gate de la KB no puede correr",
+            )
+        };
+    }
     match script_del_plugin(&entorno.home) {
         Some((script, true)) => Check::nuevo(
             "kb_precommit_hook",
@@ -1139,6 +1178,17 @@ fn gate_no_ejecutable(hook: &std::path::Path) -> Option<Check> {
             hook.display()
         ),
     ))
+}
+
+/// Ruta absoluta del shim que escribe `kb-nube.sh` en sesiones cloud
+/// (`exec bash /…/kb-precommit.sh "$@"`). El shim local no la lleva: la busca con un
+/// glob, y eso lo replica `script_del_plugin`.
+fn script_literal(shim: &str) -> Option<PathBuf> {
+    shim.lines()
+        .filter_map(|l| l.trim().strip_prefix("exec bash "))
+        .filter_map(|resto| resto.split_whitespace().next())
+        .find(|r| r.starts_with('/') && r.ends_with("/kb-precommit.sh"))
+        .map(PathBuf::from)
 }
 
 /// ¿A qué `kb-precommit.sh` resolvería el shim? Replica el glob del shim real

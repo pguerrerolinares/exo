@@ -1412,3 +1412,63 @@ fn rules_coverage_es_ok_sin_fichas_o_con_todas_completas() {
     let informe = analiza(&entorno_con_config(dir.path()));
     assert_eq!(check(&informe, "rules_coverage").estado, Estado::Ok);
 }
+
+/// Layout del plugin que claude.ai sincroniza desde la cuenta (sesiones cloud).
+fn plugin_sincronizado(home: &Path, version: &str, engine_min: &str) -> PathBuf {
+    let dir = home.join(".claude/plugins/synced/org_cuenta/exo");
+    fs::create_dir_all(dir.join(".claude-plugin")).unwrap();
+    fs::create_dir_all(dir.join("scripts")).unwrap();
+    fs::write(
+        dir.join(".claude-plugin/plugin.json"),
+        format!(r#"{{"name":"exo","version":"{version}"}}"#),
+    )
+    .unwrap();
+    fs::write(dir.join("ENGINE_MIN"), engine_min).unwrap();
+    fs::write(dir.join("scripts/kb-precommit.sh"), "#!/bin/sh\n").unwrap();
+    dir
+}
+
+#[test]
+fn plugin_sincronizado_desde_la_cuenta_cuenta_como_instalado() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("kb")).unwrap();
+    let home = dir.path().join("home");
+    plugin_sincronizado(&home, "1.56.0", "0.0.0");
+    let informe = analiza(&entorno_con_config(dir.path()));
+    let c = check(&informe, "plugin_compat");
+    assert_eq!(c.estado, Estado::Ok, "{}", c.detalle);
+    assert!(c.artefacto.contains("plugin 1.56.0"), "{}", c.artefacto);
+
+    // Con las dos copias manda la versión más alta.
+    plugin_con_engine_min(&home, "exo", "1.57.0", "99.0.0");
+    let informe = analiza(&entorno_con_config(dir.path()));
+    let c = check(&informe, "plugin_compat");
+    assert_eq!(c.estado, Estado::Fail, "{}", c.artefacto);
+}
+
+#[cfg(unix)]
+#[test]
+fn el_shim_de_kb_nube_se_juzga_por_su_ruta_literal() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = plugin_sincronizado(&dir.path().join("home"), "1.56.0", "0.0.0")
+        .join("scripts/kb-precommit.sh");
+    let hook = dir.path().join("kb/.git/hooks/pre-commit");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    fs::write(
+        &hook,
+        format!(
+            "#!/usr/bin/env bash\nexec bash {} \"$@\"\n",
+            script.display()
+        ),
+    )
+    .unwrap();
+    hazlo_ejecutable(&hook);
+    let informe = analiza(&entorno_con_config(dir.path()));
+    let c = check(&informe, "kb_precommit_hook");
+    assert_eq!(c.estado, Estado::Ok, "{}", c.detalle);
+
+    fs::remove_file(&script).unwrap();
+    let informe = analiza(&entorno_con_config(dir.path()));
+    let c = check(&informe, "kb_precommit_hook");
+    assert_eq!(c.estado, Estado::Fail, "{}", c.detalle);
+}
