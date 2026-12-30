@@ -170,7 +170,7 @@ tabla() {
          | "| \($o.id | ascii_upcase) | \($o.titulo | celda) | "
            + (if .estado == "pr" then "\(.pr) | \(if .comprobacion == null then "no medido: mira la CI del PR" elif .comprobacion == 0 then "pasa" else "falla (\(.comprobacion))" end) | \(.diff) | \(.supresiones // "no se pudo contar")"
               else "no construida: \(.motivo // "sin motivo" | celda) | — | — | —" end)
-           + " | \(if .coste == null then "no declarado" else "\(.coste) USD" end) | \(.minutos // "?") min | \($o.renuncia | celda) |"),
+           + " | \(if .coste == null then "no declarado" else "\(.coste * 100 | round / 100) USD" end) | \(.minutos // "?") min | \($o.renuncia | celda) |"),
         "", (if any($r[]; .estado == "pr") then "Decidir es mergear uno. Al cerrarse esta issue la fábrica cierra los demás; para ninguna, cierra la issue."
              else "Ninguna opción llegó a PR: la issue queda en factory:blocked. Contesta en ella." end)' "${f[@]}" \
       | sed 's/allow-secret/allow_secret/g' > "$cuerpo"; }; then
@@ -255,11 +255,14 @@ ELEGIDA="$(jq -c --arg o "$OWNER" --arg n "$ISSUE" --argjson prs "$PRS" --argjso
                    else null end)}]
   | sort_by(.createdAt) | sort_by(if .empezada then 0 elif .opcion == null then 1 else 2 end)' <<<"$ABIERTAS")" || fin "no pude elegir la issue"
 jq -r '.[] | select(.pega) | "salto la #\(.number): \(.pega)"' <<<"$ELEGIDA" | while IFS= read -r l; do di "$l"; done
+# Lanzada con --issue y con el juego ya entero no es un error de uso: no queda nada que lanzar.
+CONSTRUIDAS="$(jq -r --arg n "$ISSUE" 'any(.[]; (.number | tostring) == $n and ((.pega // "") | startswith("sus opciones ya están construidas")))' <<<"$ELEGIDA")"
 ELEGIDA="$(jq -c '[.[] | select(.pega | not)][0] // empty' <<<"$ELEGIDA")"
 # Seguir un juego empezado no espera al tope: sus borradores ya ocupan el hueco.
 [ "$en_cola" -lt "$WIP" ] || [ "$(jq -r '.empezada' <<<"${ELEGIDA:-null}")" = true ] \
   || fin "ya hay $en_cola issues con PRs de la fábrica sin mergear (límite $WIP): revísalos primero" 4
 if [ -z "$ELEGIDA" ]; then
+  [ "$CONSTRUIDAS" != true ] || fin "la #$ISSUE no tiene nada que lanzar" 4
   [ -z "$ISSUE" ] || fin "la #$ISSUE no se puede lanzar (o no está abierta)"
   fin "no hay issues listas en $REPO" 4
 fi

@@ -63,6 +63,7 @@ echo x > a; git add -A; git commit -qm "fix: x"; echo '{"is_error":false,"total_
 CL
 chmod +x "$T"/bin/*
 export HOME="$T/home" GIT_CONFIG_NOSYSTEM=1 PATH="$T/bin:$PATH" ANTHROPIC_API_KEY=secreto
+unset FACTORY_SIN_PUBLICAR FACTORY_CHECK_CMD # heredados de quien llama (un ensayo en marcha) cambian lo que se prueba
 git config --global user.name t; git config --global user.email t@t.invalid; git config --global init.defaultBranch main
 FACTORY_ADB_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"; export FACTORY_ADB_PORT
 

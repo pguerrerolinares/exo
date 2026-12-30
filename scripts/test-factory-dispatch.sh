@@ -85,6 +85,7 @@ CL
 chmod +x "$T/bin/gh" "$T/bin/claude" "$T/bin/exo"
 
 export HOME="$T/home" GIT_CONFIG_NOSYSTEM=1
+unset FACTORY_SIN_PUBLICAR FACTORY_CHECK_CMD # heredados de quien llama (un ensayo en marcha) cambian lo que se prueba
 git config --global user.name t; git config --global user.email t@t.invalid; git config --global init.defaultBranch main
 PUERTO="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 export FACTORY_ADB_PORT="$PUERTO" # propio: el de por defecto puede ser el de una fábrica en marcha
@@ -397,13 +398,17 @@ tiene "su fallo sale en la tabla" "$(O)/tabla.md" "| falla (1) |"; tiene "y cuan
 
 # FACTORY_SIN_PUBLICAR=1: todo el camino sin escribir en GitHub ni en el remoto.
 caso ensayo '[]' "$(issue 1 yo bien bug)"; FACTORY_SIN_PUBLICAR=1 corre --issue 1 --dry-run; plan 1 a b
-FACTORY_SIN_PUBLICAR=1 corre --issue 1; FACTORY_SIN_PUBLICAR=1 corre --issue 1
+FACTORY_SIN_PUBLICAR=1 corre --issue 1; jq '.coste = 3.6511492999999997' "$(O)/a.json" > "$C/a.tmp" && mv "$C/a.tmp" "$(O)/a.json"
+FACTORY_SIN_PUBLICAR=1 corre --issue 1
 ok "ensayo: construye las dos opciones sin escribir en GitHub" "$rc-$(corridas)-$(grep -cE '^(issue (edit|comment)|pr create|label create)' "$C/gh.log")" 0-2-0
 tiene "canario: gh sí se usó para leer" "$C/gh.log" "pr list"
 tiene "lo que no hizo queda apuntado" "$(echo "$C"/estado/runs/yo-r-1-opt-a-*/gh-no-hecho.log)" "pr create"
 ok "nada en el remoto" "$(git -C "$C/remoto/yo/r.git" for-each-ref | wc -l | tr -d ' ')" 1
 ok "las ramas quedan en el espejo, fuera de refs/heads" "$(git -C "$C/estado/yo/r.git" for-each-ref --format='%(refname)' refs/opciones refs/heads | paste -sd,)" "refs/opciones/issue-1-opt-a,refs/opciones/issue-1-opt-b"
 ok "y la tabla, en su fichero y sin darla por publicada" "$([ -s "$(O)/tabla.md" ] && echo si)-$([ -e "$(O)/tabla.publicada" ] || echo no)" si-no
+# Vistos en el ensayo real con la #378: el coste salía con quince decimales y, con el juego entero, --issue salía con 2.
+tiene "el coste sale redondeado a céntimos" "$(O)/tabla.md" "| 3.65 USD |"
+FACTORY_SIN_PUBLICAR=1 corre --issue 1; ok "con el juego entero, --issue no tiene nada que lanzar" "$rc-$(corridas)" 4-2
 
 # ── Lo que encontró la revisión ──
 # Ensayo y real no comparten estado, y un ensayo no coge de la cola: reconstruiría la misma issue en cada arranque.
