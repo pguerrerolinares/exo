@@ -119,11 +119,12 @@ elif [ -e "$ESTADO/ENSAYO" ]; then fin "$ESTADO es de un ensayo (FACTORY_SIN_PUB
 mkdir -p "$ESTADO/$OWNER" "$ESTADO/runs" || fin "no puedo escribir en $ESTADO"
 # Una llamada de red colgada pararía la cola. --foreground para que Ctrl-C le siga llegando; sin
 # el fd 9, porque al vencer solo muere la orden y un nieto suyo se quedaría con el lock. Donde el
-# script ignora las señales, sin --foreground: `timeout` no hereda ese «ignorar» y Ctrl-C mataría a gh.
+# script ignora las señales, sin --foreground: `timeout` pone sus propios manejadores y Ctrl-C mataría a gh.
+# El KILL va pronto: el `timeout` de uutils 0.10 (Ubuntu 26.04) sí se lo hereda a gh, que ahí no atiende el TERM.
 limite() {
   local f=(--foreground)
   [ "$(trap -p INT)" != "trap -- '' SIGINT" ] || f=()
-  timeout "${f[@]}" --kill-after=10s "${FACTORY_NET_TIMEOUT:-10m}" "$@" 9>&-
+  timeout "${f[@]}" --kill-after=2s "${FACTORY_NET_TIMEOUT:-10m}" "$@" 9>&-
 }
 # Ensayo (FACTORY_SIN_PUBLICAR=1): de gh solo pasan las lecturas; lo demás se apunta y no se hace.
 NO_HECHO="$ESTADO/gh-no-hecho.log"

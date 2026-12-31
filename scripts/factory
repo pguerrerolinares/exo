@@ -62,7 +62,7 @@ TMP="" CLON="" FALLO="" PARAR=0 AGENTE=""
 trap '[ -z "$TMP" ] || rm -rf "$TMP"; [ -z "$CLON" ] || rm -rf "$CLON"' EXIT
 
 # Como en factory-dispatch.sh: una llamada colgada pararía el timer, y con el lock también la cola.
-limite() { timeout --foreground --kill-after=10s "${FACTORY_NET_TIMEOUT:-10m}" "$@" 9>&-; }
+limite() { timeout --foreground --kill-after=2s "${FACTORY_NET_TIMEOUT:-10m}" "$@" 9>&-; }
 # Ensayo (FACTORY_SIN_PUBLICAR=1): de gh solo pasan las lecturas; lo demás se apunta y no se hace.
 gh() {
   case "${FACTORY_SIN_PUBLICAR:-} ${1:-} ${2:-}" in

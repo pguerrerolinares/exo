@@ -16,7 +16,7 @@ mkdir -p "$T/bin" "$T/home"
 cat > "$T/bin/gh" <<'GH'
 #!/usr/bin/env bash
 echo "$*" >> "$F/gh.log"
-[ "$1 $2" != "$(cat "$F/colgado" 2>/dev/null)" ] || exec sleep 12
+[ "$1 $2" != "$(cat "$F/colgado" 2>/dev/null)" ] || { trap '' TERM; exec sleep 12; } # sordo a TERM, como lo deja el timeout de uutils 0.10
 case "$1 $2" in
   "pr list") cat "$F/prs.json" ;;
   "issue list") cat "$F/issues.json" ;;
