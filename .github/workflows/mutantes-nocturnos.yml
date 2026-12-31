@@ -1,18 +1,25 @@
-name: mutantes nocturnos
+name: mutantes (a mano)
 
-# cargo-mutants sobre las líneas de engine/src que entraron en main desde la
-# última corrida verde (scripts/mutantes-nocturnos.sh). No va en ci.yml a
-# propósito: cada mutante recompila y corre la suite entera (~2 min), y un PR
-# no puede esperar eso. Rojo = entró código cuyos tests no cazan un mutante;
-# como la base es la última VERDE, el tramo rojo se vuelve a mutar cada noche
-# hasta que se arregle. Rojo abre una issue `mutantes-nocturnos` (o comenta en la
-# abierta) y la primera noche verde la cierra: del 2026-11-04 al 2026-12-18
-# estuvo 44 noches en rojo sin que nadie lo viera (#303).
+# cargo-mutants sobre las líneas de engine/src que entraron en main desde `base`
+# (scripts/mutantes-nocturnos.sh). Se lanza a mano, antes de una release. No va
+# en ci.yml a propósito: cada mutante recompila y corre la suite entera, y un PR
+# no puede esperar eso. Rojo = entró código cuyos tests no cazan un mutante; abre
+# una issue `mutantes-nocturnos` (o comenta en la abierta) y un verde la cierra.
+#
+# Hasta 2026-12 corría cada noche; se quitó el cron tras 56 corridas seguidas
+# en rojo. La base era la última corrida VERDE (2026-11-03), el diff
+# solo crecía y el paso se corta a los 280 min: a ~50 s por mutante caben unos
+# 330 (#354). Por eso se le puede dar la base: la release anterior suele caber.
+# Un verde con `base` solo dice que ese tramo está limpio, pero pasa a ser la
+# última verde: la siguiente corrida sin `base` no mira nada anterior.
 
 on:
-  schedule:
-    - cron: '23 2 * * *'
   workflow_dispatch:
+    inputs:
+      base:
+        description: 'Mutar lo que entró desde este tag o commit (p. ej. el de la última release). Vacío: desde la última corrida verde'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -28,8 +35,8 @@ env:
 
 jobs:
   mutantes:
-    name: mutantes del día
-    # Un fork no tiene historial de corridas y mutaría por fecha cada noche.
+    name: mutantes desde la base
+    # Un fork no tiene corridas verdes: sin `base` mutaría solo las últimas 25 h.
     if: github.repository == 'pguerrerolinares/exo'
     runs-on: ubuntu-latest
     timeout-minutes: 300
@@ -40,6 +47,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # Sin esto una base equivocada da un verde que no ha mutado nada: con una que
+      # no es ancestro de HEAD el script cae a las últimas 25 h, y con una sin
+      # cambios en engine/src (el tag recién cortado) sale verde sin lanzar cargo.
+      - name: Comprobar la base pedida
+        if: inputs.base != ''
+        shell: bash
+        env:
+          BASE: ${{ inputs.base }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$BASE" HEAD || { echo "::error::base '$BASE': no existe o no es ancestro de HEAD"; exit 1; }
+          if git diff --quiet "$BASE" HEAD -- engine/src; then echo "::error::base '$BASE': engine/src no cambia hasta HEAD, no hay nada que mutar"; exit 1; fi
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -54,15 +73,21 @@ jobs:
           key: hf-jina-es-8e2d780d-${{ runner.os }}
       - name: Instalar cargo-mutants (versión fijada)
         run: cargo install --locked cargo-mutants@27.1.0
-      # Base = headSha de la última corrida verde de este workflow en main; sin
-      # ninguna (la primera noche), el último commit de hace más de 25 h.
+      # Base = el input `base`; si va vacío, headSha de la última corrida verde de
+      # este workflow en main, y sin ninguna, el último commit de hace más de 25 h.
       # El techo va en el paso, por debajo del del job: si se agota, el paso
       # falla y aún queda tiempo para avisar. Un timeout del job cancela todo.
-      - name: Mutar lo nuevo desde la última noche verde
+      - name: Mutar lo nuevo desde la base
         timeout-minutes: 280
         shell: bash
+        env:
+          BASE: ${{ inputs.base }}
         run: |
           set -euo pipefail
+          if [ -n "$BASE" ]; then
+            bash scripts/mutantes-nocturnos.sh run "$BASE" - 2
+            exit
+          fi
           verde="$(gh run list --workflow mutantes-nocturnos.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // empty' | tr -d '\r')"
           bash scripts/mutantes-nocturnos.sh run "${verde:--}" "$(date -u -d '25 hours ago' +%Y-%m-%dT%H:%M:%SZ)" 2
       - name: Subir mutants.out
@@ -73,7 +98,7 @@ jobs:
           path: engine/mutants.out/
           if-no-files-found: ignore
       # `job.status` y no el outcome del paso de mutar: un fallo anterior
-      # (instalar cargo-mutants, la caché) también es una noche sin mutar.
+      # (instalar cargo-mutants, la caché) también es una corrida sin mutar.
       - name: Avisar por issue (rojo abre o comenta; verde cierra)
         if: always() && job.status != 'cancelled'
         shell: bash

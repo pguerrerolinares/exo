@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Mutantes nocturnos: cargo-mutants solo sobre las líneas de engine/src que
-# entraron en HEAD desde la última corrida verde. Rojo = entró código cuyos
+# cargo-mutants solo sobre las líneas de engine/src que entraron en HEAD desde
+# una base. Lo lanza a mano el workflow mutantes-nocturnos.yml, que hasta
+# 2026-12 corría cada noche; de ahí el nombre. Rojo = entró código cuyos
 # tests no cazan un mutante (o el baseline ya estaba rojo).
 #
 # Uso: mutantes-nocturnos.sh base <ultimo_verde|-> <corte_iso>
 #        Imprime la base del diff. <ultimo_verde>: headSha de la última corrida
-#        verde; si falta o no es ancestro de HEAD (historia reescrita), la base
+#        verde, o la base que se pidió al lanzar; si falta o no es ancestro de HEAD (historia reescrita), la base
 #        es el último commit anterior a <corte_iso>.
 #      mutantes-nocturnos.sh veredicto <exit_de_cargo_mutants>
 #        Traduce el exit de cargo-mutants (src/exit_code.rs de 27.1.0) a
@@ -85,8 +86,8 @@ aviso() {
     "$gh" issue comment "$abierta" --body "$cuerpo" || { echo "no se pudo comentar #$abierta" >&2; return 1; }
     echo "comentada #$abierta"
   else
-    "$gh" label create "$ETIQUETA" --color B60205 --description "El workflow de mutantes nocturnos salió rojo" > /dev/null 2>&1 || true
-    "$gh" issue create --label "$ETIQUETA" --title "mutantes nocturnos en rojo" --body "$cuerpo" || { echo "no se pudo abrir la issue" >&2; return 1; }
+    "$gh" label create "$ETIQUETA" --color B60205 --description "El workflow de mutantes salió rojo" > /dev/null 2>&1 || true
+    "$gh" issue create --label "$ETIQUETA" --title "mutantes en rojo" --body "$cuerpo" || { echo "no se pudo abrir la issue" >&2; return 1; }
     echo "issue abierta"
   fi
 }
