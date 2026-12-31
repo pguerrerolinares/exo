@@ -26,8 +26,8 @@ que resuelve y que nada más se rompe.
 3+ fixes fallidos ⇒ para y cuestiona la arquitectura (cada fix revela
 acoplamiento nuevo en otro sitio: es un patrón, no una hipótesis fallida)
 — discútelo con el humano antes de más fixes. En una corrida sin humano: si
-el rediseño cabe en lo que te pidieron, `Ruling:` y hazlo; si no, para como
-bloqueado, con lo intentado y la decisión que falta. "No root cause" verdadero
+eres un subagente o el rediseño no cabe en lo pedido, para como bloqueado, con
+lo intentado y la decisión que falta; si cabe, `Ruling:` y hazlo. "No root cause" verdadero
 (ambiental/timing/externo): documenta lo investigado, implementa el
 handling apropiado, añade monitoring — el 95% de los "no root cause" son
 investigación incompleta. Técnicas de soporte (root-cause-tracing,

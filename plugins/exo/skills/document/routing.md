@@ -30,7 +30,7 @@ placeholders entre corchetes.
 ## Antes de escribir una regla
 
 Tres preguntas, en orden; la primera que diga sí decide:
-1. ¿El acto se reconoce por un comando, una ruta o el lanzamiento de un subagente? Regla con otra sublínea (tras `check:`, si lo lleva): `cuando: shell <regex>`, `cuando: fichero <regex>` o `cuando: agente` (gramática en `../../README.md` § Canal de reglas duras). Se entrega sola cuando la llamada casa y no ocupa sitio en el tope, salvo que alguna máquina con la KB tenga un engine anterior a 0.26. Una regex que no casa con el acto real deja la regla sin entregar y nadie avisa: para un commit, `^git\b.* commit( |$)`, no `^git commit`, que se salta `git -C <ruta> commit`. Comprueba que no sale en `invalid_triggers` de `exo rules --cwd <repo> --json`.
+1. ¿El acto se reconoce por un comando, una ruta o el lanzamiento de un subagente? Regla con otra sublínea indentada (tras `check:`, si lo lleva): `cuando: shell <regex>`, `cuando: fichero <regex>` o `cuando: agente` (gramática en `../../README.md` § Canal de reglas duras). Se entrega sola cuando la llamada casa y no ocupa sitio en el tope, salvo que alguna máquina con la KB tenga un engine anterior a 0.26. Se entrega una vez por sesión: una regex que no casa con el acto real la deja sin entregar, y una ancha la gasta antes, sin aviso. Para un commit, `^git( -[cC]( \S+)?)* commit( |$)`: `^git commit` se salta `git -C <ruta> commit`, y `^git\b.* commit` casa con `git log --grep commit`. Comprueba que sale en `triggered` de `exo rules --cwd <repo> --json`.
 2. ¿Puede imponerla un test o un lint del repo? Issue en ese repo, no regla.
 3. ¿Es fricción de un skill de exo? Issue en el repo de exo, que es público: sin datos de la KB ni del proyecto.
 
@@ -38,7 +38,7 @@ Si ninguna, regla sin `cuando:`. Busca issues duplicadas antes de abrir; la que 
 
 ## Rúbrica de reglas duras (sección llena)
 
-Se ordena la sección entera más la nueva con estas claves, en este orden, y sale la última. Sustituye a «posición de prioridad».
+Se ordena la sección entera (sin las reglas con `cuando:` válido, que no ocupan sitio) más la nueva con estas claves, en este orden, y sale la última. Sustituye a «posición de prioridad».
 1. **Veto:** una regla, nueva o ya presente, con violación observada en la transcripción de la sesión no sale y va por encima de las que no la tienen. Si todas las candidatas lo tienen, el veto deja de decidir: sale la última por choque, coste y fichero, y la bitácora dice «veto saturado: salió `<regla>` pese a violación observada» y propone al dueño convertirla en gate o partir la nota.
 2. **Choque:** P (paso extra) > D (prohíbe el default) > E (el repo la encarna). Si hay criba A0 medida, el dato sustituye al juicio: `no_cumple` cuenta como P/D (conserva la etiqueta de juicio si es P/D; si no, D) y `cumple` como E.
 3. **Coste:** alto > medio > bajo. Una P de coste bajo va por encima de una D de coste alto.

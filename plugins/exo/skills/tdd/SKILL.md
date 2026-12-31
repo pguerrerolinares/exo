@@ -39,8 +39,8 @@ Un **test malo** es cualquiera de estos:
 - prueba el framework, la stdlib o el glue, no tu conducta.
 
 Excepciones legítimas SOLO con permiso explícito del humano: prototipos
-desechables, código generado. En una corrida sin humano, solo esas dos y con
-un `Ruling:` en el PR o en tu report.
+desechables, código generado. En una corrida sin humano, solo si el encargo
+dice que lo es, y con un `Ruling:` en el PR o en tu report.
 
 ## Ciclo Red-Green-Refactor
 
