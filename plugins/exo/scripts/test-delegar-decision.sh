@@ -53,9 +53,59 @@ hook "$DATA/agent.jsonl"
 if [ -z "$OUT" ] && [ "$RC" -eq 0 ]; then pass "calla: agent en el segmento"; else fail "calla: agent en el segmento" "out=$OUT rc=$RC"; fi
 hook "$DATA/reserva.jsonl"
 if [ -z "$OUT" ] && [ "$RC" -eq 0 ]; then pass "calla: reserva al inicio"; else fail "calla: reserva al inicio" "out=$OUT rc=$RC"; fi
+mk "$TMP/t-res-fin.jsonl" hf $'Mi recomendación: seguir. ¿Te parece?\n\n[reserva: externo]'
+hook "$TMP/t-res-fin.jsonl" fin
+if [ -z "$OUT" ] && [ "$RC" -eq 0 ]; then pass "calla: reserva en el último párrafo"; else fail "calla: reserva en el último párrafo" "out=$OUT rc=$RC"; fi
+mk "$TMP/t-res-mala.jsonl" hf $'Mi recomendación: seguir. ¿Te parece?\n\n[reserva: otra]'
+hook "$TMP/t-res-mala.jsonl" mala
+if [ "$(decision)" = "block" ]; then pass "bloquea: reserva con motivo no válido"; else fail "bloquea: reserva con motivo no válido" "out=$OUT rc=$RC"; fi
 mk "$TMP/t-excl.jsonl" hx "Mi recomendación: seguir. ¿Hago push?"
 hook "$TMP/t-excl.jsonl"
 if [ -z "$OUT" ] && [ "$RC" -eq 0 ]; then pass "calla: término de reserva en la pregunta"; else fail "calla: término de reserva en la pregunta" "out=$OUT rc=$RC"; fi
+
+# --- consultor despachado antes de un aviso no humano ---
+# El aviso de fin (forma real de Claude Code) abre segmento: el despacho queda en el anterior.
+linea() { jq -nc "$@"; }
+AVISO='{type:"user",uuid:"n",timestamp:"2026-10-10T10:02:00Z",promptSource:"system",origin:{kind:"task-notification"},message:{role:"user",content:"<task-notification>fin</task-notification>"}}'
+CIERRE='{type:"assistant",uuid:"c",timestamp:"2026-10-10T10:03:00Z",message:{role:"assistant",content:[{type:"text",text:"Mi recomendación: seguir. ¿Te parece?"}]}}'
+tras_agente() {  # $1 = fichero, $2 = subagent_type (JSON): humano, despacho, dos avisos, cierre
+  mk_bloques "$1" hc "[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Agent\",\"input\":{\"subagent_type\":$2,\"prompt\":\"x\"}}]"
+  { linea "$AVISO"; linea "$AVISO"; linea "$CIERRE"; } >> "$1"
+}
+reset
+for A in exo:consultor consultor; do
+  tras_agente "$TMP/t-cons.jsonl" "\"$A\""
+  hook "$TMP/t-cons.jsonl" "c-$A"
+  if [ -z "$OUT" ] && [ "$RC" -eq 0 ]; then pass "calla: $A en un segmento anterior del mismo turno humano"; else fail "calla: $A en un segmento anterior" "out=$OUT rc=$RC"; fi
+done
+for A in '"Explore"' '"exo:executor"' null '["exo:consultor"]'; do
+  reset
+  tras_agente "$TMP/t-otro.jsonl" "$A"
+  hook "$TMP/t-otro.jsonl" otro
+  if [ "$(decision)" = "block" ]; then pass "bloquea: subagent_type $A en un segmento anterior no exime"; else fail "bloquea: subagent_type $A en un segmento anterior" "out=$OUT rc=$RC"; fi
+done
+reset
+tras_agente "$TMP/t-viejo.jsonl" '"exo:consultor"'
+{ linea '{type:"user",uuid:"h9",timestamp:"2026-10-10T10:04:00Z",message:{role:"user",content:"otra cosa"}}'; linea "$AVISO"; linea "$CIERRE"; } >> "$TMP/t-viejo.jsonl"
+hook "$TMP/t-viejo.jsonl" viejo
+if [ "$(decision)" = "block" ]; then pass "bloquea: consultor anterior al último mensaje humano"; else fail "bloquea: consultor anterior al último mensaje humano" "out=$OUT rc=$RC"; fi
+# Sin mensaje humano reconocido (`-p`/SDK) no hay desde dónde contar: un consultor no exime el resto de la sesión.
+reset
+tras_agente "$TMP/t-sinh.jsonl" '"exo:consultor"'
+jq -c 'if .uuid=="hc" then .promptSource="sdk" else . end' "$TMP/t-sinh.jsonl" > "$TMP/t-sinh2.jsonl"
+hook "$TMP/t-sinh2.jsonl" sinh
+if [ "$(decision)" = "block" ]; then pass "bloquea: consultor sin mensaje humano reconocido"; else fail "bloquea: consultor sin mensaje humano reconocido" "out=$OUT rc=$RC"; fi
+# Un slash command lo teclea el usuario: abre su propio tramo, aunque el tope no lo cuente como mensaje humano.
+SLASH='{type:"user",uuid:"hs",timestamp:"2026-10-10T10:04:00Z",message:{role:"user",content:"<command-message>exo:factory</command-message>\n<command-name>/exo:factory</command-name>"}}'
+reset
+tras_agente "$TMP/t-slash.jsonl" '"exo:consultor"'
+{ linea "$SLASH"; linea "$AVISO"; linea "$CIERRE"; } >> "$TMP/t-slash.jsonl"
+hook "$TMP/t-slash.jsonl" slash
+if [ "$(decision)" = "block" ]; then pass "bloquea: consultor anterior a un slash command"; else fail "bloquea: consultor anterior a un slash command" "out=$OUT rc=$RC"; fi
+reset
+{ linea "$SLASH"; tail -n +2 "$TMP/t-cons.jsonl"; } > "$TMP/t-slash2.jsonl"
+hook "$TMP/t-slash2.jsonl" slash2
+if [ -z "$OUT" ] && [ "$RC" -eq 0 ]; then pass "calla: consultor tras un slash command como único mensaje"; else fail "calla: consultor tras un slash command como único mensaje" "out=$OUT rc=$RC"; fi
 
 # --- abstenciones ---
 reset

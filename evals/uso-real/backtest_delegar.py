@@ -41,8 +41,9 @@ def segmentos(proyectos, sello):
     tope = D._epoch(hasta) if hasta else None
     for s in ses:
         dueño = None
-        for i, (clave, bloques) in enumerate(D.segmentar(T._lineas(paths[s["id"]]), tope)):
-            yield s["id"], i, clave, dueño, D.evalua(bloques)
+        segs = D.segmentar(T._lineas(paths[s["id"]]), tope)
+        for i, (clave, bloques) in enumerate(segs):
+            yield s["id"], i, clave, dueño, D.evalua(bloques, D.consultado(segs[:i + 1]))
             if clave and clave != "NOHUMANO":
                 dueño = clave
 

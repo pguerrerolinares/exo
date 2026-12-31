@@ -10,11 +10,15 @@
 # tiene la línea final: ver R23). Si dispara y no se
 # ha bloqueado ya para ese mensaje humano, emite `decision: block`.
 #
+# No dispara si hay un Agent/Task en el segmento, si se lanzó exo:consultor desde el último
+# mensaje humano (el aviso de fin de un subagente abre segmento nuevo) o si el cierre lleva
+# `[reserva: <motivo válido>]` en cualquier parte.
+#
 # Modo libre (exo:factory, 1.37.0): el gate se queda tal cual. Pedir visto bueno para algo que no es
 # del usuario es justo lo que ese modo quita, y el detector no distingue modos. Solo cambia el
 # texto del bloqueo, que añade la salida «decide tú y deja el Ruling». La condición no se toca:
-# la precisión (17/22) está medida sobre cierres sin Agent en el segmento y evals/uso-real/
-# backtest_delegar.py reproduce esas cifras importando delegar-decision.py; extenderla a turnos
+# la precisión (17/22) está medida sobre cierres sin Agent en el segmento, con el detector previo a
+# 1.62.0; evals/uso-real/backtest_delegar.py la repite importando delegar-decision.py. Extenderla a turnos
 # con Agent bloquearía una población sin medir.
 #
 # Abstención (exit 0, sin salida): subagente (`agent_id`), `stop_hook_active`, sin jq o

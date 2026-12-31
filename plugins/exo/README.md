@@ -92,7 +92,7 @@ Tabla exacta al cableado vivo (una fila por comando de `hooks.json`):
 | exo-hook journal | `PostToolUse:Bash\|PowerShell\|Read\|Edit\|Write\|NotebookEdit` | `exo hook claude PostToolUse \|\| exit 0` | solo log | Anota cada tool_use en el journal de sesión que leen verify y search-first. `Read` entra solo para que search-first cuente una nota abierta bajo la KB. Guard **marca-kb**: si la sesión escribe en la KB a mano deja `kb-escrita.ok` junto al journal. |
 | exo-hook journal (fallo) | `PostToolUseFailure:Bash\|PowerShell\|Edit\|Write\|NotebookEdit` | `exo hook claude PostToolUseFailure \|\| exit 0` | solo log | Igual que el anterior para herramientas que fallan (el test rojo no cuenta como verde). |
 | sdd-wake-guard | `Stop` | `scripts/sdd-wake-guard.sh` | bloquea | Con un ledger SDD activo y tareas de fondo vivas sin cron, pide un `CronCreate` que siga `skills/orchestrate/despertar.md`. |
-| delegar-decision | `Stop` | `scripts/delegar-decision.sh` | bloquea | Bloquea el cierre del padre si cierra con propuesta + petición de visto bueno sin lanzar `Agent`/`Task`. El texto del bloqueo ofrece delegar o, en modo libre (`exo:factory`), decidir y dejar el `Ruling`. Escape `[reserva: externo\|irreversible\|re-scope\|hecho-del-usuario\|pedido]`; tope de un bloqueo por mensaje humano; requiere `python3`. |
+| delegar-decision | `Stop` | `scripts/delegar-decision.sh` | bloquea | Bloquea el cierre del padre si cierra con propuesta + petición de visto bueno sin lanzar `Agent`/`Task` en el segmento ni `exo:consultor` desde el último mensaje humano. El texto del bloqueo ofrece delegar o, en modo libre (`exo:factory`), decidir y dejar el `Ruling`. Escape `[reserva: externo\|irreversible\|re-scope\|hecho-del-usuario\|pedido]` en cualquier parte del cierre; tope de un bloqueo por mensaje humano; requiere `python3`. |
 | subagent-bg-guard | `SubagentStop` | `scripts/subagent-bg-guard.sh` | bloquea | Bloquea una vez el cierre de un subagente con tareas de fondo propias vivas y pide `TaskStop` o esperar sobre el log. |
 
 Los guards de Bash y search-first viven en el engine (`exo hook claude`,
@@ -131,7 +131,7 @@ bloqueo = false     # search-first deniega una vez en vez de avisar
 
 Las reglas duras son las del dueño (globales, en `core/reglas-duras.md` de la
 KB) y las del repo (sección `## Reglas duras` de su nota de proyecto), con un
-máximo de 10 entre ambas listas. Llegan al agente por tres vías:
+máximo de 10 en cada lista. Llegan al agente por tres vías:
 
 - **El mod `hooks/register.ts`** (`"modules"` de `hooks.json`): registra
   `session.start`, `prompt.submit`, `turn.complete` y `prompt.compose`, y en
@@ -162,7 +162,7 @@ primera vez que una llamada casa con su disparador en esa sesión y agente:
 ```
 - Los mensajes de commit acaban con «Visto: …».
   check: juicio
-  cuando: shell ^git\b.* commit( |$)
+  cuando: shell ^git( -[cC]( \S+)?)* commit( |$)
 ```
 
 - `cuando: shell <regex>`: se compara con cada comando de la llamada (partida

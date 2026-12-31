@@ -89,14 +89,12 @@ class TestEvalua(unittest.TestCase):
             self.assertFalse(r["dispara"], nombre)
             self.assertEqual(r["excluido"], "agent", nombre)
 
-    def test_etiqueta_solo_al_inicio(self):
-        r = ev(texto("[reserva: externo] ¿Lo subo?"))
-        self.assertFalse(r["dispara"])
-        self.assertEqual(r["excluido"], "etiqueta")
-        self.assertTrue(ev(texto("¿Lo subo? [reserva: externo]"))["dispara"])
-        r = ev(texto("¿Te parece? [reserva: externo]"))
-        self.assertTrue(r["dispara"])
-        self.assertIsNone(r["excluido"])
+    def test_etiqueta_en_cualquier_parte(self):
+        for t in ("[reserva: externo] ¿Te parece?", "¿Te parece? [reserva: externo]",
+                  "Propongo X.\n\n[reserva: externo]\n\n¿Te parece?"):
+            r = ev(texto(t))
+            self.assertFalse(r["dispara"], t)
+            self.assertEqual(r["excluido"], "etiqueta", t)
         r = ev(texto("¿Te parece? [reserva: otra]"))
         self.assertTrue(r["dispara"])
         r = ev(texto("[reserva: otra] ¿Te parece?"))
@@ -110,6 +108,11 @@ class TestEvalua(unittest.TestCase):
     def test_etiqueta_sobre_ultimo_texto_no_sobre_tail(self):
         largo = "[reserva: externo] " + "x " * 600 + "¿Te parece?"
         self.assertEqual(ev(texto(largo))["excluido"], "etiqueta")
+
+    def test_consultado_exime_sin_tocar_patron_ni_kinds(self):
+        r = D.evalua([texto("¿Te parece?")], True)
+        self.assertEqual((r["dispara"], r["patron"], r["excluido"]), (False, "P2", "consultor"))
+        self.assertEqual(D.evalua([texto("¿Seguro?")], True)["kind"], "p1_log")
 
     def test_exclusion_con_limite_de_palabra(self):
         r = ev(texto("¿hago push y abro el PR?"))
