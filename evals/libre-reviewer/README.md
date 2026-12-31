@@ -1,7 +1,7 @@
-# Eval del reviewer del carril pequeño de `exo:fabrica`
+# Eval del reviewer del carril pequeño de `exo:factory`
 
 Mide un cambio en el prompt del reviewer de
-`plugins/exo/skills/fabrica/agentes.md` en unos 20 minutos, en vez de opinarlo.
+`plugins/exo/skills/factory/agentes.md` en unos 20 minutos, en vez de opinarlo.
 Solo el reviewer: el flujo entero no se mide aquí.
 
 ## Casos

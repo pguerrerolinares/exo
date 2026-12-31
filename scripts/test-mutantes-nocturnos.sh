@@ -95,7 +95,7 @@ for i in $(seq 1 40); do echo "src/a.rs:$i:1: mutante $i"; done > "$T/out-largo/
 
 caso ""
 check rojo_sin_abierta_crea 0 "issue abierta" aviso rojo "$URL" "$T/out"
-gh_llamo rojo_crea_con_etiqueta "issue create --label mutantes-nocturnos --title mutantes nocturnos en rojo" 1
+gh_llamo rojo_crea_con_etiqueta "issue create --label mutantes-nocturnos --title mutantes en rojo" 1
 gh_llamo rojo_crea_lleva_la_corrida "Corrida: $URL" 1
 gh_llamo rojo_crea_lleva_el_mutante "replace f -> bool with true" 1
 gh_llamo rojo_crea_no_comenta "issue comment" 0

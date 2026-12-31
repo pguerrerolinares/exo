@@ -16,6 +16,7 @@
 //! se escribe también con la captura apagada, porque esa es la línea base.
 
 use crate::config;
+use crate::gitdisco::{self, Lectura};
 use crate::hook::evento::{Clase, Entorno, Evento, Harness};
 use crate::hook::journal;
 use crate::obsolescencia::{epoch_utc_de_iso8601, formatea_rfc3339_utc};
@@ -54,7 +55,7 @@ const CUERPO_MAX_LINEAS: usize = 14;
 const MIN_SESIONES_VEREDICTO: usize = 20;
 const TASA_MINIMA: f64 = 0.80;
 /// Alcance (sesiones que recibieron apuntes / con arranque y entrega activa) por debajo del
-/// cual la entrega se da por invalidada. El acierto se publica como dato, sin umbral.
+/// cual la entrega se da por invalidada.
 const ALCANCE_MINIMO: f64 = 0.30;
 const SOLO_RUTAS_MAXIMO: f64 = 0.30;
 /// Días que un apunte automático puede esperar en la bandeja a que `/distill` lo lleve al canon
@@ -145,9 +146,6 @@ pub struct Asiento {
     pub secreto_omitido: bool,
     /// Último `ts` del journal que este tramo consumió: el siguiente tramo empieza después.
     pub corte: Option<String>,
-    /// Si el tramo editó algún fichero de los entregados al arrancar (solo rutas bajo la raíz
-    /// del repo). `None`: no hubo entrega con ficheros.
-    pub retoma: Option<bool>,
 }
 
 fn dir_captura(en: &Entorno) -> PathBuf {
@@ -634,7 +632,6 @@ fn promueve(en: &Entorno, b: &Borrador, ahora: i64) -> Asiento {
         );
         return a;
     }
-    a.retoma = retoma_de(en, b, &ediciones);
     if registros
         .iter()
         .any(|r| r.kind == "mark" && r.code == "kb-escrita")
@@ -735,27 +732,6 @@ fn promueve(en: &Entorno, b: &Borrador, ahora: i64) -> Asiento {
     a.nota = Some(ruta_rel);
     a.commit = commitea(&kb, &rutas_git, &b.session_id);
     a
-}
-
-/// ¿Editó el tramo algún fichero de los entregados a esta sesión? Compara solo rutas bajo la
-/// raíz del repo: una absoluta de fuera (una nota de la KB) nunca cuenta.
-fn retoma_de(en: &Entorno, b: &Borrador, ediciones: &[&journal::Registro]) -> Option<bool> {
-    let entregados: BTreeSet<String> = crate::apuntes::lee_entregas(en)
-        .into_iter()
-        .filter(|e| e.harness == b.harness && e.session_id == b.session_id)
-        .find(|e| !e.ficheros.is_empty())?
-        .ficheros
-        .into_iter()
-        .collect();
-    let raiz = repo_de(
-        Path::new(&b.cwd),
-        Duration::from_secs(en.seams.git_timeout_s),
-    )
-    .raiz;
-    Some(ediciones.iter().flat_map(|r| &r.paths).any(|p| {
-        bajo_raiz(Path::new(p), &raiz)
-            .is_some_and(|rel| entregados.contains(&rel.to_string_lossy().replace('\\', "/")))
-    }))
 }
 
 /// Ruta de `p` relativa a `raiz`, o `None` si cae fuera. Prueba la forma literal y, si no casa,
@@ -1268,25 +1244,66 @@ fn git_lee(cwd: &Path, args: &[&str], plazo: Duration) -> Option<String> {
 /// `remote.origin.url` sin `.git`; sin remoto, el directorio que contiene el `.git` común;
 /// fuera de git, el directorio. `raiz` es el toplevel del árbol de trabajo de `cwd`.
 pub fn repo_de(cwd: &Path, plazo: Duration) -> Repo {
-    let basename = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
-    let raiz = git_lee(cwd, &["rev-parse", "--show-toplevel"], plazo).map(PathBuf::from);
-    let nombre = raiz.as_ref().and_then(|_| {
-        let remoto = git_lee(cwd, &["config", "--get", "remote.origin.url"], plazo)
-            .and_then(|u| {
-                u.trim_end_matches('/')
-                    .rsplit(['/', ':'])
-                    .next()
-                    .map(|n| n.trim_end_matches(".git").to_string())
-            })
-            .filter(|n| !n.is_empty());
-        remoto.or_else(|| {
-            // Relativa al cwd en el checkout principal (`.git`, `../.git`), absoluta en un worktree.
-            let comun = git_lee(cwd, &["rev-parse", "--git-common-dir"], plazo)?;
-            let comun = cwd.join(comun);
-            let comun = fs::canonicalize(&comun).unwrap_or(comun);
-            basename(comun.parent()?)
-        })
-    });
+    repo_de_hasta(cwd, plazo, None)
+}
+
+/// `repo_de` cuyos `git` de fallback, sumados, no pasan de `hasta`.
+pub(crate) fn repo_de_hasta(cwd: &Path, plazo: Duration, hasta: Option<Instant>) -> Repo {
+    repo_de_disco(cwd).unwrap_or_else(|| {
+        let lee = |args: &[&str]| git_lee(cwd, args, plazo_hasta(plazo, hasta));
+        let raiz = lee(&["rev-parse", "--show-toplevel"]).map(PathBuf::from);
+        let nombre = raiz.as_ref().and_then(|_| {
+            lee(&["config", "--get", "remote.origin.url"])
+                .and_then(|u| nombre_de_url(&u))
+                .or_else(|| {
+                    // Relativa al cwd en el checkout principal (`.git`, `../.git`), absoluta en un worktree.
+                    let comun = lee(&["rev-parse", "--git-common-dir"])?;
+                    let comun = cwd.join(comun);
+                    let comun = fs::canonicalize(&comun).unwrap_or(comun);
+                    basename(comun.parent()?)
+                })
+        });
+        repo_con(cwd, raiz, nombre)
+    })
+}
+
+/// `plazo` sin pasar de lo que queda hasta `hasta`.
+pub(crate) fn plazo_hasta(plazo: Duration, hasta: Option<Instant>) -> Duration {
+    hasta.map_or(plazo, |h| {
+        plazo.min(h.saturating_duration_since(Instant::now()))
+    })
+}
+
+/// `repo_de` sin lanzar procesos; `None` si haría falta preguntar a git.
+pub(crate) fn repo_de_disco(cwd: &Path) -> Option<Repo> {
+    let (raiz, nombre) = match gitdisco::lee(cwd)? {
+        Lectura::Fuera => (None, None),
+        Lectura::Dentro(a) => {
+            let nombre = a
+                .url
+                .as_deref()
+                .and_then(nombre_de_url)
+                .or_else(|| basename(a.comun.parent()?));
+            (Some(a.raiz), nombre)
+        }
+    };
+    Some(repo_con(cwd, raiz, nombre))
+}
+
+fn basename(p: &Path) -> Option<String> {
+    p.file_name().map(|n| n.to_string_lossy().into_owned())
+}
+
+fn nombre_de_url(u: &str) -> Option<String> {
+    u.trim()
+        .trim_end_matches('/')
+        .rsplit(['/', ':'])
+        .next()
+        .map(|n| n.trim_end_matches(".git").to_string())
+        .filter(|n| !n.is_empty())
+}
+
+fn repo_con(cwd: &Path, raiz: Option<PathBuf>, nombre: Option<String>) -> Repo {
     Repo {
         nombre: nombre
             .or_else(|| basename(cwd))
@@ -1479,11 +1496,7 @@ fn compone_entrada(
     }
 }
 
-fn mide_entrega(
-    en: &Entorno,
-    desde: i64,
-    sesiones: &BTreeMap<(String, String), Vec<Asiento>>,
-) -> TasaEntrega {
+fn mide_entrega(en: &Entorno, desde: i64) -> TasaEntrega {
     let mut por_sesion: BTreeMap<(String, String), Vec<crate::apuntes::Entrega>> = BTreeMap::new();
     for e in crate::apuntes::lee_entregas(en) {
         if epoch_de_ts(&e.ts).is_some_and(|t| t >= desde) {
@@ -1512,19 +1525,6 @@ fn mide_entrega(
     let activas = m.arranques - m.desactivadas;
     if activas > 0 {
         m.alcance = m.con_apuntes as f64 / activas as f64;
-    }
-    for tramos in sesiones.values() {
-        let retomas: Vec<bool> = tramos.iter().filter_map(|a| a.retoma).collect();
-        if retomas.is_empty() {
-            continue;
-        }
-        m.con_trabajo_y_ficheros += 1;
-        if retomas.contains(&true) {
-            m.retomadas += 1;
-        }
-    }
-    if m.con_trabajo_y_ficheros > 0 {
-        m.acierto = m.retomadas as f64 / m.con_trabajo_y_ficheros as f64;
     }
     m.veredicto = if activas < MIN_SESIONES_VEREDICTO {
         "sin-datos"
@@ -1610,8 +1610,8 @@ fn mide_consolidacion(en: &Entorno, libro: &[Asiento], ahora: i64) -> TasaConsol
     c
 }
 
-/// Medida de la entrega de apuntes al arrancar (libro `entrega-log.jsonl`) y de si luego se
-/// retoma lo entregado. No mide que el apunte sea útil ni causalidad.
+/// Medida de la entrega de apuntes al arrancar (libro `entrega-log.jsonl`). No mide que el
+/// apunte sea útil.
 #[derive(Debug, Serialize, Default)]
 pub struct TasaEntrega {
     /// Sesiones distintas con línea en el libro.
@@ -1624,10 +1624,6 @@ pub struct TasaEntrega {
     pub razones: BTreeMap<String, usize>,
     pub cierres_candidatos: usize,
     pub cierres_admitidos: usize,
-    pub con_trabajo_y_ficheros: usize,
-    pub retomadas: usize,
-    /// retomadas / con_trabajo_y_ficheros dentro de la raíz del repo; dato sin veredicto.
-    pub acierto: f64,
     /// `sin-datos` | `vigente` | `invalidada` (solo por alcance).
     pub veredicto: &'static str,
 }
@@ -1668,7 +1664,7 @@ pub fn tasa(en: &Entorno, dias: i64, ahora: i64) -> Tasa {
         sin_trabajo_con_shell: 0,
         veredicto: "sin-datos",
         motivos: Vec::new(),
-        entrega: mide_entrega(en, desde, &sesiones),
+        entrega: mide_entrega(en, desde),
         consolidacion,
     };
     let mut asientos_auto = 0usize;
@@ -1767,102 +1763,6 @@ mod tests {
         fs::create_dir_all(t.path().join("real2")).unwrap();
         assert_eq!(bajo_raiz(&t.path().join("real2/x"), &real), None);
         assert_eq!(bajo_raiz(t.path(), &real), None);
-    }
-
-    /// Entorno con el estado en `dir/state` y un repo git en `dir/repo`; devuelve su raíz.
-    fn mundo_de_retoma(dir: &Path) -> (Entorno, PathBuf) {
-        let repo = dir.join("repo");
-        fs::create_dir_all(repo.join("src")).unwrap();
-        let ok = std::process::Command::new("git")
-            .args(["init", "-q"])
-            .current_dir(&repo)
-            .status()
-            .unwrap()
-            .success();
-        assert!(ok, "git init");
-        let en = Entorno {
-            state_dir: dir.join("state"),
-            reflex_log: dir.join("r.jsonl"),
-            rutas: crate::state::Rutas::resuelve(Path::new("."), |_| None),
-            seams: crate::state::Seams::resuelve(|_| None),
-            cdpath_definido: false,
-            panic_guard: None,
-        };
-        (en, repo)
-    }
-
-    fn entrega(en: &Entorno, harness: &str, sid: &str, ficheros: &[&str]) {
-        crate::apuntes::anexa_entrega(
-            en,
-            &crate::apuntes::Entrega {
-                harness: harness.into(),
-                session_id: sid.into(),
-                ficheros: ficheros.iter().map(|f| f.to_string()).collect(),
-                ..Default::default()
-            },
-        );
-    }
-
-    fn edicion(rutas: &[PathBuf]) -> journal::Registro {
-        journal::Registro {
-            kind: "tool".into(),
-            paths: rutas
-                .iter()
-                .map(|r| r.to_string_lossy().into_owned())
-                .collect(),
-            ..Default::default()
-        }
-    }
-
-    fn borrador_en(repo: &Path) -> Borrador {
-        Borrador {
-            harness: "claude".into(),
-            session_id: "s1".into(),
-            cwd: repo.to_string_lossy().into_owned(),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn retoma_sin_entrega_con_ficheros_para_la_sesion_no_opina() {
-        let d = tempfile::tempdir().unwrap();
-        let (en, repo) = mundo_de_retoma(d.path());
-        let b = borrador_en(&repo);
-        let e = edicion(&[repo.join("src/a.rs")]);
-        // Libro vacío.
-        assert_eq!(retoma_de(&en, &b, &[&e]), None);
-        // Entregas de otra sesión, de otro harness y una propia sin ficheros: ninguna cuenta.
-        entrega(&en, "claude", "otra", &["src/a.rs"]);
-        entrega(&en, "codex", "s1", &["src/a.rs"]);
-        entrega(&en, "claude", "s1", &[]);
-        assert_eq!(retoma_de(&en, &b, &[&e]), None);
-    }
-
-    #[test]
-    fn retoma_es_cierta_si_se_edita_un_fichero_entregado() {
-        let d = tempfile::tempdir().unwrap();
-        let (en, repo) = mundo_de_retoma(d.path());
-        let b = borrador_en(&repo);
-        entrega(&en, "claude", "s1", &[]);
-        entrega(&en, "claude", "s1", &["src/a.rs", "docs/b.md"]);
-        // Basta una ruta entre varias ediciones, y la entrega vacía previa no la tapa.
-        let otra = edicion(&[repo.join("src/z.rs")]);
-        let buena = edicion(&[repo.join("src/y.rs"), repo.join("src/a.rs")]);
-        assert_eq!(retoma_de(&en, &b, &[&otra, &buena]), Some(true));
-    }
-
-    #[test]
-    fn retoma_es_falsa_si_solo_se_edita_lo_no_entregado_o_lo_de_fuera() {
-        let d = tempfile::tempdir().unwrap();
-        let (en, repo) = mundo_de_retoma(d.path());
-        let b = borrador_en(&repo);
-        entrega(&en, "claude", "s1", &["src/a.rs"]);
-        // Otro fichero del repo, y uno de fuera cuya cola coincide con el entregado.
-        let fuera = d.path().join("otro/src/a.rs");
-        let e = edicion(&[repo.join("src/z.rs"), fuera]);
-        assert_eq!(retoma_de(&en, &b, &[&e]), Some(false));
-        // Sin ediciones tampoco hay retoma.
-        assert_eq!(retoma_de(&en, &b, &[]), Some(false));
     }
 
     fn caso(trabajo: bool, memoria: &str, razon: Option<&str>) -> Asiento {

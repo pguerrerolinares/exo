@@ -166,9 +166,7 @@ enum ComandoCaptura {
     /// aparte (`sin_trabajo_con_shell`). Mide también la entrega de
     /// apuntes al arrancar (objeto `entrega`): alcance, con veredicto propio
     /// (`invalidada` si menos del 30 % de las sesiones con entrega activa
-    /// recibió apuntes, con al menos 20), y acierto (sesiones que luego editan un
-    /// fichero entregado), que se publica como dato y no decide. No mide que el
-    /// apunte sirva ni causalidad.
+    /// recibió apuntes, con al menos 20). No mide que el apunte sirva.
     Tasa(ArgsCapturaTasa),
     /// Muestra los apuntes de sesiones previas que se entregarían al arrancar
     /// una sesión en un repo, con la KB configurada. Solo lee: no escribe en la
@@ -2181,8 +2179,8 @@ fn captura_tasa_cmd(args: ArgsCapturaTasa) {
     );
     let e = &t.entrega;
     println!(
-        "entrega: {} arranques ({} con entrega apagada) · alcance {:.2} · acierto {:.2} (dato, sin veredicto) · veredicto {}",
-        e.arranques, e.desactivadas, e.alcance, e.acierto, e.veredicto
+        "entrega: {} arranques ({} con entrega apagada) · alcance {:.2} · veredicto {}",
+        e.arranques, e.desactivadas, e.alcance, e.veredicto
     );
     if e.veredicto == "invalidada" {
         println!(

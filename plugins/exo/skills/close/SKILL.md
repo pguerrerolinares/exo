@@ -37,7 +37,8 @@ contenido.
 ## 3. Issues
 
 Solo por algo que falló o se repitió en la sesión, con su prueba y tras buscar
-duplicadas. Cero es un resultado válido.
+duplicadas. Cero es un resultado válido. Las que abrió `exo:document` al
+encaminar una lección siguen su propio criterio: no las filtres ni las repitas.
 
 ## 4. Limpia
 

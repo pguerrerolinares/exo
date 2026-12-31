@@ -197,6 +197,11 @@ pub fn escribe_testigo(rules_dir: &Path, sid: &str, r: &ResultadoReglas) {
     })();
 }
 
+/// Las reglas no llegaron dentro del presupuesto del arranque: mismo aviso que un git vencido.
+pub fn vencidas(cwd: &Path) -> ResultadoReglas {
+    skip_sin_reglas("error_engine", cwd, "arranque vencido".into())
+}
+
 /// `project-rules-skip` de `exo-recall.sh:335`; no hace nada si el resultado no es `skip`.
 pub fn registra_skip(en: &Entorno, ev: &Evento, r: &ResultadoReglas) {
     if r.status != "skip" {
@@ -223,7 +228,13 @@ pub fn reglas_testigo(en: &Entorno, kb: &Path, ev: &Evento) -> Option<ResultadoR
     }
     let cwd = crate::hook::runner::cwd_de(ev);
     let r = resuelve_reglas(kb, &cwd, plazo_git(en));
-    registra_skip(en, ev, &r);
-    escribe_testigo(&en.rutas.rules_dir, &ev.session_id, &r);
+    anota_testigo(en, ev, &r);
     Some(r)
+}
+
+/// Lo que `ReglasTestigo` deja escrito. Aparte de resolver para que en SessionStart lo haga
+/// solo el hilo principal, también cuando la resolución no llega a tiempo.
+pub fn anota_testigo(en: &Entorno, ev: &Evento, r: &ResultadoReglas) {
+    registra_skip(en, ev, r);
+    escribe_testigo(&en.rutas.rules_dir, &ev.session_id, r);
 }
