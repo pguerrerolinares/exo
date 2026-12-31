@@ -23,10 +23,11 @@ fi
 command -v jq >/dev/null 2>&1 || { echo "jq no disponible"; exit 1; }
 
 # Solo cuentan los comentarios con una línea `estado: ok|alerta` (los latidos): un
-# comentario humano no renueva el reloj. max_by sobre ISO-8601 UTC: léxico = cronológico.
-sel='if type=="array" then ([.[] | select((.body // "") | test("(^|\n)estado: (ok|alerta)[ \t\r]*(\n|$)"))
-  | {t: .created_at, e: ([.body | capture("(^|\n)estado: (?<e>ok|alerta)"; "g") | .e] | last),
-     g: ([.body | capture("(^|\n)tag revisado:[ \t]*(?<g>[^ \t\r\n]+)"; "gi") | .g] | last // "")}] | max_by(.t) // empty
+# comentario humano no renueva el reloj. El bot a veces escribe el latido como
+# lista (`- tag revisado: …`): se acepta la viñeta. max_by sobre ISO-8601 UTC: léxico = cronológico.
+sel='if type=="array" then ([.[] | select((.body // "") | test("(^|\n)([-*][ \t]+)?estado: (ok|alerta)[ \t\r]*(\n|$)"))
+  | {t: .created_at, e: ([.body | capture("(^|\n)([-*][ \t]+)?estado: (?<e>ok|alerta)"; "g") | .e] | last),
+     g: ([.body | capture("(^|\n)([-*][ \t]+)?tag revisado:[ \t]*(?<g>[^ \t\r\n]+)"; "gi") | .g] | last // "")}] | max_by(.t) // empty
   | "\(.t) \(.e) \(.g)") else empty end'
 # tr: el jq nativo de Windows emite CRLF y el \r se pegaría al último campo.
 lat="$(jq -r "$sel" "$f" 2>/dev/null | tr -d '\r')" || lat=""
