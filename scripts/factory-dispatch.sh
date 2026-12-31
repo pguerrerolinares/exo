@@ -35,6 +35,12 @@
 # a factory:ready sin comentario: no es culpa suya. Igual con Ctrl-C, kill o cerrar
 # la terminal, que paran también al agente (hasta 60 s). Lanzada con --issue y sin
 # la etiqueta, se queda sin ella. Agotar el tiempo o el presupuesto sí la bloquea.
+# Si la máquina mata al agente antes de tiempo (falta de memoria), también vuelve.
+#
+# Fallos puntuales de GitHub: reservar la issue, subir la rama, abrir el PR y bloquear se
+# intentan tres veces, y antes de abrir un PR mira si la rama ya lo tiene. Si no se puede
+# reservar sale con 2 sin bloquear ni comentar, y esa issue pasa 6 h al final de la cola.
+# Si no se puede publicar, la bloquea con la orden para terminar a mano.
 #
 # Si la rama factory/issue-N ya existe sin PR abierto, la issue se bloquea y la cola
 # sigue; con --issue es un error de uso y no se toca.
@@ -58,7 +64,9 @@
 #
 # Entorno: FACTORY_STATE (~/.local/state/exo-factory), FACTORY_WIP (3 PRs
 #   abiertos), FACTORY_TIMEOUT (90m), FACTORY_BUDGET_USD (20), FACTORY_MODEL (opus),
-#   FACTORY_ADB_PORT (5137; el 5037 se rechaza).
+#   FACTORY_ADB_PORT (5137; el 5037 se rechaza), FACTORY_NET_TIMEOUT (10m, el límite de
+#   cada llamada a gh o git por la red), FACTORY_RETRY_WAIT (10 s antes del segundo intento,
+#   el doble antes del tercero).
 #   FACTORY_CHECK_CMD: la comprobación de una opción. Corre con bash en el clon, en la jaula del
 #   agente y con la rama ya leída: lo que ensucie no se publica y su fallo no bloquea. Sin
 #   ella la tabla dice «no medido».
@@ -105,13 +113,27 @@ if [ "${FACTORY_SIN_PUBLICAR:-}" = 1 ]; then
   { mkdir -p "$ESTADO" && touch "$ESTADO/ENSAYO"; } || fin "no puedo escribir en $ESTADO"
 elif [ -e "$ESTADO/ENSAYO" ]; then fin "$ESTADO es de un ensayo (FACTORY_SIN_PUBLICAR=1): usa otro FACTORY_STATE o bórralo"; fi
 mkdir -p "$ESTADO/$OWNER" "$ESTADO/runs" || fin "no puedo escribir en $ESTADO"
+# Una llamada de red colgada pararía la cola. --foreground para que Ctrl-C le siga llegando; sin
+# el fd 9, porque al vencer solo muere la orden y un nieto suyo se quedaría con el lock.
+limite() { timeout --foreground --kill-after=10s "${FACTORY_NET_TIMEOUT:-10m}" "$@" 9>&-; }
 # Ensayo (FACTORY_SIN_PUBLICAR=1): de gh solo pasan las lecturas; lo demás se apunta y no se hace.
 NO_HECHO="$ESTADO/gh-no-hecho.log"
-[ "${FACTORY_SIN_PUBLICAR:-}" != 1 ] || gh() {
-  case "${1:-} ${2:-}" in
-    "pr list"|"issue list"|"issue view"|"repo view") command gh "$@" ;;
-    *) printf 'gh %s\n' "$*" >> "$NO_HECHO" ;;
+gh() {
+  case "${FACTORY_SIN_PUBLICAR:-} ${1:-} ${2:-}" in
+    "1 pr list"|"1 issue list"|"1 issue view"|"1 repo view") limite gh "$@" ;;
+    "1 "*) printf 'gh %s\n' "$*" >> "$NO_HECHO" ;;
+    *) limite gh "$@" ;;
   esac
+}
+# reintenta <orden...>: hasta tres veces. Lo que agotó el límite de red no se repite: serían horas con el lock.
+reintenta() {
+  local i rc
+  for i in 1 2 3; do
+    "$@" && return 0; rc=$?
+    [ "$i" -lt 3 ] && [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] || return "$rc"
+    di "falló el intento $i de 3 ($1 ${2:-}): repito"
+    sleep "$((i * ${FACTORY_RETRY_WAIT:-10}))"
+  done
 }
 
 # Una sola a la vez en la máquina: comparten el límite de uso de la cuenta.
@@ -128,7 +150,7 @@ ABIERTAS="$(gh issue list -R "$REPO" --state open -L 500 --json number,title,bod
 # Estados imposibles: con el lock libre nadie está trabajando, así que un
 # `running` es de una corrida muerta; y ready+blocked no tiene salida sola.
 jq -r '.[] | (.labels | map(.name)) as $l
-  | if ($l | index("factory:running")) then
+  | if ($l | index("factory:running")) and ($l | index("factory:ready") | not) then
       "la #\(.number) sigue en factory:running sin nadie trabajando: quítale la etiqueta para repetirla"
     elif ($l | index("factory:ready")) and (($l | index("factory:blocked")) or ($l | index("factory:resolved"))) then
       "la #\(.number) está a la vez en factory:ready y factory:blocked o factory:resolved y no se cogerá nunca: quita una de las dos"
@@ -232,7 +254,10 @@ done | jq -sc 'add // {}')" || fin "hay un plan de opciones que no se entiende e
 # Un juego de opciones ocupa un hueco, tenga uno o tres borradores.
 en_cola="$(jq '[.[] | select(.isCrossRepository | not) | .headRefName | select(startswith("factory/issue-")) | sub("-opt-[a-c]$"; "")] | unique | length' <<<"$PRS")"
 
-ELEGIDA="$(jq -c --arg o "$OWNER" --arg n "$ISSUE" --argjson prs "$PRS" --argjson opc "$OPC" '
+# Una issue que no se pudo reservar va la última durante 6 h: elegida siempre la primera, taparía a las de detrás.
+RESERVAS="$ESTADO/reservas/${REPO//\//-}" # una línea «issue epoch» por fallo
+FALLOS="$(jq -Rn '[inputs | split(" ") | {key: .[0], value: (.[1] | tonumber)} | select(.value > now - 21600)] | from_entries' "$RESERVAS" 2>/dev/null)" || FALLOS='{}'
+ELEGIDA="$(jq -c --arg o "$OWNER" --arg n "$ISSUE" --argjson prs "$PRS" --argjson opc "$OPC" --argjson fallos "$FALLOS" '
   ([$prs[] | .closingIssuesReferences[]?.number]
    + [$prs[] | .headRefName | capture("^factory/issue-(?<n>[0-9]+)$")? | .n | tonumber]) as $con_pr
   | [$prs[] | .headRefName | select(test("^factory/issue-[0-9]+-opt-"))] as $borradores
@@ -249,11 +274,13 @@ ELEGIDA="$(jq -c --arg o "$OWNER" --arg n "$ISSUE" --argjson prs "$PRS" --argjso
                    elif ($es | not) and (.number as $x | $con_pr | index($x)) then "ya tiene un PR abierto"
                    elif ($l | index("factory:blocked")) then "está en factory:blocked"
                    elif ($l | index("factory:resolved")) then "está en factory:resolved"
-                   elif ($l | index("factory:running")) then "está en factory:running"
+                   # Con ready además es una reserva a medias: el agente no llegó a arrancar.
+                   elif ($l | index("factory:running")) and ($l | index("factory:ready") | not) then "está en factory:running"
                    elif $es and ($emp | not) and any($borradores[]; startswith("factory/issue-\($x)-opt-") | not) then "ya hay otra issue de opciones con borradores abiertos: decide esa primero"
                    elif $es and ($emp | not) and any($opc | to_entries[]; .key != $x and .value.empezada == true and .value.falta != "") then "ya hay otro juego de opciones a medias: acaba ese primero"
                    else null end)}]
-  | sort_by(.createdAt) | sort_by(if .empezada then 0 elif .opcion == null then 1 else 2 end)' <<<"$ABIERTAS")" || fin "no pude elegir la issue"
+  | sort_by(.createdAt) | sort_by(if .empezada then 0 elif .opcion == null then 1 else 2 end)
+  | sort_by($fallos[.number | tostring] // 0)' <<<"$ABIERTAS")" || fin "no pude elegir la issue"
 jq -r '.[] | select(.pega) | "salto la #\(.number): \(.pega)"' <<<"$ELEGIDA" | while IFS= read -r l; do di "$l"; done
 # Lanzada con --issue y con el juego ya entero no es un error de uso: no queda nada que lanzar.
 CONSTRUIDAS="$(jq -r --arg n "$ISSUE" 'any(.[]; (.number | tostring) == $n and ((.pega // "") | startswith("sus opciones ya están construidas")))' <<<"$ELEGIDA")"
@@ -283,7 +310,7 @@ COMENTARIOS="$(gh issue view "$N" -R "$REPO" --json comments | jq -r --arg o "$O
 # Dos repos: el espejo (solo este script; desde ahí se sube) y el clon del
 # agente. Así un hook o una config que deje el agente nunca corre con credenciales.
 BASE="$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)" && [ -n "$BASE" ] || fin "no sé cuál es la rama principal"
-"$(dirname "$0")/factory-espejo.sh" "$URL" "$ESPEJO" "$BASE" || fin "no pude clonar o actualizar $REPO"
+limite "$(dirname "$0")/factory-espejo.sh" "$URL" "$ESPEJO" "$BASE" || fin "no pude clonar o actualizar $REPO"
 BASE_SHA="$(git -C "$ESPEJO" rev-parse --verify -q "refs/remotes/origin/$BASE")" || fin "no existe origin/$BASE"
 RAMA="factory/issue-$N${OPT:+-opt-$OPT}"
 # Una opción a medio publicar no se construye otra vez: o su borrador está abierto y solo faltó anotarlo (la corrida murió
@@ -294,7 +321,7 @@ if [ -n "$OPT" ]; then
   REMOTA="$(git -C "$ESPEJO" rev-parse -q --verify "refs/remotes/origin/$RAMA")" || REMOTA=""
   YA="$(jq -r --arg h "$RAMA" '[.[] | select((.isCrossRepository | not) and .headRefName == $h)][0] | select(. != null) | "\(.headRefOid) \(.url)"' <<<"$PRS" | tr -d '\r')"
   if [ -z "$YA" ] && [ -n "$SHA_P" ] && [ "${REMOTA:-$SHA_P}" = "$SHA_P" ]; then
-    [ -n "$REMOTA" ] || git -C "$ESPEJO" push -q origin "$SHA_P:refs/heads/$RAMA" \
+    [ -n "$REMOTA" ] || limite git -C "$ESPEJO" push -q origin "$SHA_P:refs/heads/$RAMA" \
       || fin "la opción $OPT de la #$N está construida, pero sigue sin poder subirse su rama: se reintenta en el próximo arranque" 2
     YA="$SHA_P $(gh pr create -R "$REPO" --base "$BASE" --head "$RAMA" --draft --title "$(jq -r .titulo "$PEND")" --body-file "$(jq -r .cuerpo "$PEND")")" \
       || fin "la opción $OPT de la #$N está construida y subida, pero no se pudo abrir su PR en borrador: se reintenta en el próximo arranque" 2
@@ -362,7 +389,7 @@ bloquear() { # bloquear <motivo> [factory:resolved | sin-informe]
     exit "$sale"
   fi
   di "$eti la #$N: $1 (detalle en $RUN)"
-  gh issue edit "$N" -R "$REPO" --remove-label factory:running --add-label "$eti" >/dev/null \
+  reintenta gh issue edit "$N" -R "$REPO" --remove-label factory:running --add-label "$eti" >/dev/null \
     || di "además no pude etiquetar la #$N"
   informe=""; [ "$con_informe" -eq 0 ] || informe="$(jq -r '.result // empty' "$RUN/resultado.json" 2>/dev/null)"
   texto="$MARCA"$'\n'"$frase: $1.${informe:+$'\n\n---\n\nInforme del agente:\n\n'$informe}"
@@ -373,8 +400,8 @@ bloquear() { # bloquear <motivo> [factory:resolved | sin-informe]
   # GitHub corta en 65536 caracteres. Después de buscar secretos: recortar antes podría partir uno.
   texto="$(cat "$cuerpo")"
   [ "${#texto}" -le 60000 ] || printf '%s\n\n… recortado: el resto está en la carpeta de la corrida.' "${texto:0:60000}" > "$cuerpo"
-  gh issue comment "$N" -R "$REPO" --body-file "$cuerpo" >/dev/null \
-    || di "además no pude comentar en la #$N"
+  reintenta gh issue comment "$N" -R "$REPO" --body-file "$cuerpo" >/dev/null \
+    || di "además no pude comentar en la #$N: lo que iba a decir está en $cuerpo"
   exit 1
 }
 # En una opción, publicar a medias ni la quema ni la repite: queda pendiente, con lo medido y la rama guardada en el espejo;
@@ -387,12 +414,14 @@ pendiente() { # pendiente <qué falló>
   fin "la opción $OPT de la #$N está construida, pero $1: se reintenta en el próximo arranque (detalle en $RUN)"
 }
 devolver() { # devolver <motivo> <salida>: la issue queda como estaba y sin comentario
-  local poner=(); [ "$FIRMADA" != true ] || poner=(--add-label factory:ready)
+  local queda="la issue vuelve a como estaba"
   HECHO=1
-  gh issue edit "$N" -R "$REPO" --remove-label factory:running "${poner[@]}" >/dev/null \
-    || di "no pude devolver la #$N: sigue en factory:running; quítale la etiqueta a mano"
+  # Primero ready: si solo entra esa, el arranque siguiente la coge. Al revés se perdería la firma sin verse.
+  { [ "$FIRMADA" != true ] || gh issue edit "$N" -R "$REPO" --add-label factory:ready >/dev/null; } \
+    && gh issue edit "$N" -R "$REPO" --remove-label factory:running >/dev/null \
+    || queda="no pude devolverla: si sigue en factory:running sin factory:ready, quítale la etiqueta a mano"
   rm -rf "$RUN/src" "$RUN/tmp" # se repite desde cero, y cada clon son cientos de MB
-  di "$1 con la #$N; la issue vuelve a como estaba (detalle en $RUN)"
+  di "$1 (#$N); $queda (detalle en $RUN)"
   exit "$2"
 }
 # La rama no se queda en el espejo: si alguien la reescribe en GitHub, `tanda` vería ahí trabajo sin subir.
@@ -407,10 +436,16 @@ parar() {
 }
 trap parar INT TERM HUP
 
-# En una opción no se anota como fallida: no ha gastado nada, y repetir una sola opción no se puede.
-gh issue edit "$N" -R "$REPO" --remove-label factory:ready --add-label factory:running >/dev/null \
-  || { [ -z "$OPT" ] || { HECHO=1; rm -rf "$RUN/src" "$RUN/tmp"; fin "no se pudo reservar la #$N para su opción $OPT: no se ha gastado nada, se reintenta en el próximo arranque"; }
-       bloquear "no se pudo reservar"; }
+# Sin reservar no se ha gastado nada: ni se bloquea la issue ni se anota la opción. En dos ediciones
+# porque gh añade y quita etiquetas por separado, y a medias podría dejarla sin ninguna de las dos.
+reservar() {
+  gh issue edit "$N" -R "$REPO" --add-label factory:running >/dev/null \
+    && gh issue edit "$N" -R "$REPO" --remove-label factory:ready >/dev/null
+}
+reintenta reservar || {
+  mkdir -p "${RESERVAS%/*}" && printf '%s %s\n' "$N" "$(date +%s)" >> "$RESERVAS"
+  devolver "no se pudo reservar la issue, no se ha gastado nada" 2
+}
 # Desde la cola se bloquea: saliendo con 2 se elegiría siempre la misma y las de detrás no saldrían nunca.
 [ -z "$RAMA_VIVA" ] || { rm -rf "$RUN/src"; bloquear "$RAMA_VIVA"; }
 
@@ -474,16 +509,20 @@ lanzar_agente() {
 di "construyendo en $RUN"
 printf '%s\n' "${FACTORY_BUDGET_USD:-20}" > "$RUN/presupuesto" # lo que cuenta si acaba sin declarar coste
 parar_adb
+T0=$SECONDS
 lanzar_agente & AGENTE=$!
 wait "$AGENTE"; rc=$?
-AGENTE=""
+AGENTE="" TARDO=$((SECONDS - T0))
 
 # ── Comprobar ────────────────────────────────────────────────────────────────
 motivo() { sed -z 's/[[:space:].]*$//' "$1"; }
 [ ! -s "$RUN/bloqueada.txt" ] || bloquear "$(motivo "$RUN/bloqueada.txt")"
 [ ! -s "$RUN/resuelta.txt" ] || bloquear "$(motivo "$RUN/resuelta.txt")" factory:resolved
-[ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] || bloquear "se agotó el tiempo"
+# 137 es un SIGKILL: de `timeout --kill-after`, o de la máquina si aún quedaba tiempo.
+TOPE="$(awk -v t="${FACTORY_TIMEOUT:-90m}" 'BEGIN { u = substr(t, length(t)); printf "%d", t * (u == "m" ? 60 : u == "h" ? 3600 : u == "d" ? 86400 : 1) }')"
+if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$TARDO" -ge "$TOPE" ]; }; then bloquear "se agotó el tiempo"; fi
 [ "$(jq -r '.subtype? // empty' "$RUN/resultado.json" 2>/dev/null)" != error_max_budget_usd ] || bloquear "se agotó el presupuesto"
+[ "$rc" -ne 137 ] || devolver "la máquina mató al agente a los $TARDO s (SIGKILL; ¿falta de memoria?)" 3
 if [ "$rc" -ne 0 ] || ! jq -e '.is_error == false' "$RUN/resultado.json" >/dev/null 2>&1; then
   devolver "el agente terminó con error" 3
 fi
@@ -534,17 +573,33 @@ if ! { mkdir -p "$RUN/publicar" && {
   bloquear "el cambio o el texto del PR no pasó la búsqueda de secretos, o no se pudo hacer: el detalle está en la carpeta de la corrida" sin-informe
 fi
 rm -rf "$RUN/publicar"
+pr_abierto() { # la URL del PR abierto de esta rama; falla si no lo hay
+  gh pr list -R "$REPO" --head "$RAMA" --state open --json url,headRefName,isCrossRepository \
+    | jq -er --arg h "$RAMA" '[.[] | select((.isCrossRepository | not) and .headRefName == $h)][0].url // empty'
+}
+abrir_pr() { pr_abierto || gh pr create "$@"; } # el error de un intento puede llegar con el PR ya creado
+# La orden para acabar a mano va en un comentario público: con el estado por su variable y no por su ruta.
+# El título sale de su fichero, y la rama del espejo: la del clon podría traer un hook del agente.
+# shellcheck disable=SC2016 # las variables son de quien pegue la orden
+A_MANO='cd "${FACTORY_STATE:-$HOME/.local/state/exo-factory}/runs/'"${RUN##*/}"'" && gh pr create -R '"$REPO --base $BASE --head $RAMA"' --title "$(head -n1 titulo.txt)" --body-file pr-final.md && gh issue edit '"$N -R $REPO"' --remove-label factory:blocked'
 # Desde aquí una señal ya no devuelve la issue: con la rama subida y sin PR, la
-# siguiente corrida saldría siempre con 2. Son segundos.
+# siguiente corrida la bloquearía. Es menos de un minuto si la red contesta.
 trap '' INT TERM HUP
 if [ "${FACTORY_SIN_PUBLICAR:-}" = 1 ]; then
   # Ensayo: la rama se queda en el espejo, fuera de refs/heads (ahí `tanda` la daría por trabajo sin subir).
   git -C "$ESPEJO" update-ref "refs/opciones/${RAMA#factory/}" "refs/heads/$RAMA" || bloquear "no se pudo guardar la rama del ensayo"
-else
-  git -C "$ESPEJO" push -q origin "refs/heads/$RAMA:refs/heads/$RAMA" || { [ -z "$OPT" ] || pendiente "no se pudo subir su rama"; bloquear "no se pudo subir la rama"; }
+elif ! reintenta limite git -C "$ESPEJO" push -q origin "refs/heads/$RAMA:refs/heads/$RAMA"; then
+  [ -z "$OPT" ] || pendiente "no se pudo subir su rama"
+  git -C "$ESPEJO" update-ref "refs/opciones/${RAMA#factory/}" "refs/heads/$RAMA" || bloquear "no se pudo subir la rama ni guardarla en el espejo"
+  # shellcheck disable=SC2016 # ídem
+  bloquear 'está construida, pero no se pudo subir la rama. Para subirla y abrir el PR (el cuerpo está en pr-final.md de la corrida): `git -C "${FACTORY_STATE:-$HOME/.local/state/exo-factory}/'"$REPO.git\" push origin refs/opciones/${RAMA#factory/}:refs/heads/$RAMA && $A_MANO"'`'
 fi
-PR="$(gh pr create -R "$REPO" --base "$BASE" --head "$RAMA" "${BORRADOR[@]}" \
-  --title "$TITULO_PR" --body-file "$RUN/pr-final.md")" || { [ -z "$OPT" ] || pendiente "no se pudo abrir su PR en borrador"; bloquear "la rama está subida, pero no se pudo abrir el PR"; }
+PR="$(reintenta abrir_pr -R "$REPO" --base "$BASE" --head "$RAMA" "${BORRADOR[@]}" \
+  --title "$TITULO_PR" --body-file "$RUN/pr-final.md")" || PR="$(pr_abierto)" || {
+  [ -z "$OPT" ] || pendiente "no se pudo abrir su PR en borrador"
+  bloquear "está construida y la rama subida, pero no se pudo abrir el PR. Para abrirlo (el cuerpo está en pr-final.md de la corrida): \`$A_MANO\`"
+}
+PR="${PR##*$'\n'}" # un intento fallido pudo imprimir la suya
 [ -n "$PR" ] || PR="sin publicar: refs/opciones/${RAMA#factory/} en el espejo"
 [ -z "$OPT" ] || anotar pr "$PR" || di "el PR está abierto, pero no pude anotar la opción en $OPC_DIR"
 HECHO=1

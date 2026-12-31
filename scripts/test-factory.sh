@@ -19,7 +19,8 @@ r=""; a=("$@"); for i in "${!a[@]}"; do [ "${a[$i]}" != -R ] || r="${a[$((i+1))]
 [ -n "$r" ] || { r="${PWD##*/}"; r="${r%.git}"; }
 [ ! -e "$F/$r/caido" ] || exit 1
 case "$1 $2" in
-  "pr list") [ ! -e "$F/prs-basura" ] || { echo "<html>no es JSON"; exit 0; }; cat "$F/$r/prs.json" ;;
+  "pr list") case "$*" in *"--state all"*) [ ! -e "$F/$r/colgado" ] || exec sleep 12; cat "$F/$r/todos.json" 2>/dev/null || echo '[]'; exit ;; esac
+    [ ! -e "$F/prs-basura" ] || { echo "<html>no es JSON"; exit 0; }; cat "$F/$r/prs.json" ;;
   "issue list") jq '[.[] | select((.state // "OPEN") == "OPEN")]' "$F/$r/issues.json" ;; # como --state open
   "repo view") case "$*" in *mergeCommitAllowed*) echo "main true" ;; *) echo main ;; esac ;;
   "issue view") case "$*" in *state*) jq --argjson n "$3" '.[] | select(.number == $n) | {state: (.state // "OPEN"), author, labels, url: (.url // "x/issues/1")}' "$F/$r/issues.json" ;; *) echo '{"comments":[]}' ;; esac ;;
@@ -62,6 +63,7 @@ esac
 echo x > a; git add -A; git commit -qm "fix: x"; echo '{"is_error":false,"total_cost_usd":1.5}'
 CL
 chmod +x "$T"/bin/*
+export FACTORY_RETRY_WAIT=0
 export HOME="$T/home" GIT_CONFIG_NOSYSTEM=1 PATH="$T/bin:$PATH" ANTHROPIC_API_KEY=secreto
 unset FACTORY_SIN_PUBLICAR FACTORY_CHECK_CMD # heredados de quien llama (un ensayo en marcha) cambian lo que se prueba
 git config --global user.name t; git config --global user.email t@t.invalid; git config --global init.defaultBranch main
@@ -225,6 +227,7 @@ echo "no es un repo" >> "$HOME/.config/exo-factory/repos"; f tick; ok "una confi
 caso instalar r; U="$HOME/.config/systemd/user"; PATH="$PATH:/con espacio/100%" f instalar
 ok "instala" "$rc" 0; tiene "y enciende el timer" "$C/systemctl.log" "--user enable --now exo-factory.timer"
 tiene "la orden va entre comillas" "$U/exo-factory.service" "ExecStart=\"$EXO/scripts/factory\" tick"; tiene "el PATH, con el % escapado" "$U/exo-factory.service" '/con espacio/100%%"'
+tiene "dice cómo ver lo que hace, avisos del despachador incluidos" "$C/out" "journalctl --user -t factory"
 tiene "tiempo para devolver la etiqueta" "$U/exo-factory.service" "TimeoutStopSec=180"; tiene "cada 15 minutos" "$U/exo-factory.timer" "OnCalendar=*:0/15"
 if command -v systemd-analyze > /dev/null; then
   sed "s#^ExecStart=\"$EXO/scripts/factory\"#ExecStart=\"$(command -v true)\"#" "$U/exo-factory.service" > "$C/exo-factory.service"; cp "$U/exo-factory.timer" "$C/"
@@ -322,7 +325,7 @@ rm "$C/prs-basura"; f tick; ok "cuando se puede, sí" "$(grep -c '^pr close' "$C
 # Un borrador que no se abre para el juego, sale en averías y no gasta otra corrida.
 caso opcion-sin-pr r; sin_triaje r; pon r "$(issue 1 yo x factory:options)"; mkdir -p "$C/estado/opciones/yo-r-1"; touch "$C/pr-roto"
 echo '{"numero":1,"pregunta":"¿p?","opciones":[{"id":"a","titulo":"ta","renuncia":"ra"},{"id":"b","titulo":"tb","renuncia":"rb"}]}' > "$C/estado/opciones/yo-r-1/plan.json"
-f tick; f tick; ok "el tick siguiente no construye nada más" "$(lanzadas)-$(grep -c '^pr create' "$C/gh.log")" 1-2
+f tick; f tick; ok "el tick siguiente no construye nada más" "$(lanzadas)-$(grep -c '^pr create' "$C/gh.log")" 1-4
 f estado; tiene "y estado dice por qué está parado" "$C/out" "no se pudo abrir su PR en borrador"
 tiene "una firmada sin borradores se ve en PARA DECIDIR" "$C/out" "#1 título 1: opciones firmadas, aún sin borradores"
 

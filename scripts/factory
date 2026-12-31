@@ -14,7 +14,8 @@
 #   seguir                    quita la parada, sea tuya o del fusible
 #   triar <owner/repo>        un agente de solo lectura clasifica las issues sin clasificar
 #   tick                      lo que llama el timer: una corrida, o un triaje si no hay cola
-#   instalar | desinstalar    pone o quita el timer de usuario (cada 15 min)
+#   instalar | desinstalar    pone o quita el timer de usuario (cada 15 min). Lo que hace
+#                             cada tick se ve con: journalctl --user -t factory
 #
 # Repos: ~/.config/exo-factory/repos, un owner/repo por línea, en orden de prioridad.
 #
@@ -34,7 +35,8 @@
 #
 # Entorno: FACTORY_STATE (~/.local/state/exo-factory), FACTORY_DAILY_USD (15),
 #   FACTORY_BUDGET_USD (6 por corrida lanzada desde el tick), FACTORY_TRIAGE_USD (2 por
-#   triaje), FACTORY_TRIAGE_N (15 issues por triaje).
+#   triaje), FACTORY_TRIAGE_N (15 issues por triaje), FACTORY_NET_TIMEOUT (10m, el límite
+#   de cada llamada a gh o git por la red).
 #   FACTORY_SIN_PUBLICAR=1 es un ensayo: nada escribe en GitHub ni en el remoto; lo que
 #   se habría hecho queda en gh-no-hecho.log. Pide un FACTORY_STATE aparte, nuevo o de otro
 #   ensayo (lo marca con el fichero ENSAYO, y una corrida real no entra en uno marcado). El
@@ -58,11 +60,14 @@ ES_REPO='^[A-Za-z0-9_-]+/[A-Za-z0-9._-]+$'
 TMP="" CLON="" FALLO="" PARAR=0 AGENTE=""
 trap '[ -z "$TMP" ] || rm -rf "$TMP"; [ -z "$CLON" ] || rm -rf "$CLON"' EXIT
 
+# Como en factory-dispatch.sh: una llamada colgada pararía el timer, y con el lock también la cola.
+limite() { timeout --foreground --kill-after=10s "${FACTORY_NET_TIMEOUT:-10m}" "$@" 9>&-; }
 # Ensayo (FACTORY_SIN_PUBLICAR=1): de gh solo pasan las lecturas; lo demás se apunta y no se hace.
-[ "${FACTORY_SIN_PUBLICAR:-}" != 1 ] || gh() {
-  case "${1:-} ${2:-}" in
-    "pr list"|"issue list"|"issue view"|"repo view") command gh "$@" ;;
-    *) mkdir -p "$ESTADO" && printf 'gh %s\n' "$*" >> "$ESTADO/gh-no-hecho.log" ;;
+gh() {
+  case "${FACTORY_SIN_PUBLICAR:-} ${1:-} ${2:-}" in
+    "1 pr list"|"1 issue list"|"1 issue view"|"1 repo view") limite gh "$@" ;;
+    "1 "*) mkdir -p "$ESTADO" && printf 'gh %s\n' "$*" >> "$ESTADO/gh-no-hecho.log" ;;
+    *) limite gh "$@" ;;
   esac
 }
 # Ensayo y real no comparten estado: lo que anota un ensayo («PRs» que no existen) no puede llegar a una corrida real.
@@ -157,7 +162,7 @@ espejo() {
   if [ "${2:-}" = al-dia ] || ! git -C "$e" rev-parse --verify -q HEAD >/dev/null 2>&1; then
     base="$(gh repo view "$repo" --json defaultBranchRef --jq .defaultBranchRef.name)" && [ -n "$base" ] || return 1
     mkdir -p "$(dirname "$e")" \
-      && "$RAIZ/scripts/factory-espejo.sh" "${FACTORY_REMOTE_BASE:-https://github.com}/$repo.git" "$e" "$base" || return 1
+      && limite "$RAIZ/scripts/factory-espejo.sh" "${FACTORY_REMOTE_BASE:-https://github.com}/$repo.git" "$e" "$base" || return 1
   fi
   printf '%s\n' "$e"
 }
@@ -360,7 +365,7 @@ estado() {
       | if ($b | length) + ($esperan | length) == 0 then empty else "PARA DECIDIR",
           ($b | group_by(.de | tonumber)[] | "  #\(.[0].de), \(length) borradores:",
             (sort_by(.id)[] | "     \(.id | ascii_upcase)  #\(.number) \(.title | linea)  (+\(.additions) −\(.deletions))  \(.url)")),
-          ($esperan[] | "  #\(.number) \(.titulo): opciones firmadas, aún sin borradores (si no avanza, el motivo está en averías o en el journal del tick)"),
+          ($esperan[] | "  #\(.number) \(.titulo): opciones firmadas, aún sin borradores (si no avanza, el motivo está en averías o en journalctl --user -t factory)"),
           ($b[:1][] | "  Decidir es mergear uno, a mano: la tabla con lo medido está en la issue. Al cerrarse, la fábrica cierra los demás.") end' "$TMP/prs.json"
     echo "TE PREGUNTAN"
     jq -r --arg f "$(printf '%q opciones %q' "$RAIZ/scripts/factory" "$repo")" --arg usd "${FACTORY_BUDGET_USD:-6}" '[.[] | (select(.etiquetas | index("factory:blocked"))
@@ -382,7 +387,7 @@ estado() {
     # Con el lock libre nadie trabaja: un factory:running es de una corrida muerta.
     if [ ! -e "$ESTADO/lock" ] || flock -n "$ESTADO/lock" true; then
       while IFS= read -r l; do averias+=("$repo #$l sigue en factory:running sin nadie trabajando: quítale la etiqueta para repetirla"); done \
-        < <(jq -r '.[] | select(.etiquetas | index("factory:running")) | .number' "$TMP/issues.json")
+        < <(jq -r '.[] | select((.etiquetas | index("factory:running")) and (.etiquetas | index("factory:ready") | not)) | .number' "$TMP/issues.json")
     fi
   done
   echo "══ Averías ══"
@@ -390,7 +395,7 @@ estado() {
   for repo in "${REPOS[@]}"; do for f in "$(ficha "$repo")" "triaje-$(ficha "$repo")"; do
     [ ! -s "$ESTADO/errores/$f" ] || averias+=("$repo, $(head -n1 "$ESTADO/errores/$f")")
   done; done
-  if punta="$(git -C "$RAIZ" ls-remote origin refs/heads/main 2>/dev/null | cut -f1)" && [ -n "$punta" ]; then
+  if punta="$(limite git -C "$RAIZ" ls-remote origin refs/heads/main 2>/dev/null | cut -f1)" && [ -n "$punta" ]; then
     git -C "$RAIZ" merge-base --is-ancestor "$punta" HEAD 2>/dev/null \
       || averias+=("el checkout de exo ($RAIZ) no lleva lo último de origin/main: la fábrica corre con scripts viejos")
   else averias+=("no pude comprobar si el checkout de exo está al día"); fi
@@ -486,7 +491,7 @@ UNIDAD
     fin "systemctl falló: las unidades están en $UNIDADES, pero el timer no está en marcha" 1
   fi
   echo "timer en marcha cada 15 min para: ${REPOS[*]}"
-  echo "lo que hace cada tick: journalctl --user -u exo-factory.service"
+  echo "lo que hace cada tick: journalctl --user -t factory"
 }
 desinstalar() {
   pide systemctl
@@ -502,9 +507,9 @@ case "$orden" in
 esac
 case "$orden" in -h|--help|"") ;; *) ensayo_aparte ;; esac
 case "$orden" in
-  estado) pide gh git jq flock; lee_repos; prepara; estado ;;
-  firmar) pide gh jq; firmar "$@" ;;
-  opciones) pide gh jq; prepara; opciones "$@" ;;
+  estado) pide gh git jq flock timeout; lee_repos; prepara; estado ;;
+  firmar) pide gh jq timeout; firmar "$@" ;;
+  opciones) pide gh jq timeout; prepara; opciones "$@" ;;
   parar)
     { mkdir -p "$ESTADO" && printf 'manual\n%s\n' "${*:-sin motivo}" > "$ESTADO/STOP"; } || fin "no pude escribir $ESTADO/STOP"
     echo "parada: no se lanza nada más hasta «factory seguir». Si hay una corrida en marcha, acaba" ;;

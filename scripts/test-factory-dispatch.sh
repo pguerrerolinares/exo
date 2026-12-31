@@ -16,19 +16,25 @@ mkdir -p "$T/bin" "$T/home"
 cat > "$T/bin/gh" <<'GH'
 #!/usr/bin/env bash
 echo "$*" >> "$F/gh.log"
+[ "$1 $2" != "$(cat "$F/colgado" 2>/dev/null)" ] || exec sleep 12
 case "$1 $2" in
   "pr list") cat "$F/prs.json" ;;
   "issue list") cat "$F/issues.json" ;;
   "repo view") echo main ;;
   "issue view") [ -s "$F/comentarios.json" ] || exit 1; cat "$F/comentarios.json" ;;
   "issue comment") [ ! -e "$F/comentar-roto" ] || exit 1; [ ! -e "$F/comentar-lento" ] || { touch "$F/comentando"; sleep 1; }; while [ $# -gt 1 ]; do [ "$1" != --body-file ] || cat "$2" > "$F/comentario.md"; shift; done ;;
-  "issue edit") [ ! -e "$F/editar-roto" ] || exit 1 ;;
-  "pr create") [ ! -e "$F/pr-roto" ] || exit 1; [ ! -e "$F/pr-lento" ] || { touch "$F/creando"; sleep 1; }; echo "https://github.com/yo/r/pull/9"
+  # editar-roto: falla la edición que case con lo que lleve dentro; vacío, todas.
+  "issue edit") [ ! -e "$F/editar-roto" ] || ! grep -qE -- "$(cat "$F/editar-roto")" <<<"$*" || exit 1 ;;
+  # una-vez: falla la primera y ya no.
+  "pr create") [ ! -e "$F/pr-roto" ] || { [ ! -e "$F/una-vez" ] || rm "$F/pr-roto"; exit 1; }
+    c=("$@"); for i in "${!c[@]}"; do [ "${c[$i]}" != --body-file ] || [ -s "${c[$((i+1))]}" ] || exit 1; done
+    [ ! -e "$F/pr-lento" ] || { touch "$F/creando"; sleep 1; }; echo "https://github.com/yo/r/pull/9"
     # Con pr-vivos, el PR abierto sale después en `pr list`, con la rama y el commit que tiene en el remoto.
     [ -e "$F/pr-vivos" ] || exit 0
     a=("$@"); for i in "${!a[@]}"; do [ "${a[$i]}" != --head ] || h="${a[$((i+1))]}"; done
     jq --arg h "$h" --arg s "$(git -C "$F/remoto/yo/r.git" rev-parse "refs/heads/$h")" '. + [{number: (length + 31), headRefName: $h, headRefOid: $s, url: "https://github.com/yo/r/pull/9",
-      isCrossRepository: false, closingIssuesReferences: [{number: ($h | capture("issue-(?<n>[0-9]+)").n | tonumber)}]}]' "$F/prs.json" > "$F/prs.nuevo" && mv "$F/prs.nuevo" "$F/prs.json" ;;
+      isCrossRepository: false, closingIssuesReferences: [{number: ($h | capture("issue-(?<n>[0-9]+)").n | tonumber)}]}]' "$F/prs.json" > "$F/prs.nuevo" && mv "$F/prs.nuevo" "$F/prs.json"
+    [ ! -e "$F/pr-miente" ] || exit 1 ;; # el error llega con el PR ya creado
 esac
 GH
 cat > "$T/bin/exo" <<'EXO'
@@ -77,6 +83,9 @@ case "$modo" in
   motivo-enorme) { printf 'm%.0s' $(seq 70000); } > "$RUN/bloqueada.txt" ;;
   supresion) echo 'x = 1  # noqa: E501' > a.py ;;
   lento) echo $$ > "$RUN/agente.pid"; sleep 8 ;;
+  titulo-raro) echo x > a; printf '%s\n' 'fix: "año" $HOME `id` '"'x'" > "$RUN/titulo.txt" ;;
+  matado) kill -KILL $$ ;;
+  sordo) trap "" TERM; sleep 6 & wait; sleep 6 ;;
   *) echo x > a ;;
 esac
 git add -A; git commit -qm "fix: x" > /dev/null # sin cambios protesta por stdout, que es el JSON
@@ -88,6 +97,7 @@ export HOME="$T/home" GIT_CONFIG_NOSYSTEM=1
 unset FACTORY_SIN_PUBLICAR FACTORY_CHECK_CMD # heredados de quien llama (un ensayo en marcha) cambian lo que se prueba
 git config --global user.name t; git config --global user.email t@t.invalid; git config --global init.defaultBranch main
 PUERTO="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+export FACTORY_RETRY_WAIT=0
 export FACTORY_ADB_PORT="$PUERTO" # propio: el de por defecto puede ser el de una fábrica en marcha
 export PATH="$T/bin:$PATH" ANTHROPIC_API_KEY=secreto COOLIFY_TOKEN=secreto GH_TOKEN=secreto
 
@@ -189,7 +199,7 @@ done
 # Un error del agente (límite de uso, caída del servicio) no es culpa de la issue.
 caso error '[]' "$(issue 1 yo error factory:ready)"; corre
 ok "error del agente: sale 3 y no sube nada" "$rc-$(subida 1)" 3-no
-tiene "vuelve a la cola" "$C/gh.log" "--remove-label factory:running --add-label factory:ready"
+tiene "vuelve a la cola" "$C/gh.log" "--add-label factory:ready"
 no_tiene "sin comentario público" "$C/gh.log" "issue comment"; no_tiene "ni bloqueada" "$C/gh.log" "--add-label factory:blocked"
 ok "se queda el resultado y no el clon" "$(find "$C/estado/runs" -name resultado.json | wc -l | tr -d ' ')-$(find "$C/estado/runs" -name src | wc -l | tr -d ' ')" 1-0
 tiene "y el presupuesto, para contarla si no declara coste" "$(echo "$C"/estado/runs/*/presupuesto)" 20
@@ -266,7 +276,7 @@ for sig in INT TERM HUP; do
   ok "$sig: no espera a que el agente acabe" "$([ $((SECONDS - t0)) -lt 5 ] && echo si || echo no)" si
   ok "$sig: el agente ha muerto" "$(kill -0 "$AG" 2>/dev/null && echo vivo || echo muerto)" muerto
   ok "$sig: no sube nada" "$(subida 1)" no
-  tiene "$sig: la issue vuelve a la cola" "$C/gh.log" "--remove-label factory:running --add-label factory:ready"
+  tiene "$sig: la issue vuelve a la cola" "$C/gh.log" "--add-label factory:ready"
   no_tiene "$sig: sin comentario público" "$C/gh.log" "issue comment"
 done
 
@@ -438,13 +448,13 @@ corre; ok "si el borrador no se abre sale 2 y la opción queda pendiente, ni hec
 tail -n1 "$C/err" > "$C/ultima"; tiene "la última línea, la que enseña estado, dice qué pasa" "$C/ultima" "no se pudo abrir su PR en borrador"
 no_tiene "la issue no se bloquea" "$C/gh.log" "--add-label factory:blocked"; ok "ni se comenta" "$(comentadas)" 0
 tiene "canario: deja de estar en marcha" "$C/gh.log" "issue edit 1 -R yo/r --remove-label factory:running"
-corre; ok "el arranque siguiente solo reintenta el PR: ni reconstruye la a ni pasa a la b" "$rc-$(corridas)-$(grep -c '^pr create' "$C/gh.log")-$(subida 1-opt-b)" 2-1-2-no
+corre; ok "el arranque siguiente solo reintenta el PR: ni reconstruye la a ni pasa a la b" "$rc-$(corridas)-$(grep -c '^pr create' "$C/gh.log")-$(subida 1-opt-b)" 2-1-4-no
 rm "$C/pr-roto"; corre
 ok "cuando el PR se abre, anota lo que midió aquella corrida" "$rc-$(corridas)-$(jq -r '"\(.estado) \(.pr) \(.diff) \(.coste)"' "$(O)/a.json")-$([ -e "$(O)/a.pendiente.json" ] || echo no)" "0-1-pr https://github.com/yo/r/pull/9 +1 −0 en 1 fichero 1-no"
 corre; ok "y entonces sigue la b, con su tabla" "$rc-$(subida 1-opt-b)-$(comentadas)-$(grep -c '^| [AB] | titulo-[ab] | https' "$(O)/tabla.md")" 0-si-1-2
 caso pr-roto-movida '[]' "$(issue 1 yo bien factory:options)"; plan 1 a b; touch "$C/pr-roto"; corre; rm "$C/pr-roto"
 git -C "$C/semilla" commit -q --allow-empty -m otro; git -C "$C/semilla" push -qf "$C/remoto/yo/r.git" main:factory/issue-1-opt-a
-corre; ok "si la rama subida ya no es la que se anotó, no se reutiliza" "$rc-$(grep -c '^pr create' "$C/gh.log")-$(jq -r .estado "$(O)/a.json")" 1-1-fallida
+corre; ok "si la rama subida ya no es la que se anotó, no se reutiliza" "$rc-$(grep -c '^pr create' "$C/gh.log")-$(jq -r .estado "$(O)/a.json")" 1-3-fallida
 caso push-roto '[]' "$(issue 1 yo bien factory:options)"; plan 1 a b; touch "$C/pr-vivos" "$C/push-roto"
 printf '#!/bin/sh\n[ ! -e "%s/push-roto" ]\n' "$C" > "$C/remoto/yo/r.git/hooks/pre-receive"; chmod +x "$C/remoto/yo/r.git/hooks/pre-receive"
 corre; ok "si la rama no sube, la opción tampoco se da por fallida" "$rc-$(cd "$(O)" && echo *)-$(subida 1-opt-a)" "2-a.pendiente.json plan.json-no"
@@ -476,6 +486,85 @@ touch "$(O)/cerrada"; corre; ok "y también con todo construido: abierta y con f
 caso dos-juegos '[]' "$(issue 1 yo bien factory:options)" "$(issue 2 yo bien factory:options)"; plan 1 a b; plan 2 a b; echo '{"estado":"fallida","motivo":"x"}' > "$(O)/a.json"
 corre --dry-run --issue 2; ok "con --issue tampoco empieza un juego si hay otro a medias" "$rc" 2; tiene "y lo dice" "$C/err" "otro juego de opciones a medias"
 corre --dry-run; tiene "canario: el que está a medias sí se elige" "$C/err" "elegida la #1, opción b"
+
+# ── Fallos puntuales de GitHub y de la máquina ──
+creados() { grep -c '^pr create' "$C/gh.log"; }
+con_corrida() { find "$C/estado/runs" -name "$1" | wc -l | tr -d ' '; }
+# shellcheck disable=SC2016 # las comillas invertidas son de Markdown
+orden_del_bloqueo() { sed -n 's/^[^`]*`\([^`]*\)`.*/\1/p' "$C/comentario.md" | head -n1; } # la que Paul pega
+
+caso pr-una-vez '[]' "$(issue 1 yo bien factory:ready)"; touch "$C/pr-roto" "$C/una-vez" "$C/pr-vivos"; corre
+ok "si abrir el PR falla una vez, acaba con un solo PR" "$rc-$(creados)-$(jq length "$C/prs.json")" 0-2-1
+no_tiene "y sin bloquear" "$C/gh.log" "--add-label factory:blocked"; no_tiene "ni comentar" "$C/gh.log" "issue comment"
+caso pr-miente '[]' "$(issue 1 yo bien factory:ready)"; touch "$C/pr-vivos" "$C/pr-miente"; corre
+ok "si el error llega con el PR creado, lo encuentra y no abre otro" "$rc-$(creados)-$(cat "$C/out")" "0-1-https://github.com/yo/r/pull/9"
+
+caso pr-nunca '[]' "$(issue 1 yo titulo-raro factory:ready)"; touch "$C/pr-roto"; LC_ALL=C corre
+ok "si no se abre nunca, tres intentos y bloquea" "$rc-$(creados)-$(subida 1)" 1-3-si; tiene "la bloquea" "$C/gh.log" "--add-label factory:blocked"
+no_tiene "el comentario no lleva la ruta de la máquina" "$C/comentario.md" "$HOME"; no_tiene "ni la del estado" "$C/comentario.md" "$C"
+rm "$C/pr-roto"; : > "$C/gh.log"; (cd / && bash -c "$(orden_del_bloqueo)") > "$C/orden.out" 2>&1
+ok "la orden del comentario abre el PR tal cual" "$?-$(tail -n1 "$C/orden.out")-$(creados)" "0-https://github.com/yo/r/pull/9-1"
+# shellcheck disable=SC2016 # el título va literal
+tiene "con su título y su cuerpo" "$C/gh.log" '--head factory/issue-1 --title fix: "año" $HOME `id` '"'x' --body-file pr-final.md"; tiene "y le quita la etiqueta" "$C/gh.log" "issue edit 1 -R yo/r --remove-label factory:blocked"
+
+# GitHub caído del todo: tampoco deja etiquetar ni comentar, y la corrida ya está pagada.
+caso caido '[]' "$(issue 1 yo bien factory:ready)"; touch "$C/pr-roto" "$C/comentar-roto"; echo "factory:blocked" > "$C/editar-roto"; corre
+ok "caído del todo, sale 1" "$rc-$(creados)-$(grep -c '^issue comment' "$C/gh.log")" 1-3-3; tiene "y la orden no se pierde" "$C/err" "gh pr create -R yo/r"
+tiene "queda en la corrida" "$(echo "$C"/estado/runs/*/comentario/comentario.md)" "gh pr create -R yo/r"
+
+hook_push() { printf '#!/bin/sh\necho x >> "%s/pushes"\n[ ! -e "%s/push-roto" ] || { [ ! -e "%s/una-vez" ] || rm "%s/push-roto"; exit 1; }\n%s\n' "$C" "$C" "$C" "$C" "${1:-}" > "$C/remoto/yo/r.git/hooks/pre-receive"; chmod +x "$C/remoto/yo/r.git/hooks/pre-receive"; }
+caso push-una-vez '[]' "$(issue 1 yo bien factory:ready)"; touch "$C/push-roto" "$C/una-vez"; hook_push; corre
+ok "si la rama no sube a la primera, reintenta" "$rc-$(subida 1)-$(wc -l < "$C/pushes" | tr -d ' ')" 0-si-2
+caso push-nunca '[]' "$(issue 1 yo bien factory:ready)"; touch "$C/push-roto"; hook_push; corre
+ok "si no sube nunca, bloquea sin intentar el PR" "$rc-$(subida 1)-$(creados)" 1-no-0; no_tiene "sin la ruta de la máquina" "$C/comentario.md" "$C"
+rm "$C/push-roto"; (cd / && bash -c "$(orden_del_bloqueo)") > "$C/orden.out" 2>&1
+ok "y la orden del comentario sube la rama y abre el PR" "$?-$(subida 1)-$(creados)" 0-si-1
+
+# Reservar: nada gastado, nada bloqueado, y la cola no se atasca detrás.
+caso reservar-nunca '[]' "$(issue 1 yo bien factory:ready)" "$(issue 2 yo bien factory:ready)"; echo 'issue edit 1 ' > "$C/editar-roto"; corre
+ok "si no se puede reservar sale 2 sin lanzar al agente" "$rc-$(con_corrida resultado.json)-$(con_corrida src)" 2-0-0
+no_tiene "sin bloquear la issue" "$C/gh.log" "--add-label factory:blocked"; no_tiene "ni comentar" "$C/gh.log" "issue comment"
+corre; ok "la corrida siguiente coge la de detrás" "$rc-$(subida 2)-$(subida 1)" 0-si-no
+rm "$C/editar-roto"; issue 1 yo bien factory:ready | jq -s . > "$C/issues.json"; corre
+ok "y la que falló sigue en la cola" "$rc-$(subida 1)" 0-si
+caso reservar-turnos '[]' "$(issue 1 yo bien factory:ready)" "$(issue 2 yo bien factory:ready)"; mkdir -p "$C/estado/reservas"
+ahora="$(date +%s)"; printf '%s\n' "1 $((ahora - 60))" "2 $((ahora - 600))" > "$C/estado/reservas/yo-r"; corre --dry-run; tiene "entre dos que fallaron, la que lleva más esperando" "$C/err" "elegida la #2"
+printf '%s\n' "1 $((ahora - 90000))" > "$C/estado/reservas/yo-r"; corre --dry-run; tiene "un fallo de ayer ya no la retrasa" "$C/err" "elegida la #1"
+echo "ba{sura" > "$C/estado/reservas/yo-r"; corre --dry-run; tiene "un registro ilegible no para la cola" "$C/err" "elegida la #1"
+# gh añade y quita etiquetas en llamadas distintas: a medias, la issue no puede quedarse sin ninguna de las dos.
+caso reservar-medias '[]' "$(issue 1 yo bien factory:ready)"; echo 'remove-label factory:ready' > "$C/editar-roto"; corre
+ok "a medias también sale 2" "$rc-$(con_corrida resultado.json)" 2-0; tail -n2 "$C/gh.log" | paste -sd'|' > "$C/ultimas"
+tiene "y la deshace, primero la firma" "$C/ultimas" "issue edit 1 -R yo/r --add-label factory:ready|issue edit 1 -R yo/r --remove-label factory:running"
+ok "primero se añade running y después se quita ready" "$(grep '^issue edit' "$C/gh.log" | head -n2 | paste -sd'|')" "issue edit 1 -R yo/r --add-label factory:running|issue edit 1 -R yo/r --remove-label factory:ready"
+caso reservar-a-medias-antes '[]' "$(issue 1 yo bien factory:ready | jq -c '.labels += [{name:"factory:running"}]')"; corre
+ok "una reserva que se quedó a medias se construye sola" "$rc-$(subida 1)" 0-si
+caso muerta '[]' "$(issue 1 yo bien factory:running)"; corre; ok "canario: una corrida muerta no" "$rc-$(subida 1)" 4-no
+caso reservar-atascada '[]' "$(issue 1 yo bien factory:ready)"; echo 'remove-label' > "$C/editar-roto"; corre
+tail -n1 "$C/err" > "$C/ultima"; tiene "si no se puede deshacer, la última línea lo dice" "$C/ultima" "a mano"; no_tiene "y no dice que volvió a como estaba" "$C/err" "vuelve a como estaba"
+
+# 137 es un SIGKILL: de `timeout`, si se acabó el tiempo; antes, de la máquina.
+caso matado '[]' "$(issue 1 yo matado factory:ready)"; corre
+ok "un SIGKILL ajeno devuelve la issue" "$rc-$(subida 1)" 3-no; no_tiene "sin bloquearla" "$C/gh.log" "--add-label factory:blocked"; tiene "vuelve a la cola" "$C/gh.log" "--add-label factory:ready"
+tiene "y dice qué fue" "$C/err" "memoria"; no_tiene "no que se agotara el tiempo" "$C/err" "se agotó el tiempo"
+for m in lento sordo; do
+  caso "tiempo-$m" '[]' "$(issue 1 yo "$m" factory:ready)"; sed 's/--kill-after=60s/--kill-after=1s/' "$D" > "$C/fd.sh"; cp scripts/factory-espejo.sh scripts/factory-supresiones.sh "$C/"
+  FACTORY_TIMEOUT=0.02m bash "$C/fd.sh" yo/r > "$C/out" 2> "$C/err"; rc=$?
+  ok "$m: agotar el tiempo sí la bloquea" "$rc" 1; tiene "$m: y lo dice" "$C/comentario.md" "se agotó el tiempo"
+done
+
+# Una llamada de red colgada no se queda con el lock.
+libre() { flock -n "$C/estado/lock" true && echo libre || echo cogido; }
+for q in "pr list" "issue edit" "pr create"; do
+  caso "colgado-${q// /-}" '[]' "$(issue 1 yo bien factory:ready)"; echo "$q" > "$C/colgado"; t0=$SECONDS
+  FACTORY_NET_TIMEOUT=0.2s corre; ok "«gh $q» colgado no se queda para siempre" "$([ "$rc" -ne 0 ] && [ $((SECONDS - t0)) -lt 10 ] && echo si)-$(libre)" si-libre
+done
+caso colgado-push '[]' "$(issue 1 yo bien factory:ready)"; hook_push "sleep 12"; t0=$SECONDS
+FACTORY_NET_TIMEOUT=1s corre; ok "ni un push colgado" "$rc-$([ $((SECONDS - t0)) -lt 10 ] && echo si)-$(libre)" 1-si-libre
+# timeout saca a gh del grupo de la terminal: sin trap, Ctrl-C mientras se elige no haría nada.
+caso ctrl-c '[]' "$(issue 1 yo bien factory:ready)"; echo "issue list" > "$C/colgado"
+set -m; FACTORY_NET_TIMEOUT=2s bash "$D" yo/r > "$C/out" 2> "$C/err" & dp=$!; set +m
+for _ in $(seq 50); do grep -q "^issue list" "$C/gh.log" && break; sleep 0.1; done
+kill -INT -- "-$dp"; wait "$dp" 2>/dev/null; ok "Ctrl-C mientras elige: sale 130" "$?" 130
 
 echo "test-factory-dispatch: $pass pass, $fail fail"
 [ "$fail" -eq 0 ]
