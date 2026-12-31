@@ -15,6 +15,8 @@ EXCLUSION = re.compile(r"(?i)(?<!\w)(?:push|prs?|issues?|merge|deploy|commit|/do
 PREGUNTA = re.compile(r"¿[^?]*\?")
 ETIQUETA = re.compile(r"\[reserva:\s*(?:externo|irreversible|re-scope|hecho-del-usuario|hecho-de-Paul|pedido)\s*\]")  # hecho-de-Paul: alias previo a 1.29.0
 
+CONSULTOR = ("exo:consultor", "consultor")
+
 PREFIJOS = ("<command-", "<local-command", "<task-notification>", "<bash-stdout>",
             "Another Claude session", "[Request interrupted", "This session is being continued")
 PROMPT_SOURCES = {"typed", "queued"}
@@ -92,7 +94,27 @@ def _ambito_exclusion(tail):
     return lineas[-1] if lineas else ""
 
 
-def evalua(bloques):
+def lanza_consultor(bloques):
+    return any(b.get("type") == "tool_use" and b.get("name") in ("Agent", "Task") and isinstance(b.get("input"), dict)
+               and b["input"].get("subagent_type") in CONSULTOR for b in bloques)
+
+
+def consultado(segs):
+    """¿Se lanzó el consultor en los segmentos previos al último, desde el último mensaje humano?
+
+    El aviso de fin del consultor abre segmento ("NOHUMANO"), así que su despacho queda en uno anterior. Basta el
+    lanzamiento, igual que en el segmento actual: la respuesta llega por varias vías sin formato estable.
+    """
+    for clave, bloques in reversed(segs[:-1]):
+        if clave != "NOHUMANO":
+            return False
+        if lanza_consultor(bloques):
+            return True
+    return False
+
+
+def evalua(bloques, consultado=False):
+    """`consultado`: el consultor ya se lanzó en un segmento anterior del mismo mensaje humano."""
     tools = [b for b in bloques if b.get("type") == "tool_use"]
     textos = [b.get("text") or "" for b in bloques if b.get("type") == "text"]
     last = textos[-1] if textos else ""
@@ -107,8 +129,10 @@ def evalua(bloques):
     elif PROP.search(last) and ("?" in tail or ask):
         r["patron"] = "P3"
     if r["patron"]:
-        if ETIQUETA.match(last.lstrip()):
+        if ETIQUETA.search(last):
             r["excluido"] = "etiqueta"
+        elif consultado:
+            r["excluido"] = "consultor"
         elif EXCLUSION.search(_ambito_exclusion(tail)):
             r["excluido"] = "reserva"
         else:
@@ -138,7 +162,7 @@ def _cli(ruta, stop_input=None):
         last = stop_input.get("last_assistant_message") if isinstance(stop_input, dict) else None
         if isinstance(last, str) and last.strip():
             bloques = bloques + [{"type": "text", "text": last}]
-        r = evalua(bloques)
+        r = evalua(bloques, consultado(segs))
         # R15: el informativo de R12 (>10 % con término de reserva fuera de la pregunta) se mide con esto.
         fuera = bool(r["dispara"] and EXCLUSION.search(r["tail"]))
         return {"uuid": uuid, "dispara": r["dispara"], "kind": r["kind"], "patron": r["patron"],
