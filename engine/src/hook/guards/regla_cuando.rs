@@ -55,8 +55,10 @@ const CONTROL: &[&str] = &["if", "while", "until"];
 /// interior de cada `$(…)` son comandos más. Si las comillas no cierran se usa el comando
 /// entero: ante la duda, se entrega de más.
 fn comandos(cmd: &str, bash: bool) -> impl Iterator<Item = String> {
-    let cmd = cmd.replace("\\\n", " ");
-    let texto = bash.then(|| sin_citas(&cmd)).flatten().unwrap_or(cmd);
+    let texto = bash
+        .then(|| sin_citas(cmd))
+        .flatten()
+        .unwrap_or_else(|| cmd.to_string());
     aplana(texto)
         .iter()
         .flat_map(|t| SEPARADORES.split(t))

@@ -173,8 +173,11 @@ primera vez que una llamada casa con su disparador en esa sesión y agente:
   con opciones (`timeout 60 git …`, `sudo -u x git …`) o una ruta delante
   (`/usr/bin/git`): si los usas, escríbelo en la regex. Deniega la llamada una
   vez con la regla, para que llegue antes de ejecutarla; no depende de
-  `[uso] bloqueo`. Una regex suelta (`\bcommit\b` casa con `git help commit`)
-  gasta la entrega antes de tiempo.
+  `[uso] bloqueo`. La regla se entrega con cualquier comando que case (la
+  del ejemplo, también con `git help commit`), y cada disparo de más gasta la
+  entrega antes de tiempo: ciñe la regex. Ante la duda entrega de más: un
+  argumento sin citar que se llama como un shell (`--head fix/bash`) hace que
+  las citas de ese comando cuenten como ejecutadas.
 - `cuando: fichero <regex>`: sobre la ruta que edita `Edit`/`Write`/
   `NotebookEdit`, relativa a la raíz de su repo. Avisa junto al resultado de
   la edición; nunca la deniega.

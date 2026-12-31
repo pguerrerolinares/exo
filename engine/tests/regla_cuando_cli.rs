@@ -319,6 +319,38 @@ fn hallazgos_de_la_revision() {
 }
 
 #[test]
+fn hallazgos_de_la_segunda_revision() {
+    let llama = |tool: &str, cmd: &str| {
+        let m = Mundo::nuevo();
+        m.proyecto(&format!("- {COMMIT}\n  cuando: {CUANDO_COMMIT}\n"));
+        m.pre("", tool, json!({ "command": cmd }))
+    };
+    // Se ejecutan: un shell dentro de una sustitución entre comillas, tras una comilla
+    // escapada, o una ruta que se llama como un shell delante de un argumento citado.
+    for cmd in [
+        "out=\"$(ssh host 'git commit -m x')\"",
+        "echo \"$(bash -c \"git commit -m x\")\"",
+        "X=\"a\\\"b\" bash -c \"git commit -m x\"",
+        "git -C /srv/bash -c \"user.name=x\" commit -m y",
+        "env SHELL=/bin/bash git -C \"/a b\" commit -m y",
+        "bash -c \"cd r; git commit -m x\" 'y'",
+        "# nota \\\ngit commit -m x",
+    ] {
+        assert!(deny(&llama("Bash", cmd)).contains(COMMIT), "{cmd}");
+    }
+    // En PowerShell `\` es parte de la ruta, no una continuación.
+    assert!(deny(&llama("PowerShell", "cd C:\\repo\\\ngit commit -m x")).contains(COMMIT));
+    // No se ejecutan: el cuerpo de un PR o de una issue, aunque el título nombre un shell.
+    for cmd in [
+        "gh pr create --title \"Arregla bash\" --body \"$(cat <<'EOF'\nPasos:\ngit commit -m x\nEOF\n)\"",
+        "gh issue create --title \"Fallo en bash\" --body-file - <<'EOF'\ngit commit falla\nEOF",
+        "gh issue create --title \"usa \\\"bash -c\\\" aqui\" --body \"git commit falla\"",
+    ] {
+        assert_eq!(llama("Bash", cmd), Value::Null, "{cmd}");
+    }
+}
+
+#[test]
 fn un_cuando_vacio_avisa_y_un_check_roto_con_disparador_tambien() {
     let m = Mundo::nuevo();
     m.proyecto("- Vacía.\n  cuando:\n  check: juicio\n- Con check roto.\n  check: no/existe.sh\n  cuando: agente\n");
