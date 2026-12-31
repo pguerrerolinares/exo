@@ -19,7 +19,8 @@ r=""; a=("$@"); for i in "${!a[@]}"; do [ "${a[$i]}" != -R ] || r="${a[$((i+1))]
 [ -n "$r" ] || { r="${PWD##*/}"; r="${r%.git}"; }
 [ ! -e "$F/$r/caido" ] || exit 1
 case "$1 $2" in
-  "pr list") [ ! -e "$F/prs-basura" ] || { echo "<html>no es JSON"; exit 0; }; cat "$F/$r/prs.json" ;;
+  "pr list") case "$*" in *"--state all"*) [ ! -e "$F/$r/colgado" ] || exec sleep 12; cat "$F/$r/todos.json" 2>/dev/null || echo '[]'; exit ;; esac
+    [ ! -e "$F/prs-basura" ] || { echo "<html>no es JSON"; exit 0; }; cat "$F/$r/prs.json" ;;
   "issue list") jq '[.[] | select((.state // "OPEN") == "OPEN")]' "$F/$r/issues.json" ;; # como --state open
   "repo view") case "$*" in *mergeCommitAllowed*) echo "main true" ;; *) echo main ;; esac ;;
   "issue view") case "$*" in *state*) jq --argjson n "$3" '.[] | select(.number == $n) | {state: (.state // "OPEN"), author, labels, url: (.url // "x/issues/1")}' "$F/$r/issues.json" ;; *) echo '{"comments":[]}' ;; esac ;;
@@ -62,6 +63,7 @@ esac
 echo x > a; git add -A; git commit -qm "fix: x"; echo '{"is_error":false,"total_cost_usd":1.5}'
 CL
 chmod +x "$T"/bin/*
+export FACTORY_RETRY_WAIT=0
 export HOME="$T/home" GIT_CONFIG_NOSYSTEM=1 PATH="$T/bin:$PATH" ANTHROPIC_API_KEY=secreto
 unset FACTORY_SIN_PUBLICAR FACTORY_CHECK_CMD # heredados de quien llama (un ensayo en marcha) cambian lo que se prueba
 git config --global user.name t; git config --global user.email t@t.invalid; git config --global init.defaultBranch main
@@ -193,6 +195,7 @@ pon r "$(issue 4 yo "clase: apta" -)" "$(issue 5 yo "clase: decision" -)" "$(iss
   "$(issue 8 yo x factory:blocked "La fábrica no pudo cerrar esta issue: falta elegir el color.")" "$(issue 9 yo x factory:running)"
 f triar yo/r; : > "$C/gh.log"; f estado
 ok "estado no escribe en GitHub" "$rc-$(escribe_gh)" 0-0
+tiene "sin PR decididos lo dice" "$C/out" "ÚLTIMOS PR DECIDIDOS (0 de 20)"
 plano="$C/plano"; tr -s '\n ' ' ' < "$C/out" > "$plano"
 tiene "el PR bueno" "$plano" "#11 PR 11 (+10 −2) u/11 CI verde y sin conflictos supresiones y tests quitados: 45 - \`a.py:1\`"
 tiene "lo que falta por ver, en línea" "$plano" "el móvil y la tele."; tiene "y como apartado" "$plano" "falta por ver: producción #13"
@@ -225,6 +228,7 @@ echo "no es un repo" >> "$HOME/.config/exo-factory/repos"; f tick; ok "una confi
 caso instalar r; U="$HOME/.config/systemd/user"; PATH="$PATH:/con espacio/100%" f instalar
 ok "instala" "$rc" 0; tiene "y enciende el timer" "$C/systemctl.log" "--user enable --now exo-factory.timer"
 tiene "la orden va entre comillas" "$U/exo-factory.service" "ExecStart=\"$EXO/scripts/factory\" tick"; tiene "el PATH, con el % escapado" "$U/exo-factory.service" '/con espacio/100%%"'
+tiene "dice cómo ver lo que hace, avisos del despachador incluidos" "$C/out" "journalctl --user -t factory"
 tiene "tiempo para devolver la etiqueta" "$U/exo-factory.service" "TimeoutStopSec=180"; tiene "cada 15 minutos" "$U/exo-factory.timer" "OnCalendar=*:0/15"
 if command -v systemd-analyze > /dev/null; then
   sed "s#^ExecStart=\"$EXO/scripts/factory\"#ExecStart=\"$(command -v true)\"#" "$U/exo-factory.service" > "$C/exo-factory.service"; cp "$U/exo-factory.timer" "$C/"
@@ -322,7 +326,7 @@ rm "$C/prs-basura"; f tick; ok "cuando se puede, sí" "$(grep -c '^pr close' "$C
 # Un borrador que no se abre para el juego, sale en averías y no gasta otra corrida.
 caso opcion-sin-pr r; sin_triaje r; pon r "$(issue 1 yo x factory:options)"; mkdir -p "$C/estado/opciones/yo-r-1"; touch "$C/pr-roto"
 echo '{"numero":1,"pregunta":"¿p?","opciones":[{"id":"a","titulo":"ta","renuncia":"ra"},{"id":"b","titulo":"tb","renuncia":"rb"}]}' > "$C/estado/opciones/yo-r-1/plan.json"
-f tick; f tick; ok "el tick siguiente no construye nada más" "$(lanzadas)-$(grep -c '^pr create' "$C/gh.log")" 1-2
+f tick; f tick; ok "el tick siguiente no construye nada más" "$(lanzadas)-$(grep -c '^pr create' "$C/gh.log")" 1-4
 f estado; tiene "y estado dice por qué está parado" "$C/out" "no se pudo abrir su PR en borrador"
 tiene "una firmada sin borradores se ve en PARA DECIDIR" "$C/out" "#1 título 1: opciones firmadas, aún sin borradores"
 
@@ -340,6 +344,44 @@ unset FACTORY_SIN_PUBLICAR
 pon r "$(issue 2 yo "modo: bien" factory:ready)"; f tick; ok "una corrida real no entra en el estado de un ensayo" "$rc-$(lanzadas)" 2-1; tiene "y lo dice" "$C/err" "es de un ensayo"
 caso ensayo-en-real r; pon r "$(issue 2 yo "modo: bien" factory:ready)"; sin_triaje r; f tick
 FACTORY_SIN_PUBLICAR=1 f firmar yo/r 2; ok "un ensayo no entra en un estado real" "$rc-$([ -e "$C/estado/ENSAYO" ] || echo no)-$([ -e "$C/estado/gh-no-hecho.log" ] || echo no)" 2-no-no
+
+# Un remoto que acepta y no contesta no deja al triaje esperando con el lock.
+caso mudo r; pon r "$(issue 1 yo "clase: apta" -)"
+python3 -c 'import socket,time; s=socket.socket(); s.bind(("127.0.0.1",0)); s.listen(); print(s.getsockname()[1],flush=True); time.sleep(60)' > "$C/puerto" & mudo=$!
+for _ in $(seq 50); do [ -s "$C/puerto" ] && break; sleep 0.1; done
+t0=$SECONDS; FACTORY_REMOTE_BASE="http://127.0.0.1:$(cat "$C/puerto")" FACTORY_NET_TIMEOUT=1s timeout 12 bash "$EXO/scripts/factory" triar yo/r > "$C/out" 2> "$C/err"; rc=$?
+ok "un remoto mudo no se queda con el triaje ni con el lock" "$rc-$([ $((SECONDS - t0)) -lt 10 ] && echo si)-$(flock -n "$C/estado/lock" true && echo libre)" 2-si-libre
+kill "$mudo"; wait "$mudo" 2>/dev/null
+
+# ── Cuántos PR de la fábrica se mergearon sin tocar ──
+caso historial r; sin_triaje r; f estado # con el espejo ya hecho: lo que pase después le falta
+rama() { g checkout -q -b "factory/issue-$1" "${2:-main}"; echo "$1" > "$C/semilla-r/f$1"; g add -A; g commit -qm "c$1"; g push -q "$C/remoto/yo/r.git" "factory/issue-$1"; }
+decidido() { # decidido <pr> <issue> <estado> [entregado]: PR ya cerrado, con la rama borrada como tras un merge
+  local h; h="$(g rev-parse "factory/issue-$2")"; g push -q "$C/remoto/yo/r.git" "$h:refs/pull/$1/head"; git -C "$C/remoto/yo/r.git" update-ref -d "refs/heads/factory/issue-$2"
+  jq -cn --argjson n "$1" --arg b "factory/issue-$2" --arg s "$3" --arg h "$h" '{number:$n,state:$s,headRefName:$b,headRefOid:$h,url:"u/\($n)",isCrossRepository:false}' >> "$C/todos"
+  [ -z "${4:-}" ] || { mkdir -p "$C/estado/runs/yo-r-$2-20260101-000001"; jq -nc --arg u "u/$1" --arg s "$4" '{url:$u,sha:$s}' > "$C/estado/runs/yo-r-$2-20260101-000001/pr.json"; }
+}
+punta() { g rev-parse "factory/issue-$1"; }
+rama 1; decidido 11 1 MERGED "$(punta 1)"
+rama 2; E2="$(punta 2)"; g commit -q --allow-empty -m retoque; decidido 12 2 MERGED "$E2"
+rama 3; decidido 13 3 CLOSED "$(punta 3)"; rama 4; decidido 14 4 MERGED
+# La 5, puesta al día con una principal que el espejo no conoce; la 6, igual pero con un cambio colado; la 7, con otra rama dentro.
+rama 5; rama 6; rama 7; rama 8; g checkout -q main; echo m > "$C/semilla-r/m"; g add -A; g commit -qm avanza; g push -q "$C/remoto/yo/r.git" main
+E5="$(punta 5)"; g checkout -q factory/issue-5; g merge -q --no-edit main; decidido 15 5 MERGED "$E5"
+E6="$(punta 6)"; g checkout -q factory/issue-6; g merge -q --no-commit main > /dev/null; echo colado > "$C/semilla-r/f6"; g add -A; g commit -qm "Merge main"; decidido 16 6 MERGED "$E6"
+E7="$(punta 7)"; g checkout -q -b otra main; echo o > "$C/semilla-r/o"; g add -A; g commit -qm otra; g checkout -q factory/issue-7; g merge -q --no-edit otra; decidido 17 7 MERGED "$E7"
+g checkout -q main; g merge -q --no-ff --no-edit factory/issue-7; g push -q "$C/remoto/yo/r.git" main
+decidido 18 8 OPEN "$(punta 8)"; decidido 19 8 MERGED 0123456789012345678901234567890123456789
+jq -s '. + [{number:20,state:"CLOSED",headRefName:"factory/issue-9-opt-a",headRefOid:"x",url:"u/20",isCrossRepository:false},{number:21,state:"MERGED",headRefName:"mia",headRefOid:"x",url:"u/21",isCrossRepository:false}]' "$C/todos" > "$C/r/todos.json"
+mkdir -p "$C/estado/runs/yo-r-90-20260101-000001"; echo '{"url":' > "$C/estado/runs/yo-r-90-20260101-000001/pr.json"
+: > "$C/gh.log"; f estado
+tiene "cuenta los PR por lo que pasó con lo entregado" "$C/out" "ÚLTIMOS PR DECIDIDOS (8 de 20): 2 mergeados tal cual, 3 mergeados con retoques, 1 cerrados sin merge; aparte, 2 sin poder saber qué se entregó"
+ok "y sigue sin escribir en GitHub" "$rc-$(escribe_gh)" 0-0
+f estado; tiene "repetido, da lo mismo" "$C/out" "2 mergeados tal cual, 3 mergeados"
+jq '[range(100; 125) as $n | .[0] + {number: $n, closedAt: "2026-02-01"}] + map(.closedAt = "2026-01-01") + [.[0] + {number: 5, state: "CLOSED", closedAt: "2026-03-01"}]' "$C/r/todos.json" > "$C/muchos" && mv "$C/muchos" "$C/r/todos.json"; f estado
+tiene "solo los 20 últimos, por cuándo se decidieron" "$C/out" "(20 de 20): 19 mergeados tal cual, 0 mergeados con retoques, 1 cerrados"
+touch "$C/r/colgado"; t0=$SECONDS; FACTORY_NET_TIMEOUT=0.5s f estado
+ok "una llamada colgada no para el resumen" "$rc-$([ $((SECONDS - t0)) -lt 10 ] && echo si)" 0-si; tiene "y lo dice" "$C/out" "ÚLTIMOS PR DECIDIDOS: gh no pudo leerlos"
 
 echo "test-factory: $pass pass, $fail fail"
 [ "$fail" -eq 0 ]
