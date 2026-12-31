@@ -22,19 +22,23 @@ EXO_CAPTURA=0
 **Red:** `github.com`, `raw.githubusercontent.com`, `objects.githubusercontent.com` y
 `release-assets.githubusercontent.com`. HuggingFace no hace falta.
 
-**Setup script** (cambia `KB` por la carpeta del repo de tu KB):
+**Setup script** (cambia `KB` por la carpeta del repo de tu KB y `ORIGEN` por su URL):
 
 ```bash
 #!/usr/bin/env bash
 KB=mi-kb
+ORIGEN=https://github.com/tu-usuario/mi-kb
 curl -fsSL https://raw.githubusercontent.com/pguerrerolinares/exo/main/install.sh | bash
-[ -d "$KB" ] || { echo "setup-exo: no está $KB; sesión sin KB" >&2; exit 0; }
+# Una sesión lanzada desde la CLI trae la KB en otra carpeta y sin remoto.
+[ -d "$KB" ] || for d in */; do [ -f "${d}core/core-index.md" ] && KB="${d%/}" && break; done
+[ -d "$KB" ] || { echo "setup-exo: no hay KB entre los repos; sesión sin KB" >&2; exit 0; }
+git -C "$KB" remote get-url origin >/dev/null 2>&1 || git -C "$KB" remote add origin "$ORIGEN"
 mkdir -p ~/.exo
 cat > ~/.exo/config.toml <<TOML
 schema_version = 1
 [kb]
 path = "$PWD/$KB"
-name = "$KB"
+name = "mi-kb"
 [index]
 db = "$HOME/.exo/index.db"
 [embeddings]
@@ -48,9 +52,18 @@ mkdir -p ~/.claude
 cat >> ~/.claude/CLAUDE.md <<'MD'
 Antes de la primera consulta a la KB en esta sesión, corre `~/.local/bin/exo index`
 (segundos): el índice puede venir de una sesión anterior.
+Si `/document` no puede subir la KB porque su repo no está en la sesión, adjunta
+tu-usuario/mi-kb con permiso de push y repite; no clones otra copia.
 MD
 exit 0
 ```
+
+Una sesión abierta desde claude.ai/code clona la KB en una carpeta con el nombre del repo
+y con su remoto. Una lanzada desde la CLI la trajo como `repo` y sin `origin` (visto el
+2026-12-30): el script salía sin configurar nada. Por eso busca la KB también por
+`core/core-index.md` y le pone el remoto. `name` va escrito a mano porque es el prefijo de
+los permalinks y no debe seguir al nombre de la carpeta. En esa sesión el repo de la KB no
+venía adjunto; sin probar: si el push pasa con solo adjuntarlo.
 
 El setup script no corre en cada sesión: la plataforma
 [guarda el disco resultante](https://code.claude.com/docs/en/cloud-environments.md#environment-caching)
