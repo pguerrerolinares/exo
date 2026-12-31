@@ -432,7 +432,7 @@ directorio de la sesión, o el del commit, ya no existe al barrer (worktree borr
   o `EXO_CAPTURA_ENTREGA=0` (exige engine >= 0.21.0: con uno anterior, una clave
   desconocida en `[captura]` hace caer toda la sección a sus defaults). `exo captura vista`
   enseña lo que se entregaría; el objeto `entrega` de `exo captura tasa` mide el alcance
-  (invalidada si < 0,30 con al menos 20 arranques) y publica el acierto como dato, sin veredicto.
+  (invalidada si < 0,30 con al menos 20 arranques).
 - **Leer `exo captura tasa`.** Cuenta, en una ventana de días (`--dias`, 14 por
   defecto), las sesiones con trabajo y cuántas dejaron memoria, manual o
   automática, y da un veredicto: `sin-datos` (menos de 20 sesiones),

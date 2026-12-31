@@ -66,7 +66,6 @@ pub struct Entrega {
     pub candidatas: usize,
     pub entregadas: usize,
     pub bytes: usize,
-    pub ficheros: Vec<String>,
     pub cierres_candidatos: usize,
     pub cierres_admitidos: usize,
     pub razon: Option<String>,
