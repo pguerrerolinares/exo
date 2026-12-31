@@ -14,6 +14,7 @@ pub mod envelope;
 pub mod escritor;
 pub mod frontmatter;
 pub mod gate;
+pub mod gitdisco;
 pub mod gitx;
 pub mod hook;
 pub mod indexer;

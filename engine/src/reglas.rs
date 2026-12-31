@@ -2,6 +2,7 @@
 //! el repo git del cwd. Solo lectura. Un skip no es un fallo: el consumidor
 //! decide si lo muestra; solo un fallo del propio engine sale con exit ≠ 0.
 
+use crate::gitdisco::{self, Lectura};
 use crate::hook::guards::recall_avisos::corre_con_deadline;
 use anyhow::{Context, Result};
 use regex::Regex;
@@ -82,6 +83,17 @@ fn hay_entrada_git(cwd: &Path) -> bool {
 /// engine, visible). `Err` también si git no se puede lanzar.
 /// No se parsea stderr: con `--path-format=absolute` basta el código de salida.
 fn clave_repo(cwd: &Path, hasta: Option<Instant>) -> Result<Option<String>> {
+    let nombre = |comun: &Path| {
+        comun
+            .parent()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+    };
+    match gitdisco::lee(cwd) {
+        Some(Lectura::Fuera) => return Ok(None),
+        Some(Lectura::Dentro(a)) => return Ok(nombre(&a.comun)),
+        None => {}
+    }
     let mut cmd = Command::new("git");
     cmd.arg("-C")
         .arg(cwd)
@@ -102,10 +114,7 @@ fn clave_repo(cwd: &Path, hasta: Option<Instant>) -> Result<Option<String>> {
     }
     let comun = String::from_utf8_lossy(&salida.stdout).trim().to_string();
     let comun = std::fs::canonicalize(&comun).with_context(|| format!("canonicalizar {comun}"))?;
-    Ok(comun
-        .parent()
-        .and_then(|p| p.file_name())
-        .map(|n| n.to_string_lossy().into_owned()))
+    Ok(nombre(&comun))
 }
 
 fn sin_comillas(s: &str) -> &str {

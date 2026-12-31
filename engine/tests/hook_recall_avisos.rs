@@ -396,14 +396,15 @@ mod deadline {
         assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
     }
 
-    /// 3 git de 150 ms con deadline 300 ms: por comando pasarían los tres; global vence.
+    /// git de 200 ms (rev-parse y luego los dos log a la vez) con deadline 300 ms: por comando
+    /// pasarían los tres; global vence.
     #[test]
     fn gate_deadline_es_global() {
         let (d, kb) = kb_con_git_dir();
         // rev-parse: éxito (hay tag); log: salida no vacía para que corran los 3.
         let g = stub(
             d.path(),
-            "sleep 0.15\ncase \"$*\" in *rev-parse*) ;; *) echo '@@1';; esac",
+            "sleep 0.2\ncase \"$*\" in *rev-parse*) ;; *) echo '@@1';; esac",
         );
         let t = Instant::now();
         let r = gate_pendiente(&kb, Duration::from_millis(300), g.as_os_str());
@@ -459,5 +460,48 @@ mod deadline {
                 .is_none()
         );
         assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+    }
+}
+
+/// Con `gates` vacío o fallido no se espera al `log --all`, que es el lento.
+#[test]
+fn sin_gates_no_espera_al_log_all() {
+    let d = tempfile::tempdir().unwrap();
+    let kb = d.path().join("kb");
+    std::fs::create_dir_all(&kb).unwrap();
+    assert!(
+        Command::new("git")
+            .arg("-C")
+            .arg(&kb)
+            .args(["init", "-q"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    for (i, salida) in ["0", "1"].iter().enumerate() {
+        // Un `git` falso que se duerme con `--all` y sale con `salida` en lo demás. Compilado:
+        // en Windows `Command` solo resuelve `.exe`.
+        let fuente = d.path().join(format!("git{i}.rs"));
+        std::fs::write(
+            &fuente,
+            format!(
+                "fn main() {{ if std::env::args().any(|a| a == \"--all\") {{ std::thread::sleep(std::time::Duration::from_secs(300)) }} std::process::exit({salida}) }}"
+            ),
+        )
+        .unwrap();
+        let bin = d
+            .path()
+            .join(format!("git{i}{}", std::env::consts::EXE_SUFFIX));
+        let st = Command::new("rustc")
+            .arg("-o")
+            .arg(&bin)
+            .arg(&fuente)
+            .status()
+            .unwrap();
+        assert!(st.success());
+        let t = std::time::Instant::now();
+        let r = gate_pendiente(&kb, Duration::from_secs(120), bin.as_os_str());
+        assert_eq!(r, Ok(vec![]), "salida {salida}");
+        assert!(t.elapsed() < Duration::from_secs(60), "{:?}", t.elapsed());
     }
 }
