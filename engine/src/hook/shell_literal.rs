@@ -101,8 +101,11 @@ fn limpia(s: &[char], base: Ctx, omite: bool) -> Option<String> {
         let sig = s.get(i + 1).copied();
         let ctx = *pila.last()?;
         if c == '\\' {
-            if omite && sig == Some('\n') && (ctx == Ctx::Codigo || ctx == Ctx::Backtick) {
-                out.push(' ');
+            if omite && sig == Some('\n') {
+                // Continuación de línea: une el comando (también en lo que ejecuta un shell).
+                if !matches!(ctx, Ctx::Dobles { ejecuta: false } | Ctx::Cuerpo) {
+                    out.push(' ');
+                }
             } else if ctx == Ctx::Codigo || ctx == Ctx::Backtick {
                 out.push(c);
                 out.extend(sig);

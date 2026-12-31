@@ -334,6 +334,11 @@ fn hallazgos_de_la_segunda_revision() {
         "git -C /srv/bash -c \"user.name=x\" commit -m y",
         "env SHELL=/bin/bash git -C \"/a b\" commit -m y",
         "bash -c \"cd r; git commit -m x\" 'y'",
+        // Una continuación de línea dentro de lo que ejecuta otro shell.
+        "bash -lc 'git -C /x \\\n  commit -m y'",
+        "ssh host 'git -C /x \\\ncommit -m y'",
+        "bash -c \"git -C /x \\\ncommit -m y\"",
+        "bash <<'EOF'\ngit -C /x \\\n  commit -m y\nEOF",
         "# nota \\\ngit commit -m x",
     ] {
         assert!(deny(&llama("Bash", cmd)).contains(COMMIT), "{cmd}");

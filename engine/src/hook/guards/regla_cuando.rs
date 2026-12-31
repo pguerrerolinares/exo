@@ -58,6 +58,8 @@ fn comandos(cmd: &str, bash: bool) -> impl Iterator<Item = String> {
     let texto = bash
         .then(|| sin_citas(cmd))
         .flatten()
+        // Lo que recibe otro shell entre comillas simples o por heredoc llega tal cual.
+        .map(|t| t.replace("\\\n", " "))
         .unwrap_or_else(|| cmd.to_string());
     aplana(texto)
         .iter()
