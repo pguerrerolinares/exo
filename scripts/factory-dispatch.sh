@@ -42,6 +42,9 @@
 # reservar sale con 2 sin bloquear ni comentar, y esa issue pasa 6 h al final de la cola.
 # Si no se puede publicar, la bloquea con la orden para terminar a mano.
 #
+# Al abrir un PR deja en la carpeta de la corrida pr.json (url, sha entregado e issue), con lo
+# que `factory estado` cuenta cuántos se mergearon sin tocar.
+#
 # Si la rama factory/issue-N ya existe sin PR abierto, la issue se bloquea y la cola
 # sigue; con --issue es un error de uso y no se toca.
 #
@@ -600,6 +603,8 @@ PR="$(reintenta abrir_pr -R "$REPO" --base "$BASE" --head "$RAMA" "${BORRADOR[@]
   bloquear "está construida y la rama subida, pero no se pudo abrir el PR. Para abrirlo (el cuerpo está en pr-final.md de la corrida): \`$A_MANO\`"
 }
 PR="${PR##*$'\n'}" # un intento fallido pudo imprimir la suya
+[ -z "$PR" ] || jq -nc --arg u "$PR" --arg s "$(git -C "$ESPEJO" rev-parse "refs/heads/$RAMA")" --argjson n "$N" '{url: $u, sha: $s, issue: $n}' > "$RUN/pr.json" \
+  || di "el PR está abierto, pero no pude anotarlo en $RUN/pr.json"
 [ -n "$PR" ] || PR="sin publicar: refs/opciones/${RAMA#factory/} en el espejo"
 [ -z "$OPT" ] || anotar pr "$PR" || di "el PR está abierto, pero no pude anotar la opción en $OPC_DIR"
 HECHO=1

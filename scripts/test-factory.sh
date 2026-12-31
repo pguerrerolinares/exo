@@ -195,6 +195,7 @@ pon r "$(issue 4 yo "clase: apta" -)" "$(issue 5 yo "clase: decision" -)" "$(iss
   "$(issue 8 yo x factory:blocked "La fábrica no pudo cerrar esta issue: falta elegir el color.")" "$(issue 9 yo x factory:running)"
 f triar yo/r; : > "$C/gh.log"; f estado
 ok "estado no escribe en GitHub" "$rc-$(escribe_gh)" 0-0
+tiene "sin PR decididos lo dice" "$C/out" "ÚLTIMOS PR DECIDIDOS (0 de 20)"
 plano="$C/plano"; tr -s '\n ' ' ' < "$C/out" > "$plano"
 tiene "el PR bueno" "$plano" "#11 PR 11 (+10 −2) u/11 CI verde y sin conflictos supresiones y tests quitados: 45 - \`a.py:1\`"
 tiene "lo que falta por ver, en línea" "$plano" "el móvil y la tele."; tiene "y como apartado" "$plano" "falta por ver: producción #13"
@@ -343,6 +344,36 @@ unset FACTORY_SIN_PUBLICAR
 pon r "$(issue 2 yo "modo: bien" factory:ready)"; f tick; ok "una corrida real no entra en el estado de un ensayo" "$rc-$(lanzadas)" 2-1; tiene "y lo dice" "$C/err" "es de un ensayo"
 caso ensayo-en-real r; pon r "$(issue 2 yo "modo: bien" factory:ready)"; sin_triaje r; f tick
 FACTORY_SIN_PUBLICAR=1 f firmar yo/r 2; ok "un ensayo no entra en un estado real" "$rc-$([ -e "$C/estado/ENSAYO" ] || echo no)-$([ -e "$C/estado/gh-no-hecho.log" ] || echo no)" 2-no-no
+
+# ── Cuántos PR de la fábrica se mergearon sin tocar ──
+caso historial r; sin_triaje r; f estado # con el espejo ya hecho: lo que pase después le falta
+rama() { g checkout -q -b "factory/issue-$1" "${2:-main}"; echo "$1" > "$C/semilla-r/f$1"; g add -A; g commit -qm "c$1"; g push -q "$C/remoto/yo/r.git" "factory/issue-$1"; }
+decidido() { # decidido <pr> <issue> <estado> [entregado]: PR ya cerrado, con la rama borrada como tras un merge
+  local h; h="$(g rev-parse "factory/issue-$2")"; g push -q "$C/remoto/yo/r.git" "$h:refs/pull/$1/head"; git -C "$C/remoto/yo/r.git" update-ref -d "refs/heads/factory/issue-$2"
+  jq -cn --argjson n "$1" --arg b "factory/issue-$2" --arg s "$3" --arg h "$h" '{number:$n,state:$s,headRefName:$b,headRefOid:$h,url:"u/\($n)",isCrossRepository:false}' >> "$C/todos"
+  [ -z "${4:-}" ] || { mkdir -p "$C/estado/runs/yo-r-$2-20260101-000001"; jq -nc --arg u "u/$1" --arg s "$4" '{url:$u,sha:$s}' > "$C/estado/runs/yo-r-$2-20260101-000001/pr.json"; }
+}
+punta() { g rev-parse "factory/issue-$1"; }
+rama 1; decidido 11 1 MERGED "$(punta 1)"
+rama 2; E2="$(punta 2)"; g commit -q --allow-empty -m retoque; decidido 12 2 MERGED "$E2"
+rama 3; decidido 13 3 CLOSED "$(punta 3)"; rama 4; decidido 14 4 MERGED
+# La 5, puesta al día con una principal que el espejo no conoce; la 6, igual pero con un cambio colado; la 7, con otra rama dentro.
+rama 5; rama 6; rama 7; rama 8; g checkout -q main; echo m > "$C/semilla-r/m"; g add -A; g commit -qm avanza; g push -q "$C/remoto/yo/r.git" main
+E5="$(punta 5)"; g checkout -q factory/issue-5; g merge -q --no-edit main; decidido 15 5 MERGED "$E5"
+E6="$(punta 6)"; g checkout -q factory/issue-6; g merge -q --no-commit main > /dev/null; echo colado > "$C/semilla-r/f6"; g add -A; g commit -qm "Merge main"; decidido 16 6 MERGED "$E6"
+E7="$(punta 7)"; g checkout -q -b otra main; echo o > "$C/semilla-r/o"; g add -A; g commit -qm otra; g checkout -q factory/issue-7; g merge -q --no-edit otra; decidido 17 7 MERGED "$E7"
+g checkout -q main; g merge -q --no-ff --no-edit factory/issue-7; g push -q "$C/remoto/yo/r.git" main
+decidido 18 8 OPEN "$(punta 8)"; decidido 19 8 MERGED 0123456789012345678901234567890123456789
+jq -s '. + [{number:20,state:"CLOSED",headRefName:"factory/issue-9-opt-a",headRefOid:"x",url:"u/20",isCrossRepository:false},{number:21,state:"MERGED",headRefName:"mia",headRefOid:"x",url:"u/21",isCrossRepository:false}]' "$C/todos" > "$C/r/todos.json"
+mkdir -p "$C/estado/runs/yo-r-90-20260101-000001"; echo '{"url":' > "$C/estado/runs/yo-r-90-20260101-000001/pr.json"
+: > "$C/gh.log"; f estado
+tiene "cuenta los PR por lo que pasó con lo entregado" "$C/out" "ÚLTIMOS PR DECIDIDOS (8 de 20): 2 mergeados tal cual, 3 mergeados con retoques, 1 cerrados sin merge; aparte, 2 sin poder saber qué se entregó"
+ok "y sigue sin escribir en GitHub" "$rc-$(escribe_gh)" 0-0
+f estado; tiene "repetido, da lo mismo" "$C/out" "2 mergeados tal cual, 3 mergeados"
+jq '[range(100; 125) as $n | .[0] + {number: $n}] + .' "$C/r/todos.json" > "$C/muchos" && mv "$C/muchos" "$C/r/todos.json"; f estado
+tiene "solo los 20 últimos" "$C/out" "(20 de 20): 20 mergeados tal cual"
+touch "$C/r/colgado"; t0=$SECONDS; FACTORY_NET_TIMEOUT=0.5s f estado
+ok "una llamada colgada no para el resumen" "$rc-$([ $((SECONDS - t0)) -lt 10 ] && echo si)" 0-si; tiene "y lo dice" "$C/out" "ÚLTIMOS PR DECIDIDOS: gh no pudo leerlos"
 
 echo "test-factory: $pass pass, $fail fail"
 [ "$fail" -eq 0 ]

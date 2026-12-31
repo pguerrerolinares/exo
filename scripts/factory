@@ -4,7 +4,8 @@
 #
 # Uso: scripts/factory <orden>
 #   estado                    la lista de la mañana: para mergear, para decidir, te
-#                             preguntan, para firmar y averías. No escribe en GitHub.
+#                             preguntan, para firmar y averías, y por repo cuántos de los
+#                             últimos 20 PR decididos se mergearon tal cual. No escribe en GitHub.
 #   firmar <owner/repo> <n>...  pone factory:ready a esas issues (y les quita
 #                             factory:blocked o factory:resolved si las tenían)
 #   opciones <owner/repo> <n>   una `decision` con opciones del triaje: congela el plan y
@@ -353,6 +354,45 @@ estado_prs() { # estado_prs <repo>
       "     falta por ver: " + (if $falta == null then "el PR no trae ese apartado" else ($falta | map(select(. != "")) | join(" ") | linea | corta(400)) end)' "$TMP/suyos.json"
   [ -z "$orden" ] || printf '  Mergear los que pasan:\n    (cd %q && %q %s)\n' "$e" "$TANDA" "$orden"
 }
+# sin_tocar <espejo> <n> <entregado> <head>: 0 si tras lo entregado solo hay merges limpios de la principal
+# (el update-branch de `tanda`) · 1 si alguien lo retocó · 2 si no se puede saber.
+sin_tocar() {
+  local e="$1" sha="$3" head="$4" base c p lista
+  base="$(git -C "$e" symbolic-ref HEAD)" || return 2
+  # GitHub guarda refs/pull/N/head aunque se borre la rama. La principal, a la vez: el merge puede ser más nuevo que el espejo.
+  git -C "$e" cat-file -e "$head^{commit}" 2>/dev/null \
+    || limite git -C "$e" fetch -q origin "refs/pull/$2/head" "+refs/heads/${base#refs/remotes/origin/}:$base" 2>/dev/null || return 2
+  git -C "$e" cat-file -e "$head^{commit}" 2>/dev/null && git -C "$e" cat-file -e "$sha^{commit}" 2>/dev/null || return 2
+  git -C "$e" merge-base --is-ancestor "$sha" "$head" || return 1
+  lista="$(git -C "$e" rev-list --first-parent "$sha..$head")" || return 2
+  for c in $lista; do
+    read -ra p <<<"$(git -C "$e" show -s --format=%P "$c")"
+    # El segundo padre, un estado que tuvo la principal: otra rama mezclada es un retoque.
+    [ "${#p[@]}" -eq 2 ] && grep -qx "${p[1]}" <<<"$(git -C "$e" rev-list --first-parent "$base")" \
+      && [ "$(git -C "$e" merge-tree --write-tree "${p[@]}" 2>/dev/null)" = "$(git -C "$e" rev-parse "$c^{tree}")" ] || return 1
+  done
+}
+# Los «20 PR seguidos» que pide la spec antes del merge automático: qué pasó con lo que entregó la fábrica.
+historial() { # historial <repo>
+  local repo="$1" e="" n est head sha total=0 tal=0 retocados=0 cerrados=0 aparte=0
+  find "$ESTADO/runs" -mindepth 2 -maxdepth 2 -name pr.json -exec cat {} + \
+    | jq -Rn '[inputs | fromjson? | select(.url? and .sha?) | {key: .url, value: .sha}] | from_entries' > "$TMP/entregas.json"
+  if ! gh pr list -R "$repo" --state all -L 200 --json number,state,headRefName,headRefOid,url,isCrossRepository > "$TMP/todos.json" 2>/dev/null \
+    || ! jq -r --slurpfile e "$TMP/entregas.json" '[.[] | select((.isCrossRepository | not) and .state != "OPEN" and (.headRefName | test("^factory/issue-[0-9]+$")))]
+        | sort_by(-.number)[:20][] | "\(.number) \(.state) \(.headRefOid) \($e[0][.url] // "-")"' "$TMP/todos.json" > "$TMP/decididos"; then
+    echo "ÚLTIMOS PR DECIDIDOS: gh no pudo leerlos"; return 0
+  fi
+  while read -r n est head sha; do
+    total=$((total + 1))
+    if [ "$sha" = - ]; then aparte=$((aparte + 1)); continue; fi
+    if [ "$est" != MERGED ]; then cerrados=$((cerrados + 1)); continue; fi
+    if [ "$sha" = "$head" ]; then tal=$((tal + 1)); continue; fi
+    [ -n "$e" ] || e="$(espejo "$repo")" || e=/nonexistent
+    sin_tocar "$e" "$n" "$sha" "$head" 2>/dev/null
+    case $? in 0) tal=$((tal + 1)) ;; 1) retocados=$((retocados + 1)) ;; *) aparte=$((aparte + 1)) ;; esac
+  done < "$TMP/decididos"
+  echo "ÚLTIMOS PR DECIDIDOS ($total de 20): $tal mergeados tal cual, $retocados mergeados con retoques, $cerrados cerrados sin merge; aparte, $aparte sin poder saber qué se entregó"
+}
 estado() {
   local repo freno averias=() punta rc=0 f l
   for repo in "${REPOS[@]}"; do
@@ -383,6 +423,7 @@ estado() {
         (de("resuelta")[] | "  resuelta #\(.number) \(.titulo): \(.triaje.motivo) (\(.triaje.donde // "no dice dónde"))"),
         (.[] | select(.etiquetas | index("factory:resolved")) | "  resuelta según la fábrica #\(.number) \(.titulo): \(.fabrica // "sin comentario")"),
         ([.[] | select(.libre and .triaje == null)] | length | select(. > 0) | "  sin clasificar: \(.)")' "$TMP/issues.json"
+    historial "$repo"
     echo
     # Con el lock libre nadie trabaja: un factory:running es de una corrida muerta.
     if [ ! -e "$ESTADO/lock" ] || flock -n "$ESTADO/lock" true; then

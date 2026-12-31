@@ -48,7 +48,9 @@ lleve `factory:ready` en los repos de `~/.config/exo-factory/repos` y, si no hay
 cola, clasifica issues. Lee su `--help`. Si el timer está puesto:
 
 - `factory estado` es el punto de partida: qué se puede mergear, qué preguntas
-  esperan respuesta, qué se propone firmar y qué está averiado.
+  esperan respuesta, qué se propone firmar y qué está averiado. También cuántos
+  de los últimos 20 PR decididos se mergearon tal cual: poner la rama al día con
+  la principal no cuenta como retoque.
 - Lo que hizo cada tick, con los avisos del despachador:
   `journalctl --user -t factory`. Con `-u exo-factory.service` esos avisos no salen.
 - `factory firmar` es la firma de entrada del usuario: prepárale la lista, no la

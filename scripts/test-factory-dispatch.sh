@@ -566,5 +566,10 @@ set -m; FACTORY_NET_TIMEOUT=2s bash "$D" yo/r > "$C/out" 2> "$C/err" & dp=$!; se
 for _ in $(seq 50); do grep -q "^issue list" "$C/gh.log" && break; sleep 0.1; done
 kill -INT -- "-$dp"; wait "$dp" 2>/dev/null; ok "Ctrl-C mientras elige: sale 130" "$?" 130
 
+# El registro con el que `factory estado` cuenta los PR mergeados sin tocar.
+caso registro '[]' "$(issue 1 yo bien factory:ready)"; corre
+ok "guarda la URL y el sha entregado" "$(jq -r '"\(.url) \(.sha) \(.issue)"' "$C"/estado/runs/*/pr.json)" "https://github.com/yo/r/pull/9 $(git -C "$C/remoto/yo/r.git" rev-parse factory/issue-1) 1"
+ok "un ensayo no registra un PR que no existe" "$(find "$T/ensayo/estado/runs" -name pr.json | wc -l | tr -d ' ')" 0
+
 echo "test-factory-dispatch: $pass pass, $fail fail"
 [ "$fail" -eq 0 ]
