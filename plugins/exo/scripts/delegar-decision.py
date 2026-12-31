@@ -62,7 +62,8 @@ def segmentar(lineas, tope=None):
     """Segmentos de assistant (sin sidechain) cerrados por cada input; el último queda abierto (clave None).
 
     Clave = uuid del mensaje humano que cierra el segmento, "NOHUMANO" si lo cierra un input no humano
-    que abre turno (hand-back de subagente, task-notification).
+    que abre turno (hand-back de subagente, task-notification). Un slash command cierra también con "NOHUMANO" (no
+    cuenta para el tope), pero su segmento empieza por un bloque `slash`: lo teclea el usuario y `consultado` para ahí.
     """
     cur, out = [], []
     for d in lineas:
@@ -81,7 +82,7 @@ def segmentar(lineas, tope=None):
         elif d.get("type") == "user" and "toolUseResult" not in d and not _solo_tool_result(d) and (
                 not d.get("isMeta") or d.get("promptSource") == "system" or (d.get("origin") or {}).get("kind")):
             out.append(("NOHUMANO", cur))
-            cur = []
+            cur = [{"type": "slash"}] if _texto(d).lstrip().startswith("<command-") else []
     out.append((None, cur))
     return out
 
@@ -107,10 +108,12 @@ def consultado(segs):
     humano reconocido (`-p`/SDK) no exime: un solo consultor callaría el gate toda la sesión.
     """
     lanzado = False
+    siguiente = segs[-1][1]
     for clave, bloques in reversed(segs[:-1]):
-        if clave != "NOHUMANO":
+        if clave != "NOHUMANO" or any(b.get("type") == "slash" for b in siguiente):
             return lanzado
         lanzado = lanzado or lanza_consultor(bloques)
+        siguiente = bloques
     return False
 
 

@@ -95,6 +95,17 @@ tras_agente "$TMP/t-sinh.jsonl" '"exo:consultor"'
 jq -c 'if .uuid=="hc" then .promptSource="sdk" else . end' "$TMP/t-sinh.jsonl" > "$TMP/t-sinh2.jsonl"
 hook "$TMP/t-sinh2.jsonl" sinh
 if [ "$(decision)" = "block" ]; then pass "bloquea: consultor sin mensaje humano reconocido"; else fail "bloquea: consultor sin mensaje humano reconocido" "out=$OUT rc=$RC"; fi
+# Un slash command lo teclea el usuario: abre su propio tramo, aunque el tope no lo cuente como mensaje humano.
+SLASH='{type:"user",uuid:"hs",timestamp:"2026-10-10T10:04:00Z",message:{role:"user",content:"<command-message>exo:factory</command-message>\n<command-name>/exo:factory</command-name>"}}'
+reset
+tras_agente "$TMP/t-slash.jsonl" '"exo:consultor"'
+{ linea "$SLASH"; linea "$AVISO"; linea "$CIERRE"; } >> "$TMP/t-slash.jsonl"
+hook "$TMP/t-slash.jsonl" slash
+if [ "$(decision)" = "block" ]; then pass "bloquea: consultor anterior a un slash command"; else fail "bloquea: consultor anterior a un slash command" "out=$OUT rc=$RC"; fi
+reset
+{ linea "$SLASH"; tail -n +2 "$TMP/t-cons.jsonl"; } > "$TMP/t-slash2.jsonl"
+hook "$TMP/t-slash2.jsonl" slash2
+if [ -z "$OUT" ] && [ "$RC" -eq 0 ]; then pass "calla: consultor tras un slash command como único mensaje"; else fail "calla: consultor tras un slash command como único mensaje" "out=$OUT rc=$RC"; fi
 
 # --- abstenciones ---
 reset
