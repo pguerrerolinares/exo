@@ -717,7 +717,7 @@ ejecutarse y dejar el golden sin `PreCompact` ni `SessionStart` con
 
 **Skills.** Cada una es un `SKILL.md` router con reference files:
 `brainstorm`, `factory`, `plan`, `orchestrate`, `tdd`, `debug`, `verify`,
-`document`, `distill`, `sections`, `coordinate`, `audit`, `close`. Cubren el ciclo completo de trabajo. Hay dos formas de
+`document`, `distill`, `sections`, `coordinate`, `audit`, `draft`, `close`. Cubren el ciclo completo de trabajo. Hay dos formas de
 llegar a un plan: el flujo guiado (`brainstorm`: diálogo, spec y aprobación
 del usuario) y la fábrica autónoma (`factory`, opt-in: prior art, divergente, plan con
 `**Modo:** libre`, deductivo y evaluador, sin aprobaciones salvo borrar o
@@ -733,7 +733,9 @@ una fábrica por sección en paralelo. `coordinate` lleva una tanda de
 issues repartida en sesiones (agrupar, lanzar, comprobar, ordenar merges) sin
 programar, o lanzada en serie con `scripts/factory-dispatch.sh` (y sin lanzarla,
 con el timer de `scripts/factory`). `audit` juzga en solo lectura lo que entregó una corrida autónoma,
-contrastando el PR con su transcript. `close` cierra la sesión a petición del
+contrastando el PR con su transcript. `draft` redacta un texto que otros van a
+juzgar (memoria, candidatura, pitch) con redactores, experto y lector en frío
+que debaten hasta firmar una versión; el orquestador no escribe prosa. `close` cierra la sesión a petición del
 usuario: inventario, `document`, issues, limpieza de lo propio y archivar.
 
 **Agentes** (`plugins/exo/agents/`):

@@ -30,6 +30,7 @@ solo da el mapa.
 | sections | Parte un repo en secciones disjuntas (mapa de pathspecs de git en `docs/sections.md`, verificado por `sections-check`) y lanza una sesión de `exo:factory` por sección y por ola, en paralelo y sin pisarse ficheros. Re-entrante: el estado es `gh pr list`. Movimientos `mapa` y `lanzar`, con `plantilla.md`. Script en `skills/sections/scripts/`: `sections-check`. |
 | coordinate | Lleva una tanda de trabajo repartida en sesiones sin programar: agrupa issues en lotes de ficheros disjuntos, los lanza, comprueba lo que vuelve y propone el orden de merge. `desatendida.md` es la variante con `scripts/factory-dispatch.sh`, sin nadie delante. Script en `skills/coordinate/scripts/`: `tanda`. |
 | audit | Juzga en **solo lectura** lo que entregó una corrida autónoma: contrasta el PR con el transcript, muta el arreglo, mide una versión más simple y da un veredicto por PR o por bloqueo. Script en `skills/audit/scripts/`: `transcript`. |
+| draft | Redacta un texto que otros van a leer y juzgar (memoria, candidatura, pitch) sin que el orquestador escriba prosa: expediente de hechos, cómo puntúa el lector, encargos cortos con las palabras literales del usuario, tres papeles (libre, experto, lector en frío) y un debate en tres rondas hasta la firma. |
 | close | Cierra la sesión cuando el usuario lo pide: inventario, `document`, issues, limpieza solo de lo propio ya mergeado, informe y archivar. No archiva si queda algo en marcha o un pendiente sin guardar. |
 
 Solo `document` y `distill` escriben en la KB; el resto no la tocan (`close` lo hace a través de `document`).
@@ -260,7 +261,7 @@ Vincent — copia literal del LICENSE en `LICENSES/superpowers.LICENSE`) más
 doctrina propia. brainstorm, plan, orchestrate, tdd, debug y verify son obras
 derivadas por destilación de sus fuentes superpowers 6.1.1 + portes de
 6.2.0–6.4.2 (writing-plans, writing-good-tests, Review Focus, Rulings);
-factory, document, distill, sections, coordinate, audit, close y la capa de reflejos son fuente propia (los workflows de `factory` se portan de la fábrica del usuario).
+factory, document, distill, sections, coordinate, audit, draft, close y la capa de reflejos son fuente propia (los workflows de `factory` se portan de la fábrica del usuario).
 
 La escalera anti over-engineering del executor y el pase de over-engineering
 del review (tags `delete|stdlib|native|yagni|shrink`) derivan de
@@ -281,4 +282,5 @@ DietrichGebert — copia literal en `LICENSES/ponytail.LICENSE`).
 | sections | — | propio |
 | coordinate | — | propio |
 | audit | — | propio |
+| draft | — | propio |
 | close | — | propio |
