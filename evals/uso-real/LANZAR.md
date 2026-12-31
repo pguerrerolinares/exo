@@ -85,11 +85,8 @@ Los positivos sin fila se declaran en `n_atribuciones_faltantes` y, junto a los 
 
 ## Kill 3 de delegar-decision (spec 2026-10-28 §6.3, R27; issue #217)
 
-El hook se retiró en el plugin 1.62.0 (issue #378) y su detector y backtest ya no están en el repo; `kill3.py` y
-`etiquetador.py` no los necesitan. Para releer la ventana, `--hasta` va antes de instalar esa versión: las sesiones
-posteriores corrieron sin el hook. Hacen falta ~30 sesiones del padre con el hook activo.
-
-`--hasta` no tiene default a propósito (un «ahora» movería la población entre corridas): elige el instante de cierre y no lo cambies. La ventana empieza en el primer evento
+Cuando la ventana llegue a ~30 sesiones del padre con el hook activo. `--hasta` no tiene default a propósito (un «ahora»
+movería la población entre corridas): elige el instante de cierre y no lo cambies. La ventana empieza en el primer evento
 `delegar-decision` del reflex-log (`kill3.VENTANA_DESDE`, 2026-10-28T21:34Z). El lote mezcla hits de la base y de la ventana
 con 40 no-hits de la ventana, barajado con semilla fija, sin fecha ni repo en el ítem.
 

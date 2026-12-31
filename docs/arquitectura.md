@@ -565,6 +565,7 @@ rompe lo que instrumenta, para medir falsos positivos a posteriori. No son
 | Reindexado | `Stop` | `exo hook <h> Stop` | **Efecto lateral** (guard `Index`): lanza `exo index` desacoplado (`process_group(0)` en Unix, `DETACHED_PROCESS` en Windows) para sobrevivir al kill del process group; no habla con el agente | – |
 | Testigo y recordatorio | `Stop` | `document-remind.sh` | **Aviso** (`systemMessage`): el testigo de reglas (§4.2) y el recordatorio de `/document` si hubo trabajo real. El texto depende de los centinelas de captura: con captura activa anuncia el apunte automático, con la sesión ya documentada a mano (`kb-escrita.ok`) calla; deja `document-remind` en el reflex-log con `variante=clasico\|captura\|callado` | 1 por sesión cada uno |
 | Despertar de olas SDD | `Stop` | `sdd-wake-guard.sh` | **Block**: con un ledger SDD tocado en las últimas 6 h, tareas de fondo vivas y ningún cron, bloquea el cierre y pide un `CronCreate` one-shot (`skills/orchestrate/despertar.md`). Cubre un hueco del harness: el aviso de fin de una tarea de fondo de un teammate idle no reinvoca a nadie | No en subagentes; no si `stop_hook_active` |
+| Delegar decisión | `Stop` | `delegar-decision.sh` | **Block**: si el último texto del turno es propuesta + «¿te parece?» y no hubo `Agent`/`Task` en el segmento, pide lanzar el consultor o el ejecutor, o en modo libre decidir y dejar el `Ruling`. Si la pregunta es del usuario, el cierre empieza por `[reserva: externo\|irreversible\|re-scope\|hecho-del-usuario\|pedido]` | 1 bloqueo por mensaje humano; sin mensaje humano (`-p`/SDK), el segundo Stop (`stop_hook_active`) pasa |
 | Fondo propio de subagente | `SubagentStop` | `subagent-bg-guard.sh` | **Block**: un subagente no termina con tareas de fondo propias vivas; la lista le pide `TaskStop` o reportar BLOCKED | No si `stop_hook_active` |
 | Orquestador limpio | `PreToolUse` en `WebSearch`, `WebFetch` y la navegación de los MCP de navegador | `clean-orchestrator-research.sh` | **Aviso**: recuerda delegar la investigación web a un subagente. Navegar a localhost/`file:` no cuenta | 1 por sesión; solo el padre |
 | Guards de `exo hook` | `PreToolUse` en `Bash`, `PowerShell`, `Agent`, `Task`, `Edit`, `Write`, `NotebookEdit` | `exo hook claude PreToolUse` | **Rewrite** (git -C): `cd X && git <solo-lectura>` pasa a `git -C X …`. **Deny** (zero-residuo): `git add -A`/`--all`/`.` sin pathspec, fuera de `/tmp`. **Deny** (secretos): una clave de forma inequívoca de `secretos.rs` (el gate de `exo write`: prefijos de GitHub/GitLab/Slack/AWS/`sk-` y PEM con cuerpo) en el comando, en lo que escriben `Write`/`Edit`/`NotebookEdit` o en las líneas `+` de `apply_patch`; URL con credenciales, Bearer/JWT, tarjeta y nivel B solo se registran (`secretos-b`). También deniega lo que imprime el entorno entero (`env`, `printenv`, `set`, `export` a secas o `export $(…)`, `/proc/<pid>/environ`, también vía `docker exec` o `ssh`); `env \| grep NOMBRE` y los filtros que solo dejan nombres pasan (`secretos-entorno-deny`). El reflex-log y el journal redactan secretos (`secretos::redacta`). **Ask** (estado-compartido): `git stash` (salvo `list`/`show`/`create`), `checkout --`/`.`/`-f`, `restore` sin `--staged`, `reset --hard`, `clean -f` piden confirmación al usuario; en Bash, lo que solo se cita (comillas, comentarios, heredocs que no recibe un shell) no cuenta. **Deny una vez o aviso** (regla-cuando): una regla dura con sublínea `cuando:` se entrega sola la primera vez que la llamada casa con su disparador en esa sesión y agente; en shell y al lanzar un agente deniega una vez, con `[uso] bloqueo` o sin él (el contexto de un `PreToolUse` llega con el resultado, tarde para un commit), en una edición avisa; corre solo si ningún otro guard dice nada en esa llamada, y tras compactar vuelve a entregar. **Log** (verify, sin avisar al agente): `git commit` de código sin un test verde reciente. **Aviso** (search-first): recuerda `exo search`/`exo targets` antes del primer trabajo sustantivo si no hay búsqueda previa; sin transcript avisa igual | El deny de zero-residuo pasa a log tras 3 seguidos del mismo agente (vuelta atrás); secretos: `exo:allow-secret` en la línea; el ask lo resuelve el usuario; search-first 1 por sesión, solo el padre |
@@ -638,7 +639,7 @@ instrumenta. No hay watchdog interno; el límite es el `timeout` 5 del
   más `.migrado-<ts>` si existían los dos) y `exo doctor` marca
   `state_residuo` si algo sigue creciendo allí, con el comando para fusionarlo.
 - **Dependencias.** `exo hook` no usa bash ni `jq`. Los hooks que siguen siendo
-  `.sh` (estilo, `document-remind`, `sdd-wake-guard`…) sí los
+  `.sh` (recall, estilo, `delegar-decision`, `sdd-wake-guard`…) sí los
   necesitan, y en Windows corren bajo Git Bash.
 - **Diferencias frente a los `.sh` retirados** (la lista completa está en la spec,
   §6.4): el guard no lee el transcript, así que sin journal o con journal
@@ -865,7 +866,7 @@ palancas; **histórico** = mide algo que ya no existe.
 | `evals/ap/` | Que la selección de reglas de proyecto no diluya frente a una regla sola | gate, pasa | `evals/ap/verdict.md` |
 | `evals/rubrica-reglas/` | Validación de la rúbrica que decide qué regla sale cuando entra una nueva (`document/routing.md`) | gate, cerrado | `evals/rubrica-reglas/verdict.md` |
 | `evals/campana-m/` | Memoria entre sesiones: si más memoria (X, N) mueve algo frente a una memoria mínima. Veredicto: memoria mínima | gate, cerrado | `evals/campana-m/verdict.md` |
-| `evals/uso-real/` | Medición en sesiones reales de las correcciones del dueño; de ahí salió el reflejo `delegar-decision`, ya retirado (#378) | gate, cerrado | `evals/uso-real/verdict.md` |
+| `evals/uso-real/` | Medición en sesiones reales; de ahí sale el backtest del detector de `delegar-decision.sh` | gate, cerrado | `evals/uso-real/verdict.md` |
 | `evals/pipeline-a-plus/` | Línea base de mutation score del pipeline de calidad de código | orientativo | `evals/pipeline-a-plus/linea-base-2-verdict.md` |
 
 Un límite declarado: el fichero de queries (`eval.jsonl`, referenciado por el
@@ -899,6 +900,8 @@ Solo lo abierto; el detalle y el siguiente paso de cada uno viven en
   medidos en el reflex-log. Hasta 1.35.0 la medida no valía: el gate leía un
   `red.log` del repo que solo crecía, y un RED viejo aprobaba a todos los
   executors (#271). Cuentan los `red-gate`/`red-gate-ok` desde el engine 0.17.0.
+- **El doble bloqueo de `delegar-decision.sh` y `sdd-wake-guard.sh` en
+  interactivo** solo está verificado de extremo a extremo en `claude -p`.
 - **Cobertura de reglas por repo.** Un repo sin nota, o con nota sin sección
   `## Reglas duras`, vuelve al default sin que nadie lo vea en la sesión. Lo
   detectan `exo doctor` (check `rules_coverage`: `warn` informativo, nunca
