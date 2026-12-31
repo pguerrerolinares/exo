@@ -1,7 +1,7 @@
 //! Paridad del lector sin procesos (`exo::gitdisco`) con el git real.
 
 use exo::captura::repo_de;
-use exo::gitdisco::{Arbol, Lectura, hay_ref, lee};
+use exo::gitdisco::{Arbol, Lectura, hay_ref, lee_disco as lee};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -9,7 +9,14 @@ use std::time::Duration;
 const PLAZO: Duration = Duration::from_secs(30);
 
 fn sale(dir: &Path, args: &[&str]) -> (bool, String) {
-    let o = Command::new("git")
+    let mut cmd = Command::new("git");
+    // El entorno heredado (`GIT_CONFIG_*`, `GIT_DIR`…) no decide lo que se compara.
+    for (k, _) in std::env::vars_os() {
+        if k.to_string_lossy().starts_with("GIT_") {
+            cmd.env_remove(k);
+        }
+    }
+    let o = cmd
         .arg("-C")
         .arg(dir)
         .args(["-c", "user.email=t@exo.local", "-c", "user.name=exo-test"])
@@ -140,7 +147,12 @@ fn lo_que_no_entiende_se_lo_deja_a_git() {
     for (i, extra) in [
         "[include]\n\tpath = otro\n",
         "[includeIf \"gitdir:x/\"]\n\tpath = otro\n",
-        "[extensions]\n\tworktreeConfig = true\n",
+        "[extensions]\n\trefStorage = reftable\n",
+        "[extensions]\n\tinventada = true\n",
+        // Solo vale con `repositoryformatversion = 1`.
+        "[extensions]\n\tobjectFormat = sha1\n",
+        "[core]\n\t1url = q\n",
+        "[core]\n\tsuelta # sin igual\n",
         "[core]\n\tworktree = ..\n",
         "[core]\n\tbare = true\n",
         "[remote.origin]\n\turl = x\n",
@@ -169,12 +181,85 @@ fn lo_que_no_entiende_se_lo_deja_a_git() {
     assert_eq!(lee(&roto), None);
 }
 
+/// git también da por fatal lo que aquí se rechaza por la forma de la clave.
+#[test]
+fn clave_sin_letra_inicial_es_fatal_para_git() {
+    let d = tempfile::tempdir().unwrap();
+    let r = repo(d.path(), "r");
+    anade(
+        &r.join(".git/config"),
+        "[remote \"origin\"]\n\turl = x\n\t1url = q\n",
+    );
+    assert!(!sale(&r, &["config", "--get", "remote.origin.url"]).0);
+    assert_eq!(lee(&r), None);
+}
+
+#[test]
+fn worktree_config_en_principal_y_en_worktree_enlazado() {
+    let d = tempfile::tempdir().unwrap();
+    let r = repo(d.path(), "proyecto");
+    git(&r, &["config", "extensions.worktreeConfig", "true"]);
+    let wt = d.path().join("wt");
+    git(&r, &["worktree", "add", "-q", wt.to_str().unwrap()]);
+    // Sin `config.worktree` y sin remoto.
+    assert_eq!(igual_que_git(&r).url, None);
+    assert_eq!(igual_que_git(&wt).url, None);
+
+    git(&r, &["config", "remote.origin.url", "https://x/comun.git"]);
+    git(
+        &wt,
+        &[
+            "config",
+            "--worktree",
+            "remote.origin.url",
+            "https://x/arbol.git",
+        ],
+    );
+    assert_eq!(
+        igual_que_git(&r).url.as_deref(),
+        Some("https://x/comun.git")
+    );
+    assert_eq!(
+        igual_que_git(&wt).url.as_deref(),
+        Some("https://x/arbol.git")
+    );
+    git(
+        &r,
+        &[
+            "config",
+            "--worktree",
+            "remote.origin.url",
+            "https://x/principal.git",
+        ],
+    );
+    assert_eq!(
+        igual_que_git(&r).url.as_deref(),
+        Some("https://x/principal.git")
+    );
+    // En `config.worktree` rigen las mismas reglas.
+    git(
+        &wt,
+        &[
+            "config",
+            "--worktree",
+            "core.worktree",
+            wt.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(lee(&wt), None);
+}
+
 #[test]
 fn fuera_de_un_repo() {
     let d = tempfile::tempdir().unwrap();
     let fuera = d.path().join("suelto");
     std::fs::create_dir_all(&fuera).unwrap();
-    assert_eq!(lee(&fuera), Some(Lectura::Fuera));
+    let visto = lee(&fuera);
+    // En unix, con el tempdir en otro montaje, el lector no cruza y lo deja a git.
+    assert!(
+        visto == Some(Lectura::Fuera) || (cfg!(unix) && visto.is_none()),
+        "{visto:?}"
+    );
     let r = repo_de(&fuera, PLAZO);
     assert_eq!((r.nombre.as_str(), r.raiz), ("suelto", fuera));
 }

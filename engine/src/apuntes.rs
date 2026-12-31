@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const VENTANA_DIAS: i64 = 14;
 const ENTRADAS_MAX: usize = 3;
@@ -457,12 +457,25 @@ pub fn para_sesion(
     plazo: Duration,
     con_cierres: bool,
 ) -> Vista {
+    para_sesion_hasta(kb, cwd, sid, ahora, plazo, None, con_cierres)
+}
+
+/// `para_sesion` cuyos `git`, sumados, no pasan de `hasta`.
+pub(crate) fn para_sesion_hasta(
+    kb: Option<&Path>,
+    cwd: &Path,
+    sid: &str,
+    ahora: i64,
+    plazo: Duration,
+    hasta: Option<Instant>,
+    con_cierres: bool,
+) -> Vista {
     let mut v = Vista::default();
     let Some(kb) = kb else {
         v.razon = Some("sin-kb".into());
         return v;
     };
-    let Repo { nombre, raiz } = captura::repo_de(cwd, plazo);
+    let Repo { nombre, raiz } = captura::repo_de_hasta(cwd, plazo, hasta);
     v.repo = Some(nombre.clone());
     let raiz = fs::canonicalize(&raiz).unwrap_or(raiz);
     let sid8: String = captura::limpio(sid).chars().take(8).collect();
@@ -497,7 +510,7 @@ pub fn para_sesion(
                         "-n",
                         "500",
                     ],
-                    plazo,
+                    captura::plazo_hasta(plazo, hasta),
                 ) {
                     Some(s) => s.lines().map(limpia_linea).collect(),
                     None => {
@@ -546,7 +559,10 @@ pub fn para_sesion(
         v.razon.get_or_insert_with(|| "nada-admitido".into());
         return v;
     }
-    let libro = captura::Libro { raiz: &raiz, plazo };
+    let libro = captura::Libro {
+        raiz: &raiz,
+        plazo: captura::plazo_hasta(plazo, hasta),
+    };
     let cierres = adm.iter().filter_map(|a| a.cierre.clone()).collect();
     let mut cierres = captura::concilia(cierres, &libro, &mut false).into_iter();
     for a in adm.iter_mut().filter(|a| a.cierre.is_some()) {

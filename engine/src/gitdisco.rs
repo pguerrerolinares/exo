@@ -19,7 +19,8 @@ pub struct Arbol {
     pub raiz: PathBuf,
     /// `--git-common-dir`, absoluto y canónico.
     pub comun: PathBuf,
-    /// `remote.origin.url` de la config del repo; la global y la de sistema no se miran.
+    /// `remote.origin.url` de la config del repo (y del árbol, con `extensions.worktreeConfig`);
+    /// la global y la de sistema no se miran.
     pub url: Option<String>,
 }
 
@@ -44,6 +45,12 @@ pub fn lee(cwd: &Path) -> Option<Lectura> {
     if entorno_manda() {
         return None;
     }
+    lee_disco(cwd)
+}
+
+/// `lee` sin mirar el entorno: para que los tests no dependan del que heredan.
+#[doc(hidden)]
+pub fn lee_disco(cwd: &Path) -> Option<Lectura> {
     let inicio = canonico(cwd)?;
     if !inicio.is_dir() {
         return None;
@@ -79,7 +86,9 @@ fn cambia_de_disco(_: &Path) -> bool {
     false
 }
 
-/// git rechaza un repo de otro usuario (`safe.directory`). En Windows no se comprueba.
+/// git rechaza un repo de otro usuario (`safe.directory`), también git for Windows. Este
+/// lector solo lo comprueba en unix: en Windows lee un repo que git rechazaría. Compararlo
+/// allí exige los SID del fichero y del token (y la excepción de Administradores) por FFI.
 #[cfg(unix)]
 fn ajeno(p: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
@@ -139,19 +148,45 @@ fn arbol(raiz: &Path, punto: &Path, es_dir: bool) -> Option<Arbol> {
         return None;
     }
     let config = std::fs::read_to_string(comun.join("config")).ok()?;
+    let mut config = lee_config(&config, false)?;
+    if config.worktree_config {
+        // La del árbol, en SU gitdir; se lee después, así que su url manda.
+        match std::fs::read_to_string(gitdir.join("config.worktree")) {
+            Ok(t) => config.url = lee_config(&t, true)?.url.or(config.url),
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(_) => return None,
+        }
+    }
     Some(Arbol {
         raiz: raiz.to_path_buf(),
-        url: url_de_config(&config)?,
+        url: config.url,
         comun,
     })
 }
 
-/// `remote.origin.url` (la última, como `config --get`). `None` ante cualquier cosa que
-/// obligue a git a mirar en otro sitio o que este lector no entienda.
-fn url_de_config(texto: &str) -> Option<Option<String>> {
+struct Config {
+    /// La última `remote.origin.url`, como `config --get`.
+    url: Option<String>,
+    worktree_config: bool,
+}
+
+fn booleano(v: Option<&str>) -> Option<bool> {
+    match v.map(str::to_ascii_lowercase).as_deref() {
+        None | Some("true" | "yes" | "on" | "1") => Some(true),
+        Some("false" | "no" | "off" | "0" | "") => Some(false),
+        _ => None,
+    }
+}
+
+/// `None` ante cualquier cosa que obligue a git a mirar en otro sitio o que este lector no
+/// entienda. `del_arbol`: es `config.worktree`, donde no caben `extensions`.
+fn lee_config(texto: &str, del_arbol: bool) -> Option<Config> {
     let mut seccion = String::new();
     let mut sub = None;
     let mut url = None;
+    let mut worktree_config = false;
+    // Extensiones que git solo admite con `repositoryformatversion = 1`.
+    let (mut version_1, mut solo_v1) = (false, false);
     for linea in texto.trim_start_matches('\u{feff}').lines() {
         let l = linea.trim_start();
         if l.is_empty() || l.starts_with(['#', ';']) {
@@ -178,7 +213,8 @@ fn url_de_config(texto: &str) -> Option<Option<String>> {
             seccion = n.to_ascii_lowercase();
             sub = s;
             if !nombre_vale(&seccion)
-                || matches!(seccion.as_str(), "include" | "includeif" | "extensions")
+                || matches!(seccion.as_str(), "include" | "includeif")
+                || (seccion == "extensions" && (del_arbol || sub.is_some()))
             {
                 return None;
             }
@@ -186,9 +222,14 @@ fn url_de_config(texto: &str) -> Option<Option<String>> {
         }
         let (clave, valor) = match l.split_once('=') {
             Some((c, v)) => (c.trim_end(), Some(valor_de(v)?)),
-            None => (l.split(['#', ';']).next()?.trim_end(), None),
+            // Sin `=` git no admite ni un comentario detrás.
+            None => (l.trim_end(), None),
         };
-        if seccion.is_empty() || !nombre_vale(clave) {
+        // git exige letra inicial en la clave: `1url` es fatal.
+        if seccion.is_empty()
+            || !nombre_vale(clave)
+            || !clave.starts_with(|c: char| c.is_ascii_alphabetic())
+        {
             return None;
         }
         match (
@@ -204,16 +245,26 @@ fn url_de_config(texto: &str) -> Option<Option<String>> {
             {
                 return None;
             }
-            ("core", None, "repositoryformatversion")
-                if !matches!(valor.as_deref(), Some("0" | "1")) =>
-            {
-                return None;
+            ("core", None, "repositoryformatversion") => match valor.as_deref() {
+                Some("0") => version_1 = false,
+                Some("1") => version_1 = true,
+                _ => return None,
+            },
+            ("extensions", None, "worktreeconfig") => {
+                worktree_config = booleano(valor.as_deref())?;
             }
+            ("extensions", None, "partialclone" | "noop") => {}
+            ("extensions", None, "objectformat") => solo_v1 = true,
+            // `refStorage` cambia dónde están las refs; lo demás, no se sabe.
+            ("extensions", ..) => return None,
             ("remote", Some("origin"), "url") => url = Some(valor?),
             _ => {}
         }
     }
-    Some(url)
+    (version_1 || !solo_v1).then_some(Config {
+        url,
+        worktree_config,
+    })
 }
 
 /// Valor de una línea de config: comillas, escapes y comentarios. Las continuaciones de

@@ -1244,18 +1244,41 @@ fn git_lee(cwd: &Path, args: &[&str], plazo: Duration) -> Option<String> {
 /// `remote.origin.url` sin `.git`; sin remoto, el directorio que contiene el `.git` común;
 /// fuera de git, el directorio. `raiz` es el toplevel del árbol de trabajo de `cwd`.
 pub fn repo_de(cwd: &Path, plazo: Duration) -> Repo {
-    let basename = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
-    let nombre_de_url = |u: &str| {
-        u.trim()
-            .trim_end_matches('/')
-            .rsplit(['/', ':'])
-            .next()
-            .map(|n| n.trim_end_matches(".git").to_string())
-            .filter(|n| !n.is_empty())
-    };
-    let (raiz, nombre) = match gitdisco::lee(cwd) {
-        Some(Lectura::Fuera) => (None, None),
-        Some(Lectura::Dentro(a)) => {
+    repo_de_hasta(cwd, plazo, None)
+}
+
+/// `repo_de` cuyos `git` de fallback, sumados, no pasan de `hasta`.
+pub(crate) fn repo_de_hasta(cwd: &Path, plazo: Duration, hasta: Option<Instant>) -> Repo {
+    repo_de_disco(cwd).unwrap_or_else(|| {
+        let lee = |args: &[&str]| git_lee(cwd, args, plazo_hasta(plazo, hasta));
+        let raiz = lee(&["rev-parse", "--show-toplevel"]).map(PathBuf::from);
+        let nombre = raiz.as_ref().and_then(|_| {
+            lee(&["config", "--get", "remote.origin.url"])
+                .and_then(|u| nombre_de_url(&u))
+                .or_else(|| {
+                    // Relativa al cwd en el checkout principal (`.git`, `../.git`), absoluta en un worktree.
+                    let comun = lee(&["rev-parse", "--git-common-dir"])?;
+                    let comun = cwd.join(comun);
+                    let comun = fs::canonicalize(&comun).unwrap_or(comun);
+                    basename(comun.parent()?)
+                })
+        });
+        repo_con(cwd, raiz, nombre)
+    })
+}
+
+/// `plazo` sin pasar de lo que queda hasta `hasta`.
+pub(crate) fn plazo_hasta(plazo: Duration, hasta: Option<Instant>) -> Duration {
+    hasta.map_or(plazo, |h| {
+        plazo.min(h.saturating_duration_since(Instant::now()))
+    })
+}
+
+/// `repo_de` sin lanzar procesos; `None` si haría falta preguntar a git.
+pub(crate) fn repo_de_disco(cwd: &Path) -> Option<Repo> {
+    let (raiz, nombre) = match gitdisco::lee(cwd)? {
+        Lectura::Fuera => (None, None),
+        Lectura::Dentro(a) => {
             let nombre = a
                 .url
                 .as_deref()
@@ -1263,22 +1286,24 @@ pub fn repo_de(cwd: &Path, plazo: Duration) -> Repo {
                 .or_else(|| basename(a.comun.parent()?));
             (Some(a.raiz), nombre)
         }
-        None => {
-            let raiz = git_lee(cwd, &["rev-parse", "--show-toplevel"], plazo).map(PathBuf::from);
-            let nombre = raiz.as_ref().and_then(|_| {
-                git_lee(cwd, &["config", "--get", "remote.origin.url"], plazo)
-                    .and_then(|u| nombre_de_url(&u))
-                    .or_else(|| {
-                        // Relativa al cwd en el checkout principal (`.git`, `../.git`), absoluta en un worktree.
-                        let comun = git_lee(cwd, &["rev-parse", "--git-common-dir"], plazo)?;
-                        let comun = cwd.join(comun);
-                        let comun = fs::canonicalize(&comun).unwrap_or(comun);
-                        basename(comun.parent()?)
-                    })
-            });
-            (raiz, nombre)
-        }
     };
+    Some(repo_con(cwd, raiz, nombre))
+}
+
+fn basename(p: &Path) -> Option<String> {
+    p.file_name().map(|n| n.to_string_lossy().into_owned())
+}
+
+fn nombre_de_url(u: &str) -> Option<String> {
+    u.trim()
+        .trim_end_matches('/')
+        .rsplit(['/', ':'])
+        .next()
+        .map(|n| n.trim_end_matches(".git").to_string())
+        .filter(|n| !n.is_empty())
+}
+
+fn repo_con(cwd: &Path, raiz: Option<PathBuf>, nombre: Option<String>) -> Repo {
     Repo {
         nombre: nombre
             .or_else(|| basename(cwd))

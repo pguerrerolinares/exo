@@ -3,7 +3,7 @@
 
 use super::evento::{Decision, Entorno, Evento, EventoKind, Harness, combinar};
 use super::guards::{
-    captura::{captura, captura_arranque, captura_cierre, marca_kb},
+    captura::{barre_si_hay, captura, captura_cierre, centinela_arranque, marca_kb},
     compromiso::compromiso,
     estado_compartido::estado_compartido,
     git_c::git_c,
@@ -12,7 +12,7 @@ use super::guards::{
     recall_avisos::{GateFallo, gate_pendiente, superpowers},
     regla_cuando::{self, regla_cuando},
     reglas::{
-        engine_stale, escribe_testigo, plazo_git, registra_skip, reglas_testigo, resuelve_reglas,
+        ResultadoReglas, anota_testigo, engine_stale, plazo_git, registra_skip, resuelve_reglas,
         vencidas,
     },
     search_first::search_first,
@@ -26,6 +26,7 @@ use super::journal::{
 use super::matriz::{GUARDS, Guard, Soporte, soporte};
 use super::reflex::registra;
 use super::{claude, codex};
+use crate::captura::{plazo_hasta, repo_de_disco, repo_de_hasta};
 use crate::obsolescencia::formatea_rfc3339_utc;
 use crate::state::{Migracion, migra_todo};
 use serde_json::{Value, json};
@@ -41,6 +42,9 @@ const SPILL_BYTES: usize = 10_000;
 /// Margen sobre el presupuesto del arranque para que un hilo cuyo git se mató justo al
 /// vencer llegue a entregar su parte.
 const GRACIA: Duration = Duration::from_millis(300);
+/// Lo que se le da al barrido aunque otra pieza haya agotado el presupuesto: abandonado nada
+/// más lanzarlo no barrería nunca mientras esa pieza siga lenta.
+const MINIMO_BARRIDO: Duration = Duration::from_millis(500);
 
 fn harness_de(nombre: &str) -> Option<Harness> {
     match nombre {
@@ -64,13 +68,11 @@ fn guarda<T>(nombre: &str, ev: &Evento, en: &Entorno, f: impl FnOnce() -> T, si_
             panic!("EXO_HOOK_PANIC={nombre}");
         }
         // Simula un spawn bloqueado, que ningún deadline de git corta.
-        if en
-            .panic_guard
-            .as_deref()
-            .and_then(|p| p.strip_prefix("cuelga:"))
-            == Some(nombre)
-        {
-            std::thread::sleep(Duration::from_secs(60));
+        if en.panic_guard.as_deref().is_some_and(|p| {
+            p.split(',')
+                .any(|g| g.strip_prefix("cuelga:") == Some(nombre))
+        }) {
+            std::thread::sleep(Duration::from_secs(300));
         }
         f()
     }))
@@ -351,7 +353,20 @@ fn arranque_vencido(en: &Entorno, ev: &Evento, pieza: &str) {
 
 /// Plazo de cada `git` del arranque: el suyo, sin pasar de lo que queda de presupuesto.
 fn plazo_arranque(en: &Entorno, hasta: Instant) -> Duration {
-    Duration::from_secs(en.seams.git_timeout_s).min(hasta.saturating_duration_since(Instant::now()))
+    plazo_hasta(Duration::from_secs(en.seams.git_timeout_s), Some(hasta))
+}
+
+/// Las reglas del arranque, sin efectos: los pone quien las recibe.
+fn reglas_arranque(en: &Entorno, ev: &Evento, kb: &Path, hasta: Instant) -> ResultadoReglas {
+    let tope = plazo_git(en).map(|p| p.min(hasta));
+    resuelve_reglas(kb, &cwd_de(ev), tope)
+}
+
+/// Rastro si las reglas que llegaron se quedaron sin resolver por el presupuesto.
+fn anota_reglas_vencidas(en: &Entorno, ev: &Evento, r: &ResultadoReglas, hasta: Instant) {
+    if r.reason == "error_engine" && Instant::now() >= hasta {
+        arranque_vencido(en, ev, "reglas");
+    }
 }
 
 fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> String {
@@ -371,6 +386,17 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
         // El contexto compactado ya no trae las reglas entregadas por disparador.
         borra_centinelas(en, h, &ev.session_id, regla_cuando::CENTINELA);
     }
+    // Un fichero: en el hilo principal, que no se pierde con el presupuesto.
+    if activo(Guard::CapturaArranque, h, ev) {
+        guarda(
+            "centinela-captura",
+            ev,
+            en,
+            || centinela_arranque(ev, en),
+            (),
+        );
+    }
+
     let (uso, uso_err) = en.uso_con_error();
     if let Some(e) = uso_err {
         let e: String = e.chars().take(200).collect();
@@ -407,7 +433,7 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
                     Guard::ReglasTestigo.nombre(),
                     ev,
                     en,
-                    || reglas_testigo(en, &kb, ev),
+                    || Some(reglas_arranque(en, ev, &kb, hasta)),
                     None,
                 )
             })
@@ -423,8 +449,8 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
                 Guard::ReglasInyecta.nombre(),
                 ev,
                 en,
-                || reglas_inyecta(en, ev, kb.as_deref()),
-                (String::new(), vec![]),
+                || kb.map(|kb| reglas_arranque(en, ev, &kb, hasta)),
+                None,
             )
         })
     });
@@ -501,22 +527,21 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
     }
     // Las reglas primero: pesan más que el gate y los apuntes.
     if let Some(rx) = reglas_rx {
-        let r = recoge(rx, hasta, en, ev, "reglas").unwrap_or_else(|| {
-            let r = vencidas(&cwd_de(ev));
-            registra_skip(en, ev, &r);
-            escribe_testigo(&en.rutas.rules_dir, &ev.session_id, &r);
-            Some(r)
-        });
+        let r = match recoge(rx, hasta, en, ev, "reglas") {
+            Some(r) => r.inspect(|r| anota_reglas_vencidas(en, ev, r, hasta)),
+            None => Some(vencidas(&cwd_de(ev))),
+        };
         if let Some(r) = r {
+            anota_testigo(en, ev, &r);
             visibles.extend(r.avisos);
         }
     }
     if let Some(rx) = inyecta_rx {
-        let (bloque, avisos) = recoge(rx, hasta, en, ev, "reglas").unwrap_or_else(|| {
-            let r = vencidas(&cwd_de(ev));
-            registra_skip(en, ev, &r);
-            (r.bloque, r.avisos)
-        });
+        let r = match recoge(rx, hasta, en, ev, "reglas") {
+            Some(r) => r.inspect(|r| anota_reglas_vencidas(en, ev, r, hasta)),
+            None => Some(vencidas(&cwd_de(ev))),
+        };
+        let (bloque, avisos) = r.map(|r| anota_inyeccion(en, ev, r)).unwrap_or_default();
         if bloque.is_empty() && fr.contrato == FALLBACK {
             visibles.push(
                 "⚠ sin reglas duras: contrato de memoria en modo fallback y ninguna regla resuelta"
@@ -559,13 +584,7 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
                 v
             }
             // El libro de entregas es el denominador de `exo captura tasa`: también cuenta.
-            None => Some(crate::apuntes::Vista {
-                razon: Some("vencido".into()),
-                repo: cwd_de(ev)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned()),
-                ..Default::default()
-            }),
+            None => Some(vista_vencida(en, ev)),
         };
         // `None`: los apuntes entraron en pánico y no hay nada que anotar.
         if let Some(vista) = vista {
@@ -647,18 +666,34 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
     }
     // Al final: en Windows un `CreateProcess` atascado aquí retendría los `git` de las piezas.
     if activo(Guard::CapturaArranque, h, ev) {
+        let hasta = hasta.max(Instant::now() + MINIMO_BARRIDO);
         let rx = lanza(en, ev, |en, ev| {
             guarda(
                 Guard::CapturaArranque.nombre(),
                 ev,
                 en,
-                || captura_arranque(ev, en),
+                || barre_si_hay(en, ev),
                 (),
             )
         });
         recoge(rx, hasta, en, ev, "barrido");
     }
     salida_contexto(h, ev, &texto, &visibles)
+}
+
+/// Vista sin apuntes por lo que el evento y la config ya dicen; `None` si toca entregarlos.
+fn vista_sin_entrega(en: &Entorno, ev: &Evento) -> Option<crate::apuntes::Vista> {
+    let razon = if ev.source == "compact" {
+        "compact"
+    } else if !crate::captura::ajustes(en).entrega {
+        "desactivada"
+    } else {
+        return None;
+    };
+    Some(crate::apuntes::Vista {
+        razon: Some(razon.into()),
+        ..Default::default()
+    })
 }
 
 /// Vista de apuntes de sesiones previas para este arranque, con el repo siempre resuelto.
@@ -670,30 +705,34 @@ fn vista_arranque(
     hasta: Instant,
 ) -> crate::apuntes::Vista {
     let cwd = cwd_de(ev);
-    let plazo = plazo_arranque(en, hasta);
-    let mut vista = if ev.source == "compact" {
-        crate::apuntes::Vista {
-            razon: Some("compact".into()),
-            ..Default::default()
-        }
-    } else if !crate::captura::ajustes(en).entrega {
-        crate::apuntes::Vista {
-            razon: Some("desactivada".into()),
-            ..Default::default()
-        }
-    } else {
-        crate::apuntes::para_sesion(
+    let plazo = Duration::from_secs(en.seams.git_timeout_s);
+    let mut vista = vista_sin_entrega(en, ev).unwrap_or_else(|| {
+        crate::apuntes::para_sesion_hasta(
             kb,
             &cwd,
             &ev.session_id,
             ahora,
             plazo,
+            Some(hasta),
             crate::captura::ajustes(en).entrega_cierre,
         )
-    };
+    });
     if vista.repo.is_none() {
-        vista.repo = Some(crate::captura::repo_de(&cwd, plazo).nombre);
+        vista.repo = Some(repo_de_hasta(&cwd, plazo, Some(hasta)).nombre);
     }
+    vista
+}
+
+/// Lo que se anota si los apuntes no llegan: sin lanzar procesos.
+fn vista_vencida(en: &Entorno, ev: &Evento) -> crate::apuntes::Vista {
+    let cwd = cwd_de(ev);
+    let mut vista = vista_sin_entrega(en, ev).unwrap_or_else(|| crate::apuntes::Vista {
+        razon: Some("vencido".into()),
+        ..Default::default()
+    });
+    vista.repo = repo_de_disco(&cwd)
+        .map(|r| r.nombre)
+        .or_else(|| cwd.file_name().map(|n| n.to_string_lossy().into_owned()));
     vista
 }
 
@@ -737,6 +776,10 @@ fn reglas_inyecta(en: &Entorno, ev: &Evento, kb: Option<&Path>) -> (String, Vec<
         return (String::new(), vec![]);
     };
     let r = resuelve_reglas(kb, &cwd_de(ev), plazo_git(en));
+    anota_inyeccion(en, ev, r)
+}
+
+fn anota_inyeccion(en: &Entorno, ev: &Evento, r: ResultadoReglas) -> (String, Vec<String>) {
     registra_skip(en, ev, &r);
     if !r.bloque.is_empty() {
         registra(

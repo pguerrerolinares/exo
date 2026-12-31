@@ -38,6 +38,11 @@ impl Entorno {
     fn comando(&self, args: &[&str], extra: &[(String, String)]) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_exo"));
         cmd.arg("hook").args(args);
+        for (k, _) in std::env::vars_os() {
+            if k.to_string_lossy().starts_with("GIT_") {
+                cmd.env_remove(k);
+            }
+        }
         for k in [
             "EXO_KB",
             "EXO_INDEX",
@@ -2145,9 +2150,12 @@ fn mundo_de_arranque(commits: bool) -> (Mundo, PathBuf) {
 
 #[test]
 fn un_arranque_normal_lanza_los_git_justos() {
-    for (commits, esperados) in [(false, 2), (true, 3)] {
+    for (commits, esperados, extension) in [(false, 2, false), (true, 3, false), (true, 3, true)] {
         for harness in ["claude", "codex"] {
             let (m, repo) = mundo_de_arranque(commits);
+            if extension {
+                git(&repo, &["config", "extensions.worktreeConfig", "true"]);
+            }
             let traza = m.dir.path().join("traza.jsonl");
             let v = salida(&m.corre(
                 &[harness, "SessionStart"],
@@ -2198,7 +2206,7 @@ fn un_git_colgado_no_pasa_del_presupuesto() {
     let fuente = bin.join("git.rs");
     std::fs::write(
         &fuente,
-        "fn main() { std::thread::sleep(std::time::Duration::from_secs(120)) }",
+        "fn main() { std::thread::sleep(std::time::Duration::from_secs(300)) }",
     )
     .unwrap();
     let st = Command::new("rustc")
@@ -2223,8 +2231,8 @@ fn un_git_colgado_no_pasa_del_presupuesto() {
             ("EXO_ARRANQUE_TIMEOUT", "3"),
         ],
     ));
-    // Muy por debajo de lo que duerme el `git`: manda el presupuesto.
-    assert!(t0.elapsed() < Duration::from_secs(90), "{:?}", t0.elapsed());
+    // El `git` duerme 300 s: esperarlo no cabe aquí ni con la máquina cargada.
+    assert!(t0.elapsed() < Duration::from_secs(60), "{:?}", t0.elapsed());
     comprueba_vencido(&m, &v, &["gate", "apuntes"]);
 }
 
@@ -2250,8 +2258,8 @@ fn una_pieza_que_no_vuelve_se_abandona_y_se_anota() {
                 ("EXO_ARRANQUE_TIMEOUT", "3"),
             ],
         ));
-        // El gancho duerme 60 s.
-        assert!(t0.elapsed() < Duration::from_secs(45), "{:?}", t0.elapsed());
+        // El gancho duerme 300 s.
+        assert!(t0.elapsed() < Duration::from_secs(60), "{:?}", t0.elapsed());
         let c = ctx(&v);
         assert!(c.starts_with(CONTRATO), "{guard}: {c}");
         assert!(c.contains("## Mapa de la KB"), "{guard}: {c}");
@@ -2262,10 +2270,66 @@ fn una_pieza_que_no_vuelve_se_abandona_y_se_anota() {
         );
         assert_eq!(c.contains(AVISO_GATE), pieza != "gate", "{guard}: {c}");
         if pieza == "reglas" {
+            assert_eq!(payloads(&m.reflex(), "project-rules-skip").len(), 1);
+            assert!(m.ss("sb").unwrap().contains("error_engine"));
             assert_eq!(
                 v["systemMessage"],
                 "⚠ sin reglas de proyecto para foo (error_engine)"
             );
         }
+    }
+}
+
+/// El barrido va el último: con el presupuesto ya agotado por el gate tiene que lanzarse igual.
+#[cfg(debug_assertions)]
+#[test]
+fn el_barrido_se_lanza_aunque_venza_otra_pieza() {
+    let (m, repo) = mundo_de_arranque(false);
+    let pendientes = m.state().join("captura/pendientes");
+    std::fs::create_dir_all(&pendientes).unwrap();
+    std::fs::write(pendientes.join("claude-vieja.json"), "{}").unwrap();
+    // Un binario que no existe: el intento de lanzarlo deja rastro.
+    let bin = m.dir.path().join("no-existe");
+    salida(&m.corre(
+        &["claude", "SessionStart"],
+        &inicio("sv", &repo, "startup"),
+        &[
+            ("EXO_HOOK_PANIC", "cuelga:recall-gate-pendiente"),
+            ("EXO_BIN", bin.to_str().unwrap()),
+            ("EXO_ARRANQUE_TIMEOUT", "2"),
+        ],
+    ));
+    assert_eq!(payloads(&m.reflex(), "arranque-vencido"), ["pieza=gate"]);
+    let fallos = payloads(&m.reflex(), "captura-fallback");
+    assert!(
+        fallos.iter().any(|f| f.starts_with("reason=detach-failed")),
+        "{fallos:?}"
+    );
+}
+
+/// El libro de entregas cuenta el arranque vencido con el repo bueno y sin confundir una
+/// entrega apagada con una perdida.
+#[cfg(debug_assertions)]
+#[test]
+fn apuntes_vencidos_anotan_repo_y_razon() {
+    for (entrega, razon) in [("1", "vencido"), ("0", "desactivada")] {
+        let (m, repo) = mundo_de_arranque(false);
+        git(
+            &repo,
+            &["config", "remote.origin.url", "https://x/del-remoto.git"],
+        );
+        salida(&m.corre(
+            &["claude", "SessionStart"],
+            &inicio("sl", &repo, "startup"),
+            &[
+                ("EXO_HOOK_PANIC", "cuelga:apuntes"),
+                ("EXO_CAPTURA_ENTREGA", entrega),
+                ("EXO_ARRANQUE_TIMEOUT", "2"),
+            ],
+        ));
+        let libro = std::fs::read_to_string(m.state().join("entrega-log.jsonl")).unwrap();
+        let linea: Value = serde_json::from_str(libro.trim()).unwrap();
+        assert_eq!(linea["repo"], "del-remoto", "{linea}");
+        assert_eq!(linea["razon"], razon, "{linea}");
     }
 }

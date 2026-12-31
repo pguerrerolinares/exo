@@ -462,3 +462,46 @@ mod deadline {
         assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
     }
 }
+
+/// Con `gates` vacío o fallido no se espera al `log --all`, que es el lento.
+#[test]
+fn sin_gates_no_espera_al_log_all() {
+    let d = tempfile::tempdir().unwrap();
+    let kb = d.path().join("kb");
+    std::fs::create_dir_all(&kb).unwrap();
+    assert!(
+        Command::new("git")
+            .arg("-C")
+            .arg(&kb)
+            .args(["init", "-q"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    for (i, salida) in ["0", "1"].iter().enumerate() {
+        // Un `git` falso que se duerme con `--all` y sale con `salida` en lo demás. Compilado:
+        // en Windows `Command` solo resuelve `.exe`.
+        let fuente = d.path().join(format!("git{i}.rs"));
+        std::fs::write(
+            &fuente,
+            format!(
+                "fn main() {{ if std::env::args().any(|a| a == \"--all\") {{ std::thread::sleep(std::time::Duration::from_secs(300)) }} std::process::exit({salida}) }}"
+            ),
+        )
+        .unwrap();
+        let bin = d
+            .path()
+            .join(format!("git{i}{}", std::env::consts::EXE_SUFFIX));
+        let st = Command::new("rustc")
+            .arg("-o")
+            .arg(&bin)
+            .arg(&fuente)
+            .status()
+            .unwrap();
+        assert!(st.success());
+        let t = std::time::Instant::now();
+        let r = gate_pendiente(&kb, Duration::from_secs(120), bin.as_os_str());
+        assert_eq!(r, Ok(vec![]), "salida {salida}");
+        assert!(t.elapsed() < Duration::from_secs(60), "{:?}", t.elapsed());
+    }
+}
