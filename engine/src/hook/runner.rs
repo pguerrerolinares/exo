@@ -10,6 +10,7 @@ use super::guards::{
     index::index,
     recall::{FALLBACK, Fragmentos, compone_claude, reafirmacion, recall_contrato},
     recall_avisos::{GateFallo, gate_pendiente, superpowers},
+    regla_cuando::{self, regla_cuando},
     reglas::{engine_stale, plazo_git, registra_skip, reglas_testigo, resuelve_reglas},
     search_first::search_first,
     secretos::secretos,
@@ -17,7 +18,7 @@ use super::guards::{
     zero_residuo::zero_residuo,
 };
 use super::journal::{
-    marca_pendiente, registra_evento, registra_marca, registra_tool, testigo_red,
+    borra_centinelas, marca_pendiente, registra_evento, registra_marca, registra_tool, testigo_red,
 };
 use super::matriz::{GUARDS, Guard, Soporte, soporte};
 use super::reflex::registra;
@@ -75,6 +76,7 @@ fn corre_guard(g: Guard, ev: &Evento, en: &Entorno) -> Decision {
             Guard::SearchFirst => search_first(ev, en),
             Guard::EstadoCompartido => estado_compartido(ev, en),
             Guard::Secretos => secretos(ev, en),
+            Guard::ReglaCuando => regla_cuando(ev, en),
             _ => Decision::Allow,
         },
         Decision::Allow,
@@ -140,11 +142,17 @@ fn interno(en: &Entorno, harness: &str, evento: &str, min: Option<&str>, stdin: 
         EventoKind::PreToolUse => {
             let ds = GUARDS
                 .iter()
-                .filter(|g| g.evento() == EventoKind::PreToolUse)
+                .filter(|g| g.evento() == EventoKind::PreToolUse && **g != Guard::ReglaCuando)
                 .filter(|g| !matches!(soporte(**g, h), Soporte::NoSoportado(_)))
                 .map(|g| corre_guard(*g, &ev, en))
                 .collect();
-            render(h, &combinar(ds), &ev)
+            // La regla con disparador solo corre si nadie más dice nada: `combinar` tira los
+            // avisos ante algo de más rango, y una entrega tapada se habría gastado sin llegar.
+            let d = match combinar(ds) {
+                Decision::Allow => corre_guard(Guard::ReglaCuando, &ev, en),
+                otra => otra,
+            };
+            render(h, &d, &ev)
         }
         EventoKind::PostToolUse => {
             // Codex no informa del resultado: `ok: null`.
@@ -210,7 +218,7 @@ fn activo(g: Guard, h: Harness, ev: &Evento) -> bool {
         })
 }
 
-fn kb_de(en: &Entorno) -> Option<PathBuf> {
+pub(crate) fn kb_de(en: &Entorno) -> Option<PathBuf> {
     en.seams
         .exo_kb
         .clone()
@@ -304,6 +312,10 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
         }
     }
     guarda("migracion", ev, en, || migra(en, ev), ());
+    if ev.source == "compact" {
+        // El contexto compactado ya no trae las reglas entregadas por disparador.
+        borra_centinelas(en, h, &ev.session_id, regla_cuando::CENTINELA);
+    }
     if activo(Guard::CapturaArranque, h, ev) {
         guarda(
             Guard::CapturaArranque.nombre(),

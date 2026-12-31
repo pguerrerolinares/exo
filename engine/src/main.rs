@@ -84,6 +84,12 @@ enum Comando {
     /// (texto) o en `missing_checks` (JSON) y sigue saliendo 0.
     /// `--check` es el gate del máximo de reglas; `--coverage`, el informe de
     /// cobertura de todas las notas.
+    ///
+    /// Una regla con sublínea `cuando: shell <regex>`, `cuando: fichero <regex>`
+    /// o `cuando: agente` no va en el bloque de arranque ni cuenta para el
+    /// máximo: `exo hook` la entrega sola la primera vez que una llamada de
+    /// herramienta casa (JSON: `triggered`). Un `cuando:` que no vale deja la
+    /// regla en el bloque y se avisa por stderr (JSON: `invalid_triggers`).
     Rules(ArgsRules),
     /// Comprueba el presupuesto de bytes por tier. Imprime el informe entero y
     /// sale con 3 si alguna nota lo rebasa o no declara un tier válido.
@@ -452,15 +458,17 @@ struct ArgsRules {
     /// Emite el resultado como envelope JSON en stdout.
     #[arg(long)]
     json: bool,
-    /// Solo comprueba que ninguna nota supera el máximo de reglas duras
-    /// (exit 3 si alguna lo supera). Ignora `--cwd` y no invoca git.
+    /// Solo comprueba que ninguna nota supera el máximo de reglas duras en su
+    /// bloque de arranque (exit 3 si alguna lo supera; las reglas con `cuando:`
+    /// no cuentan). Ignora `--cwd` y no invoca git.
     #[arg(long, conflicts_with = "coverage")]
     check: bool,
     /// Informe de cobertura: por nota de proyecto (y la global), cuántas
     /// reglas duras declara y su estado (`ok`, `al_cap`, `excede`,
     /// `sin_seccion`, `seccion_vacia`; `anexo` si la nota lleva `anexo: true`),
     /// y cuántas declaran `check:` a una ruta (`puntero`), `check: juicio`
-    /// (`juicio`) o nada (`sin_check`), más el total del stock. Solo informa: sale 0 aunque haya excesos (el gate es `--check`). Ignora `--cwd` y no invoca git.
+    /// (`juicio`) o nada (`sin_check`), más el total del stock. Las reglas con
+    /// `cuando:` no cuentan para el estado (el JSON las trae en `con_disparador`). Solo informa: sale 0 aunque haya excesos (el gate es `--check`). Ignora `--cwd` y no invoca git.
     #[arg(long)]
     coverage: bool,
 }
@@ -1437,7 +1445,7 @@ fn rules_cmd(args: ArgsRules) -> Result<()> {
                 println!(
                     "{}\t{}/{}\tpuntero={}\tjuicio={}\tsin_check={}\t{}",
                     c.estado.como_str(),
-                    c.reglas,
+                    c.reglas - c.con_disparador,
                     exo::reglas::CAP,
                     c.puntero,
                     c.juicio,
@@ -1482,17 +1490,21 @@ fn rules_cmd(args: ArgsRules) -> Result<()> {
     } else {
         match &resultado.resultado {
             exo::reglas::Resultado::Ok { repo, rules, .. } => {
-                println!("ok {repo}: {} reglas", rules.len());
+                let con = resultado
+                    .triggered
+                    .iter()
+                    .filter(|t| t.scope == exo::reglas::Ambito::Project)
+                    .count();
+                if con > 0 {
+                    println!("ok {repo}: {} reglas, {con} con disparador", rules.len());
+                } else {
+                    println!("ok {repo}: {} reglas", rules.len());
+                }
                 for f in &resultado.missing_checks {
-                    let inicio: String = f.rule.chars().take(60).collect();
-                    let puntos = if inicio.len() < f.rule.len() {
-                        "…"
-                    } else {
-                        ""
-                    };
                     eprintln!(
-                        "exo rules: el check «{}» de la regla «{inicio}{puntos}» no existe en {repo}",
-                        f.check
+                        "exo rules: el check «{}» de la regla «{}» no existe en {repo}",
+                        f.check,
+                        recorte(&f.rule)
                     );
                 }
             }
@@ -1504,8 +1516,26 @@ fn rules_cmd(args: ArgsRules) -> Result<()> {
                 );
             }
         }
+        for i in &resultado.invalid_triggers {
+            eprintln!(
+                "exo rules: el «cuando: {}» de la regla «{}» no vale ({}): la regla sigue en el bloque de arranque",
+                i.when,
+                recorte(&i.rule),
+                i.error
+            );
+        }
     }
     Ok(())
+}
+
+/// Primeros 60 caracteres de una regla, con `…` si se cortó.
+fn recorte(regla: &str) -> String {
+    let inicio: String = regla.chars().take(60).collect();
+    if inicio.len() < regla.len() {
+        format!("{inicio}…")
+    } else {
+        inicio
+    }
 }
 
 /// `exo budget`: presupuestos por tier sobre el árbol de ficheros. Solo lee

@@ -38,6 +38,12 @@ fn ejecuta(linea: &[char]) -> bool {
         .any(|t| EJECUTAN.contains(&t.rsplit('/').next().unwrap_or(t)))
 }
 
+/// `ejecuta` sobre texto ya limpio: las citas que nadie ejecuta ya no están, así que un título
+/// que nombra `bash` no cuenta.
+fn ejecuta_limpio(s: &str) -> bool {
+    ejecuta(&s.chars().collect::<Vec<_>>())
+}
+
 fn cita(c: char) -> char {
     if ";|&\n()`$".contains(c) { CITADO } else { c }
 }
@@ -65,25 +71,45 @@ fn lee_heredoc(s: &[char], mut i: usize) -> Option<(Heredoc, usize)> {
 /// El comando sin su texto literal, o `None` si queda algo sin cerrar.
 pub fn sin_texto_literal(cmd: &str) -> Option<String> {
     let s: Vec<char> = cmd.chars().collect();
-    limpia(&s, Ctx::Codigo)
+    limpia(&s, Ctx::Codigo, false)
 }
 
-fn limpia(s: &[char], base: Ctx) -> Option<String> {
+/// Como `sin_texto_literal`, pero todo texto citado desaparece de su sitio (quedan sus
+/// comillas): el que nadie ejecuta se pierde y el que recibe un shell (`bash -c "…"`) va al
+/// final, en líneas propias. Una continuación de línea se une. Lo que queda son los comandos
+/// y sus argumentos sin citar. Para quien casa una regex contra cada comando y no quiere que
+/// salte por un mensaje de commit o un `echo`.
+pub fn sin_citas(cmd: &str) -> Option<String> {
+    let s: Vec<char> = cmd.chars().collect();
+    limpia(&s, Ctx::Codigo, true)
+}
+
+fn limpia(s: &[char], base: Ctx, omite: bool) -> Option<String> {
     let mut out = String::with_capacity(s.len());
     let mut pila = vec![base];
     let mut pendientes: Vec<Heredoc> = vec![];
     // Inicio de la línea (para los heredocs) y del comando en curso (para las comillas).
     let (mut linea, mut orden) = (0, 0);
+    // Solo con `omite`: lo mismo sobre `out`, el texto que ejecuta un shell y, por cada cita
+    // ejecutada abierta, dónde empieza en `out` y los inicios que restaurar al cerrarla.
+    let (mut linea_out, mut orden_out) = (0, 0);
+    let mut diferido = String::new();
+    let mut abiertas: Vec<(usize, usize, usize)> = vec![];
     let mut i = 0;
     while i < s.len() {
         let c = s[i];
         let sig = s.get(i + 1).copied();
         let ctx = *pila.last()?;
         if c == '\\' {
-            if ctx == Ctx::Codigo || ctx == Ctx::Backtick {
+            if omite && sig == Some('\n') {
+                // Continuación de línea: une el comando (también en lo que ejecuta un shell).
+                if !matches!(ctx, Ctx::Dobles { ejecuta: false } | Ctx::Cuerpo) {
+                    out.push(' ');
+                }
+            } else if ctx == Ctx::Codigo || ctx == Ctx::Backtick {
                 out.push(c);
                 out.extend(sig);
-            } else {
+            } else if !omite || ctx == (Ctx::Dobles { ejecuta: true }) {
                 out.extend(sig.map(cita));
             }
             i += 2;
@@ -109,13 +135,25 @@ fn limpia(s: &[char], base: Ctx) -> Option<String> {
             Ctx::Dobles { ejecuta } => {
                 if c == '"' {
                     pila.pop();
+                    if omite && ejecuta {
+                        let (corte, o, l) = abiertas.pop()?;
+                        diferido.push_str(&out.split_off(corte));
+                        diferido.push('\n');
+                        (orden_out, linea_out) = (o, l);
+                    }
                 }
-                out.push(if ejecuta { c } else { cita(c) });
+                if ejecuta {
+                    out.push(c);
+                } else if !omite || c == '"' {
+                    out.push(cita(c));
+                }
                 i += 1;
                 continue;
             }
             Ctx::Cuerpo => {
-                out.push(cita(c));
+                if !omite {
+                    out.push(cita(c));
+                }
                 i += 1;
                 continue;
             }
@@ -129,14 +167,28 @@ fn limpia(s: &[char], base: Ctx) -> Option<String> {
                     j += if escapes && s[j] == '\\' { 2 } else { 1 };
                 }
                 let dentro = &s[i + 1..j];
+                if omite && ejecuta_limpio(out.get(orden_out..).unwrap_or("")) {
+                    diferido.extend(dentro);
+                    diferido.push('\n');
+                }
                 out.push(c);
-                if ejecuta(&s[orden..i]) {
+                if !omite && ejecuta(&s[orden..i]) {
                     out.extend(dentro);
-                } else {
+                } else if !omite {
                     out.extend(dentro.iter().map(|c| cita(*c)));
                 }
                 out.push(c);
                 i = j + 1;
+                continue;
+            }
+            '"' if omite => {
+                let ejecuta = ejecuta_limpio(out.get(orden_out..).unwrap_or(""));
+                pila.push(Ctx::Dobles { ejecuta });
+                out.push(c);
+                if ejecuta {
+                    abiertas.push((out.len(), orden_out, linea_out));
+                }
+                i += 1;
                 continue;
             }
             '"' => pila.push(Ctx::Dobles {
@@ -163,9 +215,13 @@ fn limpia(s: &[char], base: Ctx) -> Option<String> {
                 i = sigue;
                 continue;
             }
-            ';' | '|' | '&' => orden = i + 1,
+            ';' | '|' | '&' => (orden, orden_out) = (i + 1, out.len() + 1),
             '\n' => {
-                let se_ejecuta = ejecuta(&s[linea..i]);
+                let se_ejecuta = if omite {
+                    ejecuta_limpio(out.get(linea_out..).unwrap_or(""))
+                } else {
+                    ejecuta(&s[linea..i])
+                };
                 out.push(c);
                 i += 1;
                 for h in pendientes.drain(..) {
@@ -177,17 +233,22 @@ fn limpia(s: &[char], base: Ctx) -> Option<String> {
                     } else if !h.literal {
                         // El marcador evita que el cuerpo empiece en posición de comando.
                         out.push(CITADO);
-                        out.push_str(&limpia(cuerpo, Ctx::Cuerpo)?);
+                        out.push_str(&limpia(cuerpo, Ctx::Cuerpo, omite)?);
                         out.push('\n');
                     }
                 }
                 (linea, orden) = (i, i);
+                (linea_out, orden_out) = (out.len(), out.len());
                 continue;
             }
             _ => {}
         }
         out.push(c);
         i += 1;
+    }
+    if !diferido.is_empty() {
+        out.push('\n');
+        out.push_str(&diferido);
     }
     (pila.len() == 1 && pendientes.is_empty()).then_some(out)
 }

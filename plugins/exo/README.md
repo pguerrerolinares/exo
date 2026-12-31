@@ -87,7 +87,7 @@ Tabla exacta al cableado vivo (una fila por comando de `hooks.json`):
 | subagent-inject | `SubagentStart` | `scripts/subagent-inject.sh` | avisa (inyecta) | Inyecta doctrina por perfil y, según el perfil, las reglas duras (ver abajo). |
 | exo-index | `Stop` | `exo hook claude Stop \|\| exit 0` | mantenimiento | Refresca el índice de la KB (best-effort; si no existe, solo lo crea cuando es solo de texto) y deja el borrador de captura de la sesión (guard **captura**, fuera de la KB). |
 | exo-captura-cierre | `SessionEnd` | `exo hook claude SessionEnd \|\| exit 0` | mantenimiento | Guard **captura-cierre**: cierra el borrador y lanza desacoplado el barrendero (`exo captura barre`), que lo promueve a la bandeja `log/sesiones-<autor>.md` (tier log, sin revisar, commit local scoped, nunca push). Se apaga con `[captura] activa = false` o `EXO_CAPTURA=0`; `exo captura tasa` mide cuántas sesiones con trabajo dejan memoria. |
-| exo-hook guards | `PreToolUse:Bash\|PowerShell\|Agent\|Task\|Edit\|Write\|NotebookEdit` | `exo hook claude PreToolUse \|\| exit 0` | reescribe / deniega / pide confirmación / avisa | Un solo comando del engine (`engine/src/hook/`) con seis guards. **git -C**: reescribe `cd <path> && git <lectura>` a `git -C` (en PowerShell también `Set-Location`, y no si la ruta lleva `~`). **zero-residuo**: deniega `git add -A`/`--all`/`.` sin pathspec. **secretos**: deniega una clave de forma inequívoca (prefijos de GitHub/GitLab/Slack/AWS/`sk-`, PEM con cuerpo) en el comando o en el contenido de `Write`/`Edit`/`NotebookEdit`, con los patrones del gate de `exo write`; URL con credenciales, Bearer/JWT y tarjeta solo se registran (`secretos-b`); escape: `exo:allow-secret` en la línea (`secretos-permitida`). **estado-compartido**: pide confirmación (`ask`) ante `git stash` (salvo `list`/`show`), `git checkout -- <ruta>`, `git restore` sin `--staged`, `git reset --hard` y `git clean -f`. **verify**: registra `git commit` sin test verde reciente (sin avisar). **search-first**: si el primer `Agent`/`Task`/`Edit`/`Write` de la sesión no fue precedido de una consulta (`exo search`/`targets`/`recall --query` por Bash o PowerShell, o un `Read` bajo la KB), con `[uso] bloqueo=true` lo deniega una vez (`search-first-deny`; el reintento pasa) y sin él avisa (1×/sesión, no en subagentes). |
+| exo-hook guards | `PreToolUse:Bash\|PowerShell\|Agent\|Task\|Edit\|Write\|NotebookEdit` | `exo hook claude PreToolUse \|\| exit 0` | reescribe / deniega / pide confirmación / avisa | Un solo comando del engine (`engine/src/hook/`) con siete guards. **regla-cuando**: entrega una regla dura con sublínea `cuando:` la primera vez que la llamada casa (deniega una vez en shell y al lanzar un agente; avisa en una edición), y solo si ningún otro guard dice nada en esa llamada. **git -C**: reescribe `cd <path> && git <lectura>` a `git -C` (en PowerShell también `Set-Location`, y no si la ruta lleva `~`). **zero-residuo**: deniega `git add -A`/`--all`/`.` sin pathspec. **secretos**: deniega una clave de forma inequívoca (prefijos de GitHub/GitLab/Slack/AWS/`sk-`, PEM con cuerpo) en el comando o en el contenido de `Write`/`Edit`/`NotebookEdit`, con los patrones del gate de `exo write`; URL con credenciales, Bearer/JWT y tarjeta solo se registran (`secretos-b`); escape: `exo:allow-secret` en la línea (`secretos-permitida`). **estado-compartido**: pide confirmación (`ask`) ante `git stash` (salvo `list`/`show`), `git checkout -- <ruta>`, `git restore` sin `--staged`, `git reset --hard` y `git clean -f`. **verify**: registra `git commit` sin test verde reciente (sin avisar). **search-first**: si el primer `Agent`/`Task`/`Edit`/`Write` de la sesión no fue precedido de una consulta (`exo search`/`targets`/`recall --query` por Bash o PowerShell, o un `Read` bajo la KB), con `[uso] bloqueo=true` lo deniega una vez (`search-first-deny`; el reintento pasa) y sin él avisa (1×/sesión, no en subagentes). |
 | exo-compromiso | `UserPromptSubmit` | `exo hook claude UserPromptSubmit \|\| exit 0` | avisa (inyecta) | Con `[uso] compromiso=true`, texto fijo (≤ 300 B) que pide `KB: <ruta del mapa>` o `KB: no` como primera línea y consultar antes de actuar. No busca ni carga embeddings (coste = spawn, ~50 ms). Omite slash commands, mensajes no escritos por el usuario y prompts vacíos (`kb-compromiso omitido=`). Engine ≥ 0.18. |
 | exo-hook journal | `PostToolUse:Bash\|PowerShell\|Read\|Edit\|Write\|NotebookEdit` | `exo hook claude PostToolUse \|\| exit 0` | solo log | Anota cada tool_use en el journal de sesión que leen verify y search-first. `Read` entra solo para que search-first cuente una nota abierta bajo la KB. Guard **marca-kb**: si la sesión escribe en la KB a mano deja `kb-escrita.ok` junto al journal. |
 | exo-hook journal (fallo) | `PostToolUseFailure:Bash\|PowerShell\|Edit\|Write\|NotebookEdit` | `exo hook claude PostToolUseFailure \|\| exit 0` | solo log | Igual que el anterior para herramientas que fallan (el test rojo no cuenta como verde). |
@@ -153,8 +153,48 @@ nota y cuántas de ellas dicen qué las impone. Cada regla puede llevar debajo
 una sublínea indentada `check: <ruta>` (estado `puntero`) o `check: juicio`;
 sin ella es `sin_check`. La sublínea no cuenta para el máximo ni se entrega, y
 `exo rules` avisa, sin fallar, si la ruta ya no existe en el repo.
-`scripts/cobertura-reglas.sh` suma a ese informe los repos con sesiones
-donde `exo rules` no entregó nada.
+
+Una regla puede llevar además una sublínea `cuando: <disparador>`. Con ella
+sale del bloque de arranque (y del de los subagentes) y deja de contar para
+el máximo de 10: el guard `regla-cuando` la entrega sola, una por llamada, la
+primera vez que una llamada casa con su disparador en esa sesión y agente:
+
+```
+- Los mensajes de commit acaban con «Visto: …».
+  check: juicio
+  cuando: shell ^git\b.* commit( |$)
+```
+
+- `cuando: shell <regex>`: se compara con cada comando de la llamada (partida
+  en `;`, `&&`, `|`…), ya sin el texto entre comillas que no se ejecuta, sin
+  asignaciones ni `sudo`/`env`/`if` delante y con los espacios colapsados; `^`
+  es el principio del comando. Lo que ejecuta otro shell (`bash -c "…"`,
+  `ssh host '…'`) y el interior de `$(…)` son comandos más. No ve los
+  argumentos entre comillas (una URL citada no casa), ni salta un envoltorio
+  con opciones (`timeout 60 git …`, `sudo -u x git …`) o una ruta delante
+  (`/usr/bin/git`): si los usas, escríbelo en la regex. Deniega la llamada una
+  vez con la regla, para que llegue antes de ejecutarla; no depende de
+  `[uso] bloqueo`. La regla se entrega con cualquier comando que case (la
+  del ejemplo, también con `git help commit`), y cada disparo de más gasta la
+  entrega antes de tiempo: ciñe la regex. Ante la duda entrega de más: un
+  argumento sin citar que se llama como un shell (`--head fix/bash`) hace que
+  las citas de ese comando cuenten como ejecutadas.
+- `cuando: fichero <regex>`: sobre la ruta que edita `Edit`/`Write`/
+  `NotebookEdit`, relativa a la raíz de su repo. Avisa junto al resultado de
+  la edición; nunca la deniega.
+- `cuando: agente`: al lanzar un subagente. Deniega una vez.
+
+La regex es la del crate `regex`. Un `cuando:` que no vale (clase desconocida,
+regex que no compila) deja la regla en el bloque y `exo rules` lo avisa. Cada
+entrega queda en el reflex-log (`regla-cuando`), y tras compactar la regla
+vuelve a entregarse. Una regla cuyo disparador no casa nunca con el acto real
+no llega: mira sus disparos antes de fiarte. Pon `check:` antes que `cuando:`
+y no pases de 10 reglas en total mientras alguna máquina que use la KB tenga
+un engine anterior a 0.26: ese engine no conoce `cuando:`, sigue entregando la
+regla al arranque y la cuenta para el máximo.
+
+`scripts/cobertura-reglas.sh` suma al informe de `exo rules --coverage` los
+repos con sesiones donde `exo rules` no entregó nada.
 
 **Cuentas Team/Enterprise**: el guard integrado `cc-plugin-sec-default`
 intercepta `prompt.compose` antes que el mod y Claude Code avisa en cada turno
