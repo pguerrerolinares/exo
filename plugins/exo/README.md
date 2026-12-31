@@ -131,7 +131,7 @@ bloqueo = false     # search-first deniega una vez en vez de avisar
 
 Las reglas duras son las del dueño (globales, en `core/reglas-duras.md` de la
 KB) y las del repo (sección `## Reglas duras` de su nota de proyecto), con un
-máximo de 10 entre ambas listas. Llegan al agente por tres vías:
+máximo de 10 en cada lista. Llegan al agente por tres vías:
 
 - **El mod `hooks/register.ts`** (`"modules"` de `hooks.json`): registra
   `session.start`, `prompt.submit`, `turn.complete` y `prompt.compose`, y en
@@ -162,7 +162,7 @@ primera vez que una llamada casa con su disparador en esa sesión y agente:
 ```
 - Los mensajes de commit acaban con «Visto: …».
   check: juicio
-  cuando: shell ^git\b.* commit( |$)
+  cuando: shell ^git( -[cC]( \S+)?)* commit( |$)
 ```
 
 - `cuando: shell <regex>`: se compara con cada comando de la llamada (partida
