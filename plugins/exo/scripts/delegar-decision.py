@@ -105,7 +105,7 @@ def consultado(segs):
 
     El aviso de fin del consultor abre segmento ("NOHUMANO"), así que su despacho queda en uno anterior. Basta el
     lanzamiento, igual que en el segmento actual: la respuesta llega por varias vías sin formato estable. Sin mensaje
-    humano reconocido (`-p`/SDK) no exime: un solo consultor callaría el gate toda la sesión.
+    humano ni slash command (`-p`/SDK) no exime: un solo consultor callaría el gate toda la sesión.
     """
     lanzado = False
     siguiente = segs[-1][1]
