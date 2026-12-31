@@ -89,6 +89,12 @@ tras_agente "$TMP/t-viejo.jsonl" '"exo:consultor"'
 { linea '{type:"user",uuid:"h9",timestamp:"2026-10-10T10:04:00Z",message:{role:"user",content:"otra cosa"}}'; linea "$AVISO"; linea "$CIERRE"; } >> "$TMP/t-viejo.jsonl"
 hook "$TMP/t-viejo.jsonl" viejo
 if [ "$(decision)" = "block" ]; then pass "bloquea: consultor anterior al último mensaje humano"; else fail "bloquea: consultor anterior al último mensaje humano" "out=$OUT rc=$RC"; fi
+# Sin mensaje humano reconocido (`-p`/SDK) no hay desde dónde contar: un consultor no exime el resto de la sesión.
+reset
+tras_agente "$TMP/t-sinh.jsonl" '"exo:consultor"'
+jq -c 'if .uuid=="hc" then .promptSource="sdk" else . end' "$TMP/t-sinh.jsonl" > "$TMP/t-sinh2.jsonl"
+hook "$TMP/t-sinh2.jsonl" sinh
+if [ "$(decision)" = "block" ]; then pass "bloquea: consultor sin mensaje humano reconocido"; else fail "bloquea: consultor sin mensaje humano reconocido" "out=$OUT rc=$RC"; fi
 
 # --- abstenciones ---
 reset

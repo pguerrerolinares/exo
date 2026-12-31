@@ -103,13 +103,14 @@ def consultado(segs):
     """¿Se lanzó el consultor en los segmentos previos al último, desde el último mensaje humano?
 
     El aviso de fin del consultor abre segmento ("NOHUMANO"), así que su despacho queda en uno anterior. Basta el
-    lanzamiento, igual que en el segmento actual: la respuesta llega por varias vías sin formato estable.
+    lanzamiento, igual que en el segmento actual: la respuesta llega por varias vías sin formato estable. Sin mensaje
+    humano reconocido (`-p`/SDK) no exime: un solo consultor callaría el gate toda la sesión.
     """
+    lanzado = False
     for clave, bloques in reversed(segs[:-1]):
         if clave != "NOHUMANO":
-            return False
-        if lanza_consultor(bloques):
-            return True
+            return lanzado
+        lanzado = lanzado or lanza_consultor(bloques)
     return False
 
 
