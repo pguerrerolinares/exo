@@ -396,14 +396,15 @@ mod deadline {
         assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
     }
 
-    /// 3 git de 150 ms con deadline 300 ms: por comando pasarían los tres; global vence.
+    /// git de 200 ms (rev-parse y luego los dos log a la vez) con deadline 300 ms: por comando
+    /// pasarían los tres; global vence.
     #[test]
     fn gate_deadline_es_global() {
         let (d, kb) = kb_con_git_dir();
         // rev-parse: éxito (hay tag); log: salida no vacía para que corran los 3.
         let g = stub(
             d.path(),
-            "sleep 0.15\ncase \"$*\" in *rev-parse*) ;; *) echo '@@1';; esac",
+            "sleep 0.2\ncase \"$*\" in *rev-parse*) ;; *) echo '@@1';; esac",
         );
         let t = Instant::now();
         let r = gate_pendiente(&kb, Duration::from_millis(300), g.as_os_str());

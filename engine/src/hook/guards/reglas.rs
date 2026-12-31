@@ -197,6 +197,11 @@ pub fn escribe_testigo(rules_dir: &Path, sid: &str, r: &ResultadoReglas) {
     })();
 }
 
+/// Las reglas no llegaron dentro del presupuesto del arranque: mismo aviso que un git vencido.
+pub fn vencidas(cwd: &Path) -> ResultadoReglas {
+    skip_sin_reglas("error_engine", cwd, "arranque vencido".into())
+}
+
 /// `project-rules-skip` de `exo-recall.sh:335`; no hace nada si el resultado no es `skip`.
 pub fn registra_skip(en: &Entorno, ev: &Evento, r: &ResultadoReglas) {
     if r.status != "skip" {

@@ -39,6 +39,11 @@ impl Rutas {
     }
 }
 
+/// El harness mata SessionStart a los 10 s (`plugins/exo/hooks/hooks.json`) y se pierde todo
+/// el contexto: lo que sobra cubre el arranque del proceso, el mapa y la salida con la CPU
+/// saturada.
+const ARRANQUE_TIMEOUT_S: u64 = 6;
+
 /// Variables de entorno que sobreviven como seams, con los defaults de `exo-recall.sh`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Seams {
@@ -68,6 +73,8 @@ pub struct Seams {
     pub recall_limite: usize,
     pub compact_lineas: usize,
     pub git_timeout_s: u64,
+    /// `EXO_ARRANQUE_TIMEOUT`: presupuesto de lo prescindible de SessionStart.
+    pub arranque_timeout_s: u64,
     pub claude_project_dir: Option<PathBuf>,
     pub codex_home: Option<PathBuf>,
 }
@@ -105,6 +112,7 @@ impl Seams {
             recall_limite: num(texto("EXO_RECALL_LIMITE"), 10),
             compact_lineas: num(texto("EXO_RECALL_COMPACT_LINEAS"), 2000),
             git_timeout_s: num(texto("EXO_GIT_TIMEOUT"), 3),
+            arranque_timeout_s: num(texto("EXO_ARRANQUE_TIMEOUT"), ARRANQUE_TIMEOUT_S),
             claude_project_dir: ruta("CLAUDE_PROJECT_DIR"),
             codex_home: ruta("CODEX_HOME"),
         }

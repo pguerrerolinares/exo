@@ -16,6 +16,7 @@
 //! se escribe también con la captura apagada, porque esa es la línea base.
 
 use crate::config;
+use crate::gitdisco::{self, Lectura};
 use crate::hook::evento::{Clase, Entorno, Evento, Harness};
 use crate::hook::journal;
 use crate::obsolescencia::{epoch_utc_de_iso8601, formatea_rfc3339_utc};
@@ -1244,24 +1245,40 @@ fn git_lee(cwd: &Path, args: &[&str], plazo: Duration) -> Option<String> {
 /// fuera de git, el directorio. `raiz` es el toplevel del árbol de trabajo de `cwd`.
 pub fn repo_de(cwd: &Path, plazo: Duration) -> Repo {
     let basename = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
-    let raiz = git_lee(cwd, &["rev-parse", "--show-toplevel"], plazo).map(PathBuf::from);
-    let nombre = raiz.as_ref().and_then(|_| {
-        let remoto = git_lee(cwd, &["config", "--get", "remote.origin.url"], plazo)
-            .and_then(|u| {
-                u.trim_end_matches('/')
-                    .rsplit(['/', ':'])
-                    .next()
-                    .map(|n| n.trim_end_matches(".git").to_string())
-            })
-            .filter(|n| !n.is_empty());
-        remoto.or_else(|| {
-            // Relativa al cwd en el checkout principal (`.git`, `../.git`), absoluta en un worktree.
-            let comun = git_lee(cwd, &["rev-parse", "--git-common-dir"], plazo)?;
-            let comun = cwd.join(comun);
-            let comun = fs::canonicalize(&comun).unwrap_or(comun);
-            basename(comun.parent()?)
-        })
-    });
+    let nombre_de_url = |u: &str| {
+        u.trim()
+            .trim_end_matches('/')
+            .rsplit(['/', ':'])
+            .next()
+            .map(|n| n.trim_end_matches(".git").to_string())
+            .filter(|n| !n.is_empty())
+    };
+    let (raiz, nombre) = match gitdisco::lee(cwd) {
+        Some(Lectura::Fuera) => (None, None),
+        Some(Lectura::Dentro(a)) => {
+            let nombre = a
+                .url
+                .as_deref()
+                .and_then(nombre_de_url)
+                .or_else(|| basename(a.comun.parent()?));
+            (Some(a.raiz), nombre)
+        }
+        None => {
+            let raiz = git_lee(cwd, &["rev-parse", "--show-toplevel"], plazo).map(PathBuf::from);
+            let nombre = raiz.as_ref().and_then(|_| {
+                git_lee(cwd, &["config", "--get", "remote.origin.url"], plazo)
+                    .and_then(|u| nombre_de_url(&u))
+                    .or_else(|| {
+                        // Relativa al cwd en el checkout principal (`.git`, `../.git`), absoluta en un worktree.
+                        let comun = git_lee(cwd, &["rev-parse", "--git-common-dir"], plazo)?;
+                        let comun = cwd.join(comun);
+                        let comun = fs::canonicalize(&comun).unwrap_or(comun);
+                        basename(comun.parent()?)
+                    })
+            });
+            (raiz, nombre)
+        }
+    };
     Repo {
         nombre: nombre
             .or_else(|| basename(cwd))

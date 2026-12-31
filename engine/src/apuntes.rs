@@ -53,6 +53,9 @@ pub struct Vista {
     /// Por qué no se entregó (o se entregó degradado): `sin-kb`, `sin-apuntes`,
     /// `nada-admitido`, `timeout-git`. `desactivada` y `compact` los pone quien llama.
     pub razon: Option<String>,
+    /// Nombre del repo, si `para_sesion` llegó a resolverlo.
+    #[serde(skip)]
+    pub repo: Option<String>,
 }
 
 /// Una línea de `entrega-log.jsonl`: qué se entregó en un `SessionStart`.
@@ -460,6 +463,7 @@ pub fn para_sesion(
         return v;
     };
     let Repo { nombre, raiz } = captura::repo_de(cwd, plazo);
+    v.repo = Some(nombre.clone());
     let raiz = fs::canonicalize(&raiz).unwrap_or(raiz);
     let sid8: String = captura::limpio(sid).chars().take(8).collect();
     let entradas = lee_entradas(kb, &nombre, &sid8, ahora);

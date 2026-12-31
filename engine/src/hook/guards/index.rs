@@ -61,7 +61,7 @@ pub fn lanza_desacoplado(bin: &Path, args: &[&OsStr], log: &Path) -> std::io::Re
 /// Best-effort: std duplica como heredable los handles que pasa con `Stdio::inherit`,
 /// así que quitar el flag a los originales no afecta a spawns posteriores.
 #[cfg(windows)]
-fn no_hereda_std() {
+pub(crate) fn no_hereda_std() {
     use std::ffi::c_void;
     unsafe extern "system" {
         fn GetStdHandle(n: u32) -> *mut c_void;

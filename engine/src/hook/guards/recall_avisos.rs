@@ -1,6 +1,7 @@
 //! Avisos de recall (superpowers duplicado, gate de /document pendiente) para
 //! el systemMessage de SessionStart. Port de `exo-recall.sh:186-290`.
 
+use crate::gitdisco::{self, Lectura};
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -99,7 +100,8 @@ pub fn corre_con_deadline(mut cmd: Command, hasta: Instant) -> std::io::Result<O
 /// su Gate más reciente (en `distill/last..HEAD`; sin tag, últimos 7 días) es
 /// posterior al auto-distill más reciente que la toca (`--all`) o que la
 /// nombra en una línea `Nota: <ruta>`. Resuelta a mano si la nota existe y hoy
-/// pesa menos del 85 % del `limit=`. Los 3 `git` comparten un único `deadline`.
+/// pesa menos del 85 % del `limit=`. Los `git` comparten un único `deadline`; los dos `log`
+/// corren a la vez y el tag se lee del disco cuando se puede.
 /// git que sale con ≠ 0 ⇒ sin aviso; KB sin `.git` ⇒ nada.
 pub fn gate_pendiente(
     kb: &Path,
@@ -122,31 +124,45 @@ pub fn gate_pendiente(
             .then(|| String::from_utf8_lossy(&out.stdout).into_owned()))
     };
 
-    let con_tag = corre(&["rev-parse", "-q", "--verify", "refs/tags/distill/last"])?.is_some();
+    let tag = match gitdisco::lee(kb) {
+        Some(Lectura::Dentro(a)) => gitdisco::hay_ref(&a.comun, "refs/tags/distill/last"),
+        _ => None,
+    };
+    let con_tag = match tag {
+        Some(t) => t,
+        None => corre(&["rev-parse", "-q", "--verify", "refs/tags/distill/last"])?.is_some(),
+    };
     let rango = if con_tag {
         "refs/tags/distill/last..HEAD"
     } else {
         "--since=7.days"
     };
-    // Del más nuevo al más viejo: la primera aparición de cada ruta es la más reciente.
-    let Some(gates) = corre(&["log", rango, "--format=@@%ct%n%B"])? else {
+    let (gates, dist) = std::thread::scope(|s| {
+        // quotePath=false: sin él git escapa el em dash de las rutas en --name-only.
+        let dist = s.spawn(|| {
+            corre(&[
+                "-c",
+                "core.quotePath=false",
+                "log",
+                "--all",
+                "--fixed-strings",
+                "--grep=docs(kb): auto-distill",
+                "--format=@@%ct%n%B%n@@F",
+                "--name-only",
+            ])
+        });
+        // Del más nuevo al más viejo: la primera aparición de cada ruta es la más reciente.
+        let gates = corre(&["log", rango, "--format=@@%ct%n%B"]);
+        let dist = dist.join().unwrap_or_else(|p| std::panic::resume_unwind(p));
+        (gates, dist)
+    });
+    let Some(gates) = gates? else {
         return Ok(vec![]);
     };
     if gates.is_empty() {
         return Ok(vec![]);
     }
-    // quotePath=false: sin él git escapa el em dash de las rutas en --name-only.
-    let Some(dist) = corre(&[
-        "-c",
-        "core.quotePath=false",
-        "log",
-        "--all",
-        "--fixed-strings",
-        "--grep=docs(kb): auto-distill",
-        "--format=@@%ct%n%B%n@@F",
-        "--name-only",
-    ])?
-    else {
+    let Some(dist) = dist? else {
         return Ok(vec![]);
     };
 
