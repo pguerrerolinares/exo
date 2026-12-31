@@ -4,6 +4,7 @@
 
 use crate::hook::guards::recall_avisos::corre_con_deadline;
 use anyhow::{Context, Result};
+use regex::Regex;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -228,9 +229,111 @@ struct Regla {
     /// Valor de `check:` sin `juicio`; `None` si la regla es `juicio` o no declara nada.
     ruta: Option<String>,
     juicio: bool,
+    /// Valor de `cuando:` tal cual; se valida con `lee_disparador`.
+    cuando: Option<String>,
+}
+
+/// Hecho de una llamada de herramienta que entrega la regla (sublínea `cuando:`).
+#[derive(Debug, Clone)]
+pub enum Disparador {
+    /// `shell <regex>`: sobre el comando.
+    Shell(Regex),
+    /// `fichero <regex>`: sobre la ruta editada, relativa a la raíz de su repo.
+    Fichero(Regex),
+    /// `agente`: la llamada lanza un subagente.
+    Agente,
+}
+
+/// `Err` con el motivo si el valor de `cuando:` no es un disparador: la regla
+/// se queda entonces en el bloque de arranque.
+pub fn lee_disparador(valor: &str) -> std::result::Result<Disparador, String> {
+    let (clase, resto) = match valor.split_once(char::is_whitespace) {
+        Some((c, r)) => (c, r.trim()),
+        None => (valor, ""),
+    };
+    let regex = |de: fn(Regex) -> Disparador| {
+        if resto.is_empty() {
+            return Err(format!("`{clase}` pide una regex"));
+        }
+        Regex::new(resto)
+            .map(de)
+            .map_err(|_| format!("la regex «{resto}» no compila"))
+    };
+    match clase {
+        "shell" => regex(Disparador::Shell),
+        "fichero" => regex(Disparador::Fichero),
+        "agente" if resto.is_empty() => Ok(Disparador::Agente),
+        "agente" => Err("`agente` no lleva nada detrás".into()),
+        _ => Err(format!(
+            "clase «{clase}» desconocida (shell, fichero o agente)"
+        )),
+    }
+}
+
+/// De dónde sale una regla con disparador.
+#[derive(Debug, Serialize, PartialEq, Eq, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum Ambito {
+    Global,
+    Project,
+}
+
+/// Regla con `cuando:` válido: no va en el bloque de arranque ni cuenta para
+/// el `CAP`; la entrega el guard `regla-cuando` cuando la llamada casa.
+#[derive(Debug, Serialize, PartialEq, Eq, Clone)]
+pub struct ConDisparador {
+    pub rule: String,
+    pub when: String,
+    pub scope: Ambito,
+}
+
+/// Regla cuyo `cuando:` no es un disparador: se queda en el bloque.
+#[derive(Debug, Serialize, PartialEq, Eq, Clone)]
+pub struct DisparadorInvalido {
+    pub rule: String,
+    pub when: String,
+    pub error: String,
+}
+
+/// Reglas de una sección repartidas: las del bloque (sin recortar), las que
+/// tienen disparador válido y los `cuando:` inválidos (su regla va al bloque).
+#[derive(Default)]
+struct Reparto {
+    bloque: Vec<Regla>,
+    con: Vec<ConDisparador>,
+    invalidos: Vec<DisparadorInvalido>,
+}
+
+fn reparte(reglas: Vec<Regla>, scope: Ambito) -> Reparto {
+    let mut r = Reparto::default();
+    for regla in reglas {
+        match regla.cuando.as_deref().map(lee_disparador) {
+            Some(Ok(_)) => r.con.push(ConDisparador {
+                rule: regla.texto,
+                when: regla.cuando.unwrap_or_default(),
+                scope,
+            }),
+            Some(Err(error)) => {
+                r.invalidos.push(DisparadorInvalido {
+                    rule: regla.texto.clone(),
+                    when: regla.cuando.clone().unwrap_or_default(),
+                    error,
+                });
+                r.bloque.push(regla);
+            }
+            None => r.bloque.push(regla),
+        }
+    }
+    r
 }
 
 impl Regla {
+    fn con_disparador(&self) -> bool {
+        self.cuando
+            .as_deref()
+            .is_some_and(|c| lee_disparador(c).is_ok())
+    }
+
     fn estado(&self) -> Check {
         if self.juicio {
             Check::Juicio
@@ -256,15 +359,15 @@ fn es_juicio(valor: &str) -> bool {
 }
 
 /// `None` si no hay encabezado; si no, (reglas, líneas ignoradas). Una línea
-/// indentada `check:` justo tras una regla es su sublínea: ni cuenta como
-/// regla ni va a las ignoradas (salvo la segunda de la misma regla, o una
-/// vacía o huérfana).
+/// indentada `check:` o `cuando:` justo tras una regla es su sublínea: ni
+/// cuenta como regla ni va a las ignoradas (salvo la segunda de la misma
+/// clave en la misma regla, o una vacía o huérfana).
 fn lee_seccion(contenido: &str) -> Option<(Vec<Regla>, Vec<String>)> {
     let mut lineas = contenido.lines();
     lineas.find(|l| *l == ENCABEZADO)?;
     let (mut reglas, mut ignoradas): (Vec<Regla>, Vec<String>) = (Vec::new(), Vec::new());
     let mut abierta = false;
-    let mut con_check = false;
+    let (mut con_check, mut con_cuando) = (false, false);
     for l in lineas {
         if l.starts_with("## ") {
             break;
@@ -276,24 +379,30 @@ fn lee_seccion(contenido: &str) -> Option<(Vec<Regla>, Vec<String>)> {
                 texto: texto.to_string(),
                 ruta: None,
                 juicio: false,
+                cuando: None,
             });
-            (abierta, con_check) = (true, false);
+            (abierta, con_check, con_cuando) = (true, false, false);
             continue;
         }
-        let valor = l
-            .starts_with([' ', '\t'])
-            .then(|| l.trim().strip_prefix("check:"))
-            .flatten()
-            .map(str::trim)
-            .filter(|v| !v.is_empty());
-        match (valor, reglas.last_mut()) {
-            (Some(v), Some(r)) if abierta && !con_check => {
+        let sub = |clave: &str| {
+            l.starts_with([' ', '\t'])
+                .then(|| l.trim().strip_prefix(clave))
+                .flatten()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+        };
+        match (sub("check:"), sub("cuando:"), reglas.last_mut()) {
+            (Some(v), _, Some(r)) if abierta && !con_check => {
                 con_check = true;
                 if es_juicio(v) {
                     r.juicio = true;
                 } else {
                     r.ruta = Some(v.to_string());
                 }
+            }
+            (_, Some(v), Some(r)) if abierta && !con_cuando => {
+                con_cuando = true;
+                r.cuando = Some(v.to_string());
             }
             _ if l.trim().is_empty() => {}
             _ => {
@@ -315,6 +424,10 @@ pub struct Salida {
     pub truncated: usize,
     /// Solo lo rellena `resuelve` (CLI); `resuelve_hasta` (hook) lo deja vacío.
     pub missing_checks: Vec<CheckFaltante>,
+    /// Reglas con `cuando:` válido, globales primero: fuera de `rules`/`global`.
+    pub triggered: Vec<ConDisparador>,
+    /// Reglas con un `cuando:` que no es un disparador: siguen en el bloque.
+    pub invalid_triggers: Vec<DisparadorInvalido>,
 }
 
 /// Regla entregada cuyo `check:` apunta a una ruta que no existe en el repo.
@@ -324,23 +437,17 @@ pub struct CheckFaltante {
     pub check: String,
 }
 
-fn recorta(mut reglas: Vec<String>) -> (Vec<String>, usize) {
-    let cortadas = reglas.len().saturating_sub(CAP);
-    reglas.truncate(CAP);
-    (reglas, cortadas)
-}
-
-/// Reglas de `core/reglas-duras.md` recortadas al `CAP` y cuántas se cortaron;
-/// fichero o sección ausentes dan `(vec![], 0)`.
-fn lee_global(kb: &Path) -> Result<(Vec<String>, usize)> {
+/// Reparto de `core/reglas-duras.md` (bloque sin recortar); fichero o sección
+/// ausentes dan un reparto vacío.
+fn lee_global(kb: &Path) -> Result<Reparto> {
     let ruta = kb.join("core/reglas-duras.md");
     let bytes = match std::fs::read(&ruta) {
         Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((vec![], 0)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Reparto::default()),
         Err(e) => return Err(e).with_context(|| format!("leer {}", ruta.display())),
     };
     Ok(lee_seccion(&String::from_utf8_lossy(&bytes))
-        .map(|(reglas, _)| recorta(reglas.into_iter().map(|r| r.texto).collect()))
+        .map(|(reglas, _)| reparte(reglas, Ambito::Global))
         .unwrap_or_default())
 }
 
@@ -392,43 +499,56 @@ fn resuelve_con_punteros(
     cwd: &Path,
     hasta: Option<Instant>,
 ) -> Result<(Salida, Punteros)> {
-    let (global, cortadas_global) = lee_global(kb)?;
-    let (resultado, cortadas, punteros) = resuelve_proyecto(kb, cwd, hasta)?;
+    let mut global = lee_global(kb)?;
+    let cortadas_global = global.bloque.len().saturating_sub(CAP);
+    global.bloque.truncate(CAP);
+    let (resultado, cortadas, punteros, proyecto) = resuelve_proyecto(kb, cwd, hasta)?;
+    let mut triggered = global.con;
+    triggered.extend(proyecto.con);
+    let mut invalid_triggers = global.invalidos;
+    invalid_triggers.extend(proyecto.invalidos);
     Ok((
         Salida {
             resultado,
-            global,
+            global: global.bloque.into_iter().map(|r| r.texto).collect(),
             truncated: cortadas + cortadas_global,
             missing_checks: vec![],
+            triggered,
+            invalid_triggers,
         },
         punteros,
     ))
 }
 
+/// El `Reparto` devuelto trae solo `con` e `invalidos`: su bloque ya va,
+/// recortado, en el `Resultado`.
 fn resuelve_proyecto(
     kb: &Path,
     cwd: &Path,
     hasta: Option<Instant>,
-) -> Result<(Resultado, usize, Punteros)> {
+) -> Result<(Resultado, usize, Punteros, Reparto)> {
+    let sin = |r: Resultado| Ok((r, 0, vec![], Reparto::default()));
     let Some(repo) = clave_repo(cwd, hasta)? else {
-        return Ok((skip(None, Razon::SinGit, vec![]), 0, vec![]));
+        return sin(skip(None, Razon::SinGit, vec![]));
     };
     let cands = candidatas(kb, &repo)?;
     let (note, ruta) = match cands.as_slice() {
-        [] => return Ok((skip(Some(repo), Razon::SinNota, vec![]), 0, vec![])),
+        [] => return sin(skip(Some(repo), Razon::SinNota, vec![])),
         [uno] => uno.clone(),
         varias => {
             let nombres = varias.iter().map(|(n, _)| n.clone()).collect();
-            return Ok((skip(Some(repo), Razon::Ambigua, nombres), 0, vec![]));
+            return sin(skip(Some(repo), Razon::Ambigua, nombres));
         }
     };
     let bytes = std::fs::read(&ruta).with_context(|| format!("leer {}", ruta.display()))?;
-    let Some((mut reglas, ignored_lines)) = lee_seccion(&String::from_utf8_lossy(&bytes)) else {
-        return Ok((skip(Some(repo), Razon::SinSeccion, vec![]), 0, vec![]));
+    let Some((reglas, ignored_lines)) = lee_seccion(&String::from_utf8_lossy(&bytes)) else {
+        return sin(skip(Some(repo), Razon::SinSeccion, vec![]));
     };
     if reglas.is_empty() {
-        return Ok((skip(Some(repo), Razon::SeccionVacia, vec![]), 0, vec![]));
+        return sin(skip(Some(repo), Razon::SeccionVacia, vec![]));
     }
+    let mut reparto = reparte(reglas, Ambito::Project);
+    let mut reglas = std::mem::take(&mut reparto.bloque);
     let cortadas = reglas.len().saturating_sub(CAP);
     reglas.truncate(CAP);
     let punteros = reglas
@@ -446,13 +566,15 @@ fn resuelve_proyecto(
         },
         cortadas,
         punteros,
+        reparto,
     ))
 }
 
-/// Nota cuya sección `## Reglas duras` supera el `CAP`.
+/// Nota cuyo bloque de arranque (las reglas sin `cuando:` válido) supera el `CAP`.
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct Exceso {
     pub nota: String,
+    /// Reglas del bloque, sin las que tienen disparador.
     pub reglas: usize,
 }
 
@@ -499,6 +621,11 @@ pub struct Cobertura {
     pub puntero: usize,
     pub juicio: usize,
     pub sin_check: usize,
+    /// Reglas con `cuando:` válido: van incluidas en `reglas`, pero no en el
+    /// bloque de arranque, así que no cuentan para el estado frente al `CAP`.
+    /// Solo sale en el JSON si hay alguna.
+    #[serde(skip_serializing_if = "es_cero")]
+    pub con_disparador: usize,
 }
 
 /// Suma de `cobertura` sobre todas las notas.
@@ -508,6 +635,12 @@ pub struct Totales {
     pub puntero: usize,
     pub juicio: usize,
     pub sin_check: usize,
+    #[serde(skip_serializing_if = "es_cero")]
+    pub con_disparador: usize,
+}
+
+fn es_cero(n: &usize) -> bool {
+    *n == 0
 }
 
 pub fn totales(filas: &[Cobertura]) -> Totales {
@@ -516,6 +649,7 @@ pub fn totales(filas: &[Cobertura]) -> Totales {
         t.puntero += c.puntero;
         t.juicio += c.juicio;
         t.sin_check += c.sin_check;
+        t.con_disparador += c.con_disparador;
         t
     })
 }
@@ -546,12 +680,17 @@ pub fn cobertura(kb: &Path) -> Result<Vec<Cobertura>> {
             cuenta(Check::SinCheck),
         );
         let reglas = seccion.as_ref().map(Vec::len);
+        let con_disparador = seccion
+            .iter()
+            .flatten()
+            .filter(|r| r.con_disparador())
+            .count();
         let estado = match reglas {
             _ if es_verdadero(&texto, "anexo") => Estado::Anexo,
             None => Estado::SinSeccion,
             Some(0) => Estado::SeccionVacia,
-            Some(n) if n > CAP => Estado::Excede,
-            Some(CAP) => Estado::AlCap,
+            Some(n) if n - con_disparador > CAP => Estado::Excede,
+            Some(n) if n - con_disparador == CAP => Estado::AlCap,
             Some(_) => Estado::Ok,
         };
         filas.push(Cobertura {
@@ -561,6 +700,7 @@ pub fn cobertura(kb: &Path) -> Result<Vec<Cobertura>> {
             puntero,
             juicio,
             sin_check,
+            con_disparador,
         });
     }
     filas.sort_by(|a, b| a.nota.cmp(&b.nota));
@@ -601,7 +741,7 @@ pub fn check(kb: &Path) -> Result<Vec<Exceso>> {
         .filter(|c| c.estado == Estado::Excede)
         .map(|c| Exceso {
             nota: c.nota,
-            reglas: c.reglas,
+            reglas: c.reglas - c.con_disparador,
         })
         .collect())
 }

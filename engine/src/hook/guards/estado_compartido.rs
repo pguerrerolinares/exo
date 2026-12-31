@@ -17,7 +17,7 @@ use std::sync::LazyLock;
 
 const RAZON: &str = "reflejo estado-compartido. Este git muta estado que otra sesión puede estar usando (el stash es uno por repo y lo comparten todos los worktrees; `checkout --`, `restore`, `reset --hard` y `clean -f` pisan el árbol de trabajo). Para limpiar, comparar o falsar usa un worktree propio, `git diff`, `git show <rev>:<ruta>` o un commit WIP. Si es lo que el usuario pidió, confírmalo.";
 
-static SEPARADORES: LazyLock<Regex> =
+pub(crate) static SEPARADORES: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"&&|\|\||[;|&\n()]").expect("regex válida"));
 /// `$(…)` y `` `…` `` sin anidar (de dentro afuera): cada una se colapsa a un marcador, para
 /// que `git -C "$(git rev-parse --show-toplevel)" stash` siga siendo un `git … stash`, y su
@@ -91,20 +91,9 @@ fn muta(args: &[String]) -> bool {
     }
 }
 
-pub fn estado_compartido(ev: &Evento, en: &Entorno) -> Decision {
-    if !ev.crudo.contains("git") {
-        return Decision::Allow;
-    }
-    let Some(tool) = ev.tool.as_ref().filter(|t| t.clase == Clase::Shell) else {
-        return Decision::Allow;
-    };
-    let Some(cmd) = tool.command.as_deref() else {
-        return Decision::Allow;
-    };
-    let literal = (tool.nombre != "PowerShell")
-        .then(|| sin_texto_literal(cmd))
-        .flatten();
-    let mut plano = literal.unwrap_or_else(|| cmd.to_string());
+/// El comando con cada `$(…)` y `` `…` `` colapsada a `MARCADOR`, y antes el contenido de cada
+/// una como un texto más.
+pub(crate) fn aplana(mut plano: String) -> Vec<String> {
     let mut textos = vec![];
     loop {
         let mut dentro = vec![];
@@ -123,6 +112,23 @@ pub fn estado_compartido(ev: &Evento, en: &Entorno) -> Decision {
         plano = sig;
     }
     textos.push(plano);
+    textos
+}
+
+pub fn estado_compartido(ev: &Evento, en: &Entorno) -> Decision {
+    if !ev.crudo.contains("git") {
+        return Decision::Allow;
+    }
+    let Some(tool) = ev.tool.as_ref().filter(|t| t.clase == Clase::Shell) else {
+        return Decision::Allow;
+    };
+    let Some(cmd) = tool.command.as_deref() else {
+        return Decision::Allow;
+    };
+    let literal = (tool.nombre != "PowerShell")
+        .then(|| sin_texto_literal(cmd))
+        .flatten();
+    let textos = aplana(literal.unwrap_or_else(|| cmd.to_string()));
     let Some(seg) = textos
         .iter()
         .flat_map(|t| SEPARADORES.split(t))

@@ -83,6 +83,22 @@ pub fn escribe_centinela(en: &Entorno, h: Harness, session_id: &str, code: &str)
     let _ = File::create(ruta);
 }
 
+/// Borra los centinelas de la sesión cuyo código empieza por `prefijo`. Mejor esfuerzo.
+pub fn borra_centinelas(en: &Entorno, h: Harness, session_id: &str, prefijo: &str) {
+    let base = ruta_centinela(en, h, session_id, prefijo);
+    let (Some(dir), Some(inicio)) = (base.parent(), base.file_name()) else {
+        return;
+    };
+    // `ruta_centinela` añade `.ok`: el prefijo de fichero es lo de delante.
+    let inicio = inicio.to_string_lossy();
+    let inicio = inicio.trim_end_matches(".ok");
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with(inicio) {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+}
+
 pub fn registra_tool(en: &Entorno, ev: &Evento, ok: Option<bool>) -> std::io::Result<()> {
     escribe(en, ev, "tool", ok, "")
 }

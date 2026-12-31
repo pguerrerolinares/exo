@@ -23,6 +23,7 @@ pub enum Guard {
     MarcaKb,
     EstadoCompartido,
     Secretos,
+    ReglaCuando,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +38,7 @@ pub enum Soporte {
     NoSoportado(&'static str),
 }
 
-pub const GUARDS: [Guard; 19] = [
+pub const GUARDS: [Guard; 20] = [
     Guard::GitC,
     Guard::ZeroResiduo,
     Guard::Verify,
@@ -57,6 +58,7 @@ pub const GUARDS: [Guard; 19] = [
     Guard::MarcaKb,
     Guard::EstadoCompartido,
     Guard::Secretos,
+    Guard::ReglaCuando,
 ];
 
 impl Guard {
@@ -82,6 +84,7 @@ impl Guard {
             Guard::MarcaKb => "marca-kb",
             Guard::EstadoCompartido => "estado-compartido",
             Guard::Secretos => "secretos",
+            Guard::ReglaCuando => "regla-cuando",
         }
     }
 
@@ -92,7 +95,8 @@ impl Guard {
             | Guard::Verify
             | Guard::SearchFirst
             | Guard::EstadoCompartido
-            | Guard::Secretos => EventoKind::PreToolUse,
+            | Guard::Secretos
+            | Guard::ReglaCuando => EventoKind::PreToolUse,
             Guard::Index | Guard::Captura => EventoKind::Stop,
             Guard::CapturaCierre => EventoKind::SessionEnd,
             Guard::MarcaKb => EventoKind::PostToolUse,
@@ -139,6 +143,21 @@ impl Guard {
             (Guard::SearchFirst, Harness::Codex) => {
                 &["apply_patch", "spawn_agent", "collaborationspawn_agent"]
             }
+            (Guard::ReglaCuando, Harness::Claude) => &[
+                "Bash",
+                "PowerShell",
+                "Agent",
+                "Task",
+                "Edit",
+                "Write",
+                "NotebookEdit",
+            ],
+            (Guard::ReglaCuando, Harness::Codex) => &[
+                "Bash",
+                "apply_patch",
+                "spawn_agent",
+                "collaborationspawn_agent",
+            ],
             (Guard::MarcaKb, Harness::Claude) => {
                 &["Bash", "PowerShell", "Edit", "Write", "NotebookEdit"]
             }
@@ -168,7 +187,7 @@ impl Guard {
             Guard::ZeroResiduo | Guard::Secretos => &["Deny", "Allow"],
             Guard::EstadoCompartido => &["Ask", "Allow"],
             Guard::Verify => &["Allow"],
-            Guard::SearchFirst => &["Deny", "Steer", "Allow"],
+            Guard::SearchFirst | Guard::ReglaCuando => &["Deny", "Steer", "Allow"],
             Guard::Compromiso => &["Steer", "Allow"],
             Guard::Index
             | Guard::RecallContrato
@@ -231,6 +250,7 @@ pub fn soporte(g: Guard, h: Harness) -> Soporte {
             Soporte::Degradado("sin ask en Codex: aviso al modelo, no confirmación")
         }
         (Guard::Secretos, _) => Soporte::Soportado,
+        (Guard::ReglaCuando, _) => Soporte::Soportado,
         (Guard::CapturaCierre, Harness::Codex) => {
             Soporte::NoSoportado("no emite SessionEnd: promueve el barrendero por ociosidad")
         }

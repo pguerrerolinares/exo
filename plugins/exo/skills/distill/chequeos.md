@@ -138,6 +138,14 @@ de los `project-rules-skip` del reflex-log: repos donde arrancó una sesión y
   sección tú. No hay fecha de revisión: una regla no sale por vieja.
   `exo rules`, corrido dentro del repo, avisa si la ruta de un `check:` ya no
   existe.
+  En una nota al tope, propón también qué reglas pueden llevar `cuando:`
+  (`shell <regex>`, `fichero <regex>` o `agente`; gramática en el README del
+  plugin): la regla sale del bloque, deja sitio y se entrega sola cuando la
+  llamada casa. Solo donde el acto se reconoce por un comando, una ruta o el
+  lanzamiento de un agente: un disparador que no casa con el acto real deja
+  la regla sin entregar. `exo rules --coverage --json` trae `con_disparador`
+  por nota, y el reflex-log, los `regla-cuando` de cada entrega. No pases de
+  10 reglas en total mientras alguna máquina use un engine anterior a 0.26.
 - **`sin_nota` / `sin_seccion` con arranques recientes**: hay sesiones en ese
   repo que vuelven al default. Propón una nota, o una nota hermana
   `<repo> — reglas.md` con `slug: <repo>` y solo `## Reglas duras` cuando el

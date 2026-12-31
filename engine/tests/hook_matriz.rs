@@ -158,7 +158,8 @@ fn eventos_de_los_guards_nuevos() {
     assert_eq!(ev(Guard::MarcaKb), EventoKind::PostToolUse);
     assert_eq!(ev(Guard::EstadoCompartido), EventoKind::PreToolUse);
     assert_eq!(ev(Guard::Secretos), EventoKind::PreToolUse);
-    assert_eq!(GUARDS.len(), 19);
+    assert_eq!(ev(Guard::ReglaCuando), EventoKind::PreToolUse);
+    assert_eq!(GUARDS.len(), 20);
     for g in [
         Guard::RecallContrato,
         Guard::RecallCompact,

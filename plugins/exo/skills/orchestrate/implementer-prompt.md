@@ -84,7 +84,9 @@ Subagent (exo:executor):
     locks, puertos o BD de otros; si la tarea lo necesita, BLOCKED.
     Un hook que te deniega una herramienta (p.ej. Write/Edit en un
     worktree) es BLOCKED con su mensaje literal; nunca lo rodees con otra
-    herramienta (Bash, heredoc, `cp`).
+    herramienta (Bash, heredoc, `cp`). La excepción es un deny que te
+    entrega una regla del dueño y te pide repetir la llamada: es un aviso de
+    una vez; aplica la regla y repítela, corregida si hace falta.
 
     ## Cuando estás en apuros
 

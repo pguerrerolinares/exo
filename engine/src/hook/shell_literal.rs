@@ -65,10 +65,18 @@ fn lee_heredoc(s: &[char], mut i: usize) -> Option<(Heredoc, usize)> {
 /// El comando sin su texto literal, o `None` si queda algo sin cerrar.
 pub fn sin_texto_literal(cmd: &str) -> Option<String> {
     let s: Vec<char> = cmd.chars().collect();
-    limpia(&s, Ctx::Codigo)
+    limpia(&s, Ctx::Codigo, false)
 }
 
-fn limpia(s: &[char], base: Ctx) -> Option<String> {
+/// Como `sin_texto_literal`, pero el texto citado que no se ejecuta desaparece (quedan sus
+/// comillas): lo que queda son los comandos y sus argumentos sin citar. Para quien casa una
+/// regex contra el comando y no quiere que salte por un mensaje de commit o un `echo`.
+pub fn sin_citas(cmd: &str) -> Option<String> {
+    let s: Vec<char> = cmd.chars().collect();
+    limpia(&s, Ctx::Codigo, true)
+}
+
+fn limpia(s: &[char], base: Ctx, omite: bool) -> Option<String> {
     let mut out = String::with_capacity(s.len());
     let mut pila = vec![base];
     let mut pendientes: Vec<Heredoc> = vec![];
@@ -83,7 +91,7 @@ fn limpia(s: &[char], base: Ctx) -> Option<String> {
             if ctx == Ctx::Codigo || ctx == Ctx::Backtick {
                 out.push(c);
                 out.extend(sig);
-            } else {
+            } else if !omite || ctx == (Ctx::Dobles { ejecuta: true }) {
                 out.extend(sig.map(cita));
             }
             i += 2;
@@ -110,12 +118,18 @@ fn limpia(s: &[char], base: Ctx) -> Option<String> {
                 if c == '"' {
                     pila.pop();
                 }
-                out.push(if ejecuta { c } else { cita(c) });
+                if ejecuta {
+                    out.push(c);
+                } else if !omite || c == '"' {
+                    out.push(cita(c));
+                }
                 i += 1;
                 continue;
             }
             Ctx::Cuerpo => {
-                out.push(cita(c));
+                if !omite {
+                    out.push(cita(c));
+                }
                 i += 1;
                 continue;
             }
@@ -132,7 +146,7 @@ fn limpia(s: &[char], base: Ctx) -> Option<String> {
                 out.push(c);
                 if ejecuta(&s[orden..i]) {
                     out.extend(dentro);
-                } else {
+                } else if !omite {
                     out.extend(dentro.iter().map(|c| cita(*c)));
                 }
                 out.push(c);
@@ -177,7 +191,7 @@ fn limpia(s: &[char], base: Ctx) -> Option<String> {
                     } else if !h.literal {
                         // El marcador evita que el cuerpo empiece en posición de comando.
                         out.push(CITADO);
-                        out.push_str(&limpia(cuerpo, Ctx::Cuerpo)?);
+                        out.push_str(&limpia(cuerpo, Ctx::Cuerpo, omite)?);
                         out.push('\n');
                     }
                 }

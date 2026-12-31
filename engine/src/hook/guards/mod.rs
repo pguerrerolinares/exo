@@ -6,6 +6,7 @@ pub mod git_c;
 pub mod index;
 pub mod recall;
 pub mod recall_avisos;
+pub mod regla_cuando;
 pub mod reglas;
 pub mod search_first;
 pub mod secretos;
