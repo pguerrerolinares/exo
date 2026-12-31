@@ -537,6 +537,8 @@ fn git_que_no_arranca_es_error_del_engine_no_sin_git() {
         .arg("--cwd")
         .arg(m.dir.path())
         .env("PATH", &vacio)
+        // Sin ningún `.git` el lector ya sabe que no hay repo; esto obliga a preguntar a git.
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .unwrap();
     assert!(!o.status.success(), "git ausente debe ser exit != 0");

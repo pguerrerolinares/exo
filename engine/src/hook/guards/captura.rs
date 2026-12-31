@@ -40,7 +40,7 @@ fn lanza_barrido(en: &Entorno, ev: &Evento) {
     }
 }
 
-fn barre_si_hay(en: &Entorno, ev: &Evento) {
+pub(crate) fn barre_si_hay(en: &Entorno, ev: &Evento) {
     if captura::hay_pendientes(en) {
         lanza_barrido(en, ev);
     }
@@ -78,12 +78,12 @@ pub fn captura_cierre(ev: &Evento, en: &Entorno) {
     barre_si_hay(en, ev);
 }
 
-/// `SessionStart`: centinela de que esta sesión tiene captura y barrido de las que murieron sin `SessionEnd`.
-pub fn captura_arranque(ev: &Evento, en: &Entorno) {
+/// `SessionStart`: centinela de que esta sesión tiene captura. El barrido de las que murieron
+/// sin `SessionEnd` (`barre_si_hay`) lo lanza el runner aparte.
+pub fn centinela_arranque(ev: &Evento, en: &Entorno) {
     if !ev.session_id.is_empty() && captura::ajustes(en).activa && captura::kb_de(en).is_some() {
         escribe_centinela(en, ev.harness, &ev.session_id, CENTINELA_CAPTURA);
     }
-    barre_si_hay(en, ev);
 }
 
 fn canon(p: &Path) -> PathBuf {

@@ -3,7 +3,7 @@
 
 use super::evento::{Decision, Entorno, Evento, EventoKind, Harness, combinar};
 use super::guards::{
-    captura::{captura, captura_arranque, captura_cierre, marca_kb},
+    captura::{barre_si_hay, captura, captura_cierre, centinela_arranque, marca_kb},
     compromiso::compromiso,
     estado_compartido::estado_compartido,
     git_c::git_c,
@@ -11,7 +11,10 @@ use super::guards::{
     recall::{FALLBACK, Fragmentos, compone_claude, reafirmacion, recall_contrato},
     recall_avisos::{GateFallo, gate_pendiente, superpowers},
     regla_cuando::{self, regla_cuando},
-    reglas::{engine_stale, plazo_git, registra_skip, reglas_testigo, resuelve_reglas},
+    reglas::{
+        ResultadoReglas, anota_testigo, engine_stale, plazo_git, registra_skip, resuelve_reglas,
+        vencidas,
+    },
     search_first::search_first,
     secretos::secretos,
     verify::verify,
@@ -23,17 +26,25 @@ use super::journal::{
 use super::matriz::{GUARDS, Guard, Soporte, soporte};
 use super::reflex::registra;
 use super::{claude, codex};
+use crate::captura::{plazo_hasta, repo_de_disco, repo_de_hasta};
 use crate::obsolescencia::formatea_rfc3339_utc;
 use crate::state::{Migracion, migra_todo};
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// 4 × `additionalContextLimit` (2500 tokens): por encima Codex trunca el contexto por el medio.
 const SPILL_BYTES: usize = 10_000;
+/// Margen sobre el presupuesto del arranque para que un hilo cuyo git se mató justo al
+/// vencer llegue a entregar su parte.
+const GRACIA: Duration = Duration::from_millis(300);
+/// Lo que se le da al barrido aunque otra pieza haya agotado el presupuesto: abandonado nada
+/// más lanzarlo no barrería nunca mientras esa pieza siga lenta.
+const MINIMO_BARRIDO: Duration = Duration::from_millis(500);
 
 fn harness_de(nombre: &str) -> Option<Harness> {
     match nombre {
@@ -55,6 +66,13 @@ fn guarda<T>(nombre: &str, ev: &Evento, en: &Entorno, f: impl FnOnce() -> T, si_
     catch_unwind(AssertUnwindSafe(|| {
         if en.panic_guard.as_deref() == Some(nombre) {
             panic!("EXO_HOOK_PANIC={nombre}");
+        }
+        // Simula un spawn bloqueado, que ningún deadline de git corta.
+        if en.panic_guard.as_deref().is_some_and(|p| {
+            p.split(',')
+                .any(|g| g.strip_prefix("cuelga:") == Some(nombre))
+        }) {
+            std::thread::sleep(Duration::from_secs(300));
         }
         f()
     }))
@@ -303,6 +321,54 @@ fn migra(en: &Entorno, ev: &Evento) {
     }
 }
 
+/// Corre `f` en su hilo. Lo que puede colgarse no corre en el principal: un `spawn` bloqueado
+/// dentro del sistema no lo corta ningún deadline, y al salir el proceso el hilo muere con él.
+fn lanza<T: Send + 'static>(
+    en: &Entorno,
+    ev: &Evento,
+    f: impl FnOnce(&Entorno, &Evento) -> T + Send + 'static,
+) -> Receiver<T> {
+    let (tx, rx) = channel();
+    let (en, ev) = (en.clone(), ev.clone());
+    std::thread::spawn(move || {
+        let _ = tx.send(f(&en, &ev));
+    });
+    rx
+}
+
+/// Lo que entregó el hilo de `pieza`, o `None` (con rastro) si venció el presupuesto.
+fn recoge<T>(rx: Receiver<T>, hasta: Instant, en: &Entorno, ev: &Evento, pieza: &str) -> Option<T> {
+    let r = rx
+        .recv_timeout((hasta + GRACIA).saturating_duration_since(Instant::now()))
+        .ok();
+    if r.is_none() {
+        arranque_vencido(en, ev, pieza);
+    }
+    r
+}
+
+fn arranque_vencido(en: &Entorno, ev: &Evento, pieza: &str) {
+    registra(en, "arranque-vencido", ev, &format!("pieza={pieza}"));
+}
+
+/// Plazo de cada `git` del arranque: el suyo, sin pasar de lo que queda de presupuesto.
+fn plazo_arranque(en: &Entorno, hasta: Instant) -> Duration {
+    plazo_hasta(Duration::from_secs(en.seams.git_timeout_s), Some(hasta))
+}
+
+/// Las reglas del arranque, sin efectos: los pone quien las recibe.
+fn reglas_arranque(en: &Entorno, ev: &Evento, kb: &Path, hasta: Instant) -> ResultadoReglas {
+    let tope = plazo_git(en).map(|p| p.min(hasta));
+    resuelve_reglas(kb, &cwd_de(ev), tope)
+}
+
+/// Rastro si las reglas que llegaron se quedaron sin resolver por el presupuesto.
+fn anota_reglas_vencidas(en: &Entorno, ev: &Evento, r: &ResultadoReglas, hasta: Instant) {
+    if r.reason == "error_engine" && Instant::now() >= hasta {
+        arranque_vencido(en, ev, "reglas");
+    }
+}
+
 fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> String {
     if let Some(min) = min {
         if crate::doctor::parse_semver(min).is_none() {
@@ -311,17 +377,22 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
             return engine_obsoleto(en, h, ev, min);
         }
     }
+    let hasta = Instant::now() + Duration::from_secs(en.seams.arranque_timeout_s);
+    // Un `git` que sobreviva al hook no puede sujetar el pipe del que el harness espera EOF.
+    #[cfg(windows)]
+    super::guards::index::no_hereda_std();
     guarda("migracion", ev, en, || migra(en, ev), ());
     if ev.source == "compact" {
         // El contexto compactado ya no trae las reglas entregadas por disparador.
         borra_centinelas(en, h, &ev.session_id, regla_cuando::CENTINELA);
     }
+    // Un fichero: en el hilo principal, que no se pierde con el presupuesto.
     if activo(Guard::CapturaArranque, h, ev) {
         guarda(
-            Guard::CapturaArranque.nombre(),
+            "centinela-captura",
             ev,
             en,
-            || captura_arranque(ev, en),
+            || centinela_arranque(ev, en),
             (),
         );
     }
@@ -350,6 +421,69 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
     let mut fr = Fragmentos::default();
     // Avisos para el humano (`systemMessage`); en Codex además van al contexto.
     let mut visibles: Vec<String> = vec![];
+
+    // Lo que puede lanzar `git` corre a la vez, cada pieza en su hilo; el texto se compone
+    // después en el orden de siempre.
+    let reglas_rx = kb
+        .clone()
+        .filter(|_| activo(Guard::ReglasTestigo, h, ev) && !compact)
+        .map(|kb| {
+            lanza(en, ev, move |en, ev| {
+                guarda(
+                    Guard::ReglasTestigo.nombre(),
+                    ev,
+                    en,
+                    || Some(reglas_arranque(en, ev, &kb, hasta)),
+                    None,
+                )
+            })
+        });
+    let inyecta_rx = activo(Guard::ReglasInyecta, h, ev).then(|| {
+        // Inyecta también con compact: consume la marca si PostCompact la dejó antes.
+        if compact && marca_pendiente(en, ev) {
+            let _ = registra_marca(en, ev, "post-compact-consumed");
+        }
+        let kb = kb.clone();
+        lanza(en, ev, move |en, ev| {
+            guarda(
+                Guard::ReglasInyecta.nombre(),
+                ev,
+                en,
+                || kb.map(|kb| reglas_arranque(en, ev, &kb, hasta)),
+                None,
+            )
+        })
+    });
+    let gate_rx = kb
+        .clone()
+        .filter(|_| activo(Guard::RecallGatePendiente, h, ev) && !compact)
+        .map(|kb| {
+            lanza(en, ev, move |en, ev| {
+                let plazo = plazo_arranque(en, hasta);
+                guarda(
+                    Guard::RecallGatePendiente.nombre(),
+                    ev,
+                    en,
+                    || gate_pendiente(&kb, plazo, OsStr::new("git")),
+                    Ok(vec![]),
+                )
+            })
+        });
+    let ahora = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let apuntes_rx = activo(Guard::RecallContrato, h, ev).then(|| {
+        let kb = kb.clone();
+        lanza(en, ev, move |en, ev| {
+            guarda(
+                "apuntes",
+                ev,
+                en,
+                || Some(vista_arranque(en, ev, kb.as_deref(), ahora, hasta)),
+                None,
+            )
+        })
+    });
 
     if activo(Guard::RecallContrato, h, ev) {
         let (contrato, razones) = guarda(
@@ -391,55 +525,23 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
         );
         fr.avisos.extend(aviso);
     }
-    if activo(Guard::RecallGatePendiente, h, ev)
-        && !compact
-        && let Some(kb) = &kb
-    {
-        let plazo = Duration::from_secs(en.seams.git_timeout_s);
-        let r = guarda(
-            Guard::RecallGatePendiente.nombre(),
-            ev,
-            en,
-            || gate_pendiente(kb, plazo, OsStr::new("git")),
-            Ok(vec![]),
-        );
-        match r {
-            Ok(avisos) => fr.avisos.extend(avisos),
-            Err(GateFallo::Vencido) => registra(
-                en,
-                "gate-timeout",
-                ev,
-                &format!("deadline={}s", en.seams.git_timeout_s),
-            ),
-            Err(GateFallo::NoArranca(e)) => {
-                registra(en, "gate-git-no-arranca", ev, &format!("error={e:?}"))
-            }
+    // Las reglas primero: pesan más que el gate y los apuntes.
+    if let Some(rx) = reglas_rx {
+        let r = match recoge(rx, hasta, en, ev, "reglas") {
+            Some(r) => r.inspect(|r| anota_reglas_vencidas(en, ev, r, hasta)),
+            None => Some(vencidas(&cwd_de(ev))),
+        };
+        if let Some(r) = r {
+            anota_testigo(en, ev, &r);
+            visibles.extend(r.avisos);
         }
     }
-    if activo(Guard::ReglasTestigo, h, ev)
-        && let Some(kb) = &kb
-        && let Some(r) = guarda(
-            Guard::ReglasTestigo.nombre(),
-            ev,
-            en,
-            || reglas_testigo(en, kb, ev),
-            None,
-        )
-    {
-        visibles.extend(r.avisos);
-    }
-    if activo(Guard::ReglasInyecta, h, ev) {
-        // Inyecta también con compact: consume la marca si PostCompact la dejó antes.
-        if compact && marca_pendiente(en, ev) {
-            let _ = registra_marca(en, ev, "post-compact-consumed");
-        }
-        let (bloque, avisos) = guarda(
-            Guard::ReglasInyecta.nombre(),
-            ev,
-            en,
-            || reglas_inyecta(en, ev, kb.as_deref()),
-            (String::new(), vec![]),
-        );
+    if let Some(rx) = inyecta_rx {
+        let r = match recoge(rx, hasta, en, ev, "reglas") {
+            Some(r) => r.inspect(|r| anota_reglas_vencidas(en, ev, r, hasta)),
+            None => Some(vencidas(&cwd_de(ev))),
+        };
+        let (bloque, avisos) = r.map(|r| anota_inyeccion(en, ev, r)).unwrap_or_default();
         if bloque.is_empty() && fr.contrato == FALLBACK {
             visibles.push(
                 "⚠ sin reglas duras: contrato de memoria en modo fallback y ninguna regla resuelta"
@@ -449,18 +551,51 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
         fr.reglas = bloque;
         visibles.extend(avisos);
     }
+    if let Some(rx) = gate_rx {
+        match recoge(rx, hasta, en, ev, "gate") {
+            Some(Ok(avisos)) => fr.avisos.extend(avisos),
+            Some(Err(GateFallo::Vencido)) if Instant::now() >= hasta => {
+                arranque_vencido(en, ev, "gate")
+            }
+            Some(Err(GateFallo::Vencido)) => registra(
+                en,
+                "gate-timeout",
+                ev,
+                &format!("deadline={}s", en.seams.git_timeout_s),
+            ),
+            Some(Err(GateFallo::NoArranca(e))) => {
+                registra(en, "gate-git-no-arranca", ev, &format!("error={e:?}"))
+            }
+            None => {}
+        }
+    }
 
     if h == Harness::Codex {
         fr.avisos.extend(visibles.iter().cloned());
     }
-    if activo(Guard::RecallContrato, h, ev) {
-        fr.apuntes = guarda(
-            "apuntes",
-            ev,
-            en,
-            || apuntes_arranque(en, h, ev, compact, kb.as_deref()),
-            String::new(),
-        );
+    if let Some(rx) = apuntes_rx {
+        let vista = match recoge(rx, hasta, en, ev, "apuntes") {
+            Some(v) => {
+                if v.as_ref().is_some_and(|v| {
+                    v.razon.as_deref() == Some("timeout-git") && Instant::now() >= hasta
+                }) {
+                    arranque_vencido(en, ev, "apuntes");
+                }
+                v
+            }
+            // El libro de entregas es el denominador de `exo captura tasa`: también cuenta.
+            None => Some(vista_vencida(en, ev)),
+        };
+        // `None`: los apuntes entraron en pánico y no hay nada que anotar.
+        if let Some(vista) = vista {
+            fr.apuntes = guarda(
+                "entrega",
+                ev,
+                en,
+                || anota_entrega(en, h, ev, ahora, vista),
+                String::new(),
+            );
+        }
     }
     // Último, para que en Codex el mapa se ajuste a lo que queda antes del derrame (`SPILL_BYTES`).
     if uso.mapa
@@ -529,56 +664,99 @@ fn session_start(en: &Entorno, h: Harness, ev: &Evento, min: Option<&str>) -> St
             &format!("bytes={}", texto.len()),
         );
     }
+    // Al final: en Windows un `CreateProcess` atascado aquí retendría los `git` de las piezas.
+    if activo(Guard::CapturaArranque, h, ev) {
+        let hasta = hasta.max(Instant::now() + MINIMO_BARRIDO);
+        let rx = lanza(en, ev, |en, ev| {
+            guarda(
+                Guard::CapturaArranque.nombre(),
+                ev,
+                en,
+                || barre_si_hay(en, ev),
+                (),
+            )
+        });
+        recoge(rx, hasta, en, ev, "barrido");
+    }
     salida_contexto(h, ev, &texto, &visibles)
 }
 
-/// Vista de apuntes de sesiones previas para este arranque. Deja SIEMPRE una línea en el libro
-/// de entregas (es el denominador de `exo captura tasa`), entregue o no.
-fn apuntes_arranque(
+/// Vista sin apuntes por lo que el evento y la config ya dicen; `None` si toca entregarlos.
+fn vista_sin_entrega(en: &Entorno, ev: &Evento) -> Option<crate::apuntes::Vista> {
+    let razon = if ev.source == "compact" {
+        "compact"
+    } else if !crate::captura::ajustes(en).entrega {
+        "desactivada"
+    } else {
+        return None;
+    };
+    Some(crate::apuntes::Vista {
+        razon: Some(razon.into()),
+        ..Default::default()
+    })
+}
+
+/// Vista de apuntes de sesiones previas para este arranque, con el repo siempre resuelto.
+fn vista_arranque(
     en: &Entorno,
-    h: Harness,
     ev: &Evento,
-    compact: bool,
     kb: Option<&Path>,
-) -> String {
-    let ahora = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64);
+    ahora: i64,
+    hasta: Instant,
+) -> crate::apuntes::Vista {
     let cwd = cwd_de(ev);
     let plazo = Duration::from_secs(en.seams.git_timeout_s);
-    let vista = if compact {
-        crate::apuntes::Vista {
-            razon: Some("compact".into()),
-            ..Default::default()
-        }
-    } else if !crate::captura::ajustes(en).entrega {
-        crate::apuntes::Vista {
-            razon: Some("desactivada".into()),
-            ..Default::default()
-        }
-    } else {
-        crate::apuntes::para_sesion(
+    let mut vista = vista_sin_entrega(en, ev).unwrap_or_else(|| {
+        crate::apuntes::para_sesion_hasta(
             kb,
             &cwd,
             &ev.session_id,
             ahora,
             plazo,
+            Some(hasta),
             crate::captura::ajustes(en).entrega_cierre,
         )
-    };
+    });
+    if vista.repo.is_none() {
+        vista.repo = Some(repo_de_hasta(&cwd, plazo, Some(hasta)).nombre);
+    }
+    vista
+}
+
+/// Lo que se anota si los apuntes no llegan: sin lanzar procesos.
+fn vista_vencida(en: &Entorno, ev: &Evento) -> crate::apuntes::Vista {
+    let cwd = cwd_de(ev);
+    let mut vista = vista_sin_entrega(en, ev).unwrap_or_else(|| crate::apuntes::Vista {
+        razon: Some("vencido".into()),
+        ..Default::default()
+    });
+    vista.repo = repo_de_disco(&cwd)
+        .map(|r| r.nombre)
+        .or_else(|| cwd.file_name().map(|n| n.to_string_lossy().into_owned()));
+    vista
+}
+
+/// Deja SIEMPRE una línea en el libro de entregas, entregue o no, y devuelve el bloque.
+fn anota_entrega(
+    en: &Entorno,
+    h: Harness,
+    ev: &Evento,
+    ahora: i64,
+    vista: crate::apuntes::Vista,
+) -> String {
     crate::apuntes::anexa_entrega(
         en,
         &crate::apuntes::Entrega {
             ts: formatea_rfc3339_utc(ahora),
             harness: h.nombre().into(),
             session_id: ev.session_id.clone(),
-            repo: crate::captura::repo_de(&cwd, plazo).nombre,
+            repo: vista.repo.unwrap_or_default(),
             candidatas: vista.candidatas,
             entregadas: vista.entregadas,
             bytes: vista.bloque.len(),
             cierres_candidatos: vista.cierres_candidatos,
             cierres_admitidos: vista.cierres_admitidos,
-            razon: vista.razon.clone(),
+            razon: vista.razon,
         },
     );
     if !vista.bloque.is_empty() {
@@ -598,6 +776,10 @@ fn reglas_inyecta(en: &Entorno, ev: &Evento, kb: Option<&Path>) -> (String, Vec<
         return (String::new(), vec![]);
     };
     let r = resuelve_reglas(kb, &cwd_de(ev), plazo_git(en));
+    anota_inyeccion(en, ev, r)
+}
+
+fn anota_inyeccion(en: &Entorno, ev: &Evento, r: ResultadoReglas) -> (String, Vec<String>) {
     registra_skip(en, ev, &r);
     if !r.bloque.is_empty() {
         registra(

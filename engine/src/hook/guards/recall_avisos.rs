@@ -1,12 +1,14 @@
 //! Avisos de recall (superpowers duplicado, gate de /document pendiente) para
 //! el systemMessage de SessionStart. Port de `exo-recall.sh:186-290`.
 
+use crate::gitdisco::{self, Lectura};
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// Por qué el gate no pudo decidir. Son causas distintas: subir `EXO_GIT_TIMEOUT` arregla la
@@ -57,7 +59,19 @@ pub fn superpowers(home: &Path, proyecto: &Path) -> Option<String> {
 
 /// Corre `cmd` hasta `hasta`; al vencer lo mata y lo recoge (sin zombi) y
 /// devuelve `Ok(None)`. `Err` si no arranca. Solo captura stdout.
-pub fn corre_con_deadline(mut cmd: Command, hasta: Instant) -> std::io::Result<Option<Output>> {
+pub fn corre_con_deadline(cmd: Command, hasta: Instant) -> std::io::Result<Option<Output>> {
+    corre_cancelable(cmd, hasta, &AtomicBool::new(false))
+}
+
+/// `corre_con_deadline` que además mata al hijo (y devuelve `Ok(None)`) si se alza `cancelar`.
+fn corre_cancelable(
+    mut cmd: Command,
+    hasta: Instant,
+    cancelar: &AtomicBool,
+) -> std::io::Result<Option<Output>> {
+    if cancelar.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
     let mut hijo = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -82,8 +96,10 @@ pub fn corre_con_deadline(mut cmd: Command, hasta: Instant) -> std::io::Result<O
                     stderr: Vec::new(),
                 }));
             }
-            Ok(None) if Instant::now() < hasta => std::thread::sleep(Duration::from_millis(5)),
-            // Vencido (o try_wait roto): el lector no se une, porque un nieto
+            Ok(None) if Instant::now() < hasta && !cancelar.load(Ordering::Relaxed) => {
+                std::thread::sleep(Duration::from_millis(5))
+            }
+            // Vencido, cancelado (o try_wait roto): el lector no se une, porque un nieto
             // puede seguir sujetando el pipe; muere solo cuando éste cierre.
             _ => {
                 let _ = hijo.kill();
@@ -99,7 +115,8 @@ pub fn corre_con_deadline(mut cmd: Command, hasta: Instant) -> std::io::Result<O
 /// su Gate más reciente (en `distill/last..HEAD`; sin tag, últimos 7 días) es
 /// posterior al auto-distill más reciente que la toca (`--all`) o que la
 /// nombra en una línea `Nota: <ruta>`. Resuelta a mano si la nota existe y hoy
-/// pesa menos del 85 % del `limit=`. Los 3 `git` comparten un único `deadline`.
+/// pesa menos del 85 % del `limit=`. Los `git` comparten un único `deadline`; los dos `log`
+/// corren a la vez y el tag se lee del disco cuando se puede.
 /// git que sale con ≠ 0 ⇒ sin aviso; KB sin `.git` ⇒ nada.
 pub fn gate_pendiente(
     kb: &Path,
@@ -110,10 +127,12 @@ pub fn gate_pendiente(
         return Ok(vec![]);
     }
     let hasta = Instant::now() + deadline;
-    let corre = |args: &[&str]| -> Result<Option<String>, GateFallo> {
+    let cancelar = AtomicBool::new(false);
+    let nunca = AtomicBool::new(false);
+    let corre = |args: &[&str], cancelar: &AtomicBool| -> Result<Option<String>, GateFallo> {
         let mut c = Command::new(git);
         c.arg("-C").arg(kb).args(args);
-        let out = corre_con_deadline(c, hasta)
+        let out = corre_cancelable(c, hasta, cancelar)
             .map_err(|e| GateFallo::NoArranca(e.kind()))?
             .ok_or(GateFallo::Vencido)?;
         Ok(out
@@ -122,31 +141,56 @@ pub fn gate_pendiente(
             .then(|| String::from_utf8_lossy(&out.stdout).into_owned()))
     };
 
-    let con_tag = corre(&["rev-parse", "-q", "--verify", "refs/tags/distill/last"])?.is_some();
+    let tag = match gitdisco::lee(kb) {
+        Some(Lectura::Dentro(a)) => gitdisco::hay_ref(&a.comun, "refs/tags/distill/last"),
+        _ => None,
+    };
+    let con_tag = match tag {
+        Some(t) => t,
+        None => corre(
+            &["rev-parse", "-q", "--verify", "refs/tags/distill/last"],
+            &nunca,
+        )?
+        .is_some(),
+    };
     let rango = if con_tag {
         "refs/tags/distill/last..HEAD"
     } else {
         "--since=7.days"
     };
-    // Del más nuevo al más viejo: la primera aparición de cada ruta es la más reciente.
-    let Some(gates) = corre(&["log", rango, "--format=@@%ct%n%B"])? else {
+    let (gates, dist) = std::thread::scope(|s| {
+        // quotePath=false: sin él git escapa el em dash de las rutas en --name-only.
+        let dist = s.spawn(|| {
+            corre(
+                &[
+                    "-c",
+                    "core.quotePath=false",
+                    "log",
+                    "--all",
+                    "--fixed-strings",
+                    "--grep=docs(kb): auto-distill",
+                    "--format=@@%ct%n%B%n@@F",
+                    "--name-only",
+                ],
+                &cancelar,
+            )
+        });
+        // Del más nuevo al más viejo: la primera aparición de cada ruta es la más reciente.
+        let gates = corre(&["log", rango, "--format=@@%ct%n%B"], &nunca);
+        // Sin gates no hay nada que cruzar: no se espera al `--all`.
+        if !matches!(&gates, Ok(Some(g)) if !g.is_empty()) {
+            cancelar.store(true, Ordering::Relaxed);
+        }
+        let dist = dist.join().unwrap_or_else(|p| std::panic::resume_unwind(p));
+        (gates, dist)
+    });
+    let Some(gates) = gates? else {
         return Ok(vec![]);
     };
     if gates.is_empty() {
         return Ok(vec![]);
     }
-    // quotePath=false: sin él git escapa el em dash de las rutas en --name-only.
-    let Some(dist) = corre(&[
-        "-c",
-        "core.quotePath=false",
-        "log",
-        "--all",
-        "--fixed-strings",
-        "--grep=docs(kb): auto-distill",
-        "--format=@@%ct%n%B%n@@F",
-        "--name-only",
-    ])?
-    else {
+    let Some(dist) = dist? else {
         return Ok(vec![]);
     };
 
