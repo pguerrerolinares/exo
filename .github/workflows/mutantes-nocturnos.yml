@@ -51,6 +51,7 @@ jobs:
       # no es ancestro de HEAD el script cae a las últimas 25 h, y con una sin
       # cambios en engine/src (el tag recién cortado) sale verde sin lanzar cargo.
       - name: Comprobar la base pedida
+        id: base
         if: inputs.base != ''
         shell: bash
         env:
@@ -99,8 +100,9 @@ jobs:
           if-no-files-found: ignore
       # `job.status` y no el outcome del paso de mutar: un fallo anterior
       # (instalar cargo-mutants, la caché) también es una corrida sin mutar.
+      # Salvo una `base` mal puesta: eso lo ve quien la acaba de lanzar.
       - name: Avisar por issue (rojo abre o comenta; verde cierra)
-        if: always() && job.status != 'cancelled'
+        if: always() && job.status != 'cancelled' && steps.base.outcome != 'failure'
         shell: bash
         run: |
           set -euo pipefail
