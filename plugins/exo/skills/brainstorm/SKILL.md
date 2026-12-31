@@ -97,12 +97,9 @@ repreguntar. Cada tramo es breve; importa que sea exacta y corregible.
   demás no encajan. Antes de aprobar el diseño, escribe la línea `Simple:` (ver
   Principios): obligatoria en el mensaje de enfoques y, en la spec, dentro de
   la parte **Enfoques**. Es para el cómo; el qué (la intención) lo describe él
-  primero y sigue siendo suyo: esas preguntas llevan `[reserva: hecho-del-usuario]`
-  si casan el detector.
+  primero y sigue siendo suyo.
 - Presenta el diseño por secciones escaladas a su complejidad; valida cada
-  sección con el usuario antes de seguir a la siguiente (el cierre de esa
-  validación empieza por `[reserva: pedido]`: lo pide este skill, no el
-  hilo). Cubre: arquitectura,
+  sección con el usuario antes de seguir a la siguiente. Cubre: arquitectura,
   componentes, data flow, error handling, testing.
 - Cuando ver ayude más que leer (pantalla, página, disposición), esboza en
   texto unas líneas de lo que vería junto a la descripción.
@@ -128,9 +125,7 @@ ni instales dependencias de producto, hasta que el usuario apruebe el diseño y
 luego revise la spec escrita; y no escribas la spec sin haber puesto antes los
 enfoques en su propio mensaje. Aplica a TODO proyecto, sin importar cuán simple
 parezca — "demasiado simple para necesitar diseño" es la trampa más común: el
-diseño puede ser corto, pero se presenta y se aprueba siempre. Los cierres
-que piden esa aprobación (diseño, spec escrita) empiezan por
-`[reserva: pedido]`: es este gate quien pide la firma.
+diseño puede ser corto, pero se presenta y se aprueba siempre.
 
 Una respuesta aprueba la etapa que realmente se presentó: aprobar una idea o
 su alcance no aprueba artefactos que aún no existen; el visto bueno del
