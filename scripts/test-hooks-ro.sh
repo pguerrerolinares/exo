@@ -51,10 +51,6 @@ fi
 
 # Material de los payloads propios (payload_propio).
 for _ in {1..60}; do echo '{}'; done > "$T/largo.jsonl"
-cat > "$T/visto-bueno.jsonl" <<'EOF'
-{"type":"user","uuid":"h1","timestamp":"2026-10-10T10:00:00Z","message":{"role":"user","content":"haz la cosa"}}
-{"type":"assistant","uuid":"a1","timestamp":"2026-10-10T10:01:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Mi recomendación: aplicar el cambio en el módulo. ¿Te parece?"}]}}
-EOF
 cat > "$T/subagente.jsonl" <<'EOF'
 {"type":"user","message":{"role":"user","content":[{"tool_use_id":"t1","type":"tool_result","content":"Command running in background with ID: bviva0000. Output is being written to: /x/bviva0000.output. You will be notified when it completes.","is_error":false}]}}
 EOF
@@ -75,8 +71,6 @@ payload_propio() { # $1 comando
     */sdd-wake-guard.sh*) jq -cn --arg cwd "$T/sdd" '{cwd:$cwd, session_crons:[], background_tasks:[{id:"b1", type:"shell", status:"running"}]}' ;;
     # Transcript por encima del umbral: loguea el testigo y el recordatorio.
     */document-remind.sh*) jq -cn --arg tr "$T/largo.jsonl" '{transcript_path:$tr}' ;;
-    # Cierre que pide visto bueno sin haber delegado.
-    */delegar-decision.sh*) jq -cn --arg tr "$T/visto-bueno.jsonl" '{transcript_path:$tr}' ;;
     # Subagente con una tarea de fondo propia viva.
     */subagent-bg-guard.sh*) jq -cn --arg tr "$T/subagente.jsonl" '{agent_id:"a1", agent_transcript_path:$tr, background_tasks:[{id:"bviva0000", status:"running"}]}' ;;
     *) echo '{}' ;;

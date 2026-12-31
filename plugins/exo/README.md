@@ -44,7 +44,7 @@ Solo `document` y `distill` escriben en la KB; el resto no la tocan (`close` lo 
 - **`exo:consultor`** (`agents/consultor.md`): consultor de **solo lectura**
   (`disallowedTools: Edit, Write, NotebookEdit, Agent`) para decisiones de
   diseño. Su brief sale de `skills/brainstorm/consultor-brief.md`; lo usan
-  brainstorm, plan y el reflejo `delegar-decision`.
+  brainstorm y plan.
 
 ## Capa de reflejos
 
@@ -64,9 +64,8 @@ Invariantes:
   1×/sesión, umbral o match estricto) y sale con `exit 0` y sin salida ante
   cualquier duda (sin `jq`, transcript ilegible, subagente…).
 - **Bloquear solo en los hooks nombrados** (`exo hook` zero-residuo y secretos, `sdd-wake-guard`,
-  `delegar-decision`, `subagent-bg-guard`), y siempre con tope y escape: un
-  bloqueo por mensaje humano o por parada, o backoff tras denies repetidos,
-  más un escape declarado (`[reserva: …]`, `--no-verify`, `/tmp`,
+  `subagent-bg-guard`), y siempre con tope y escape: un bloqueo por parada, o
+  backoff tras denies repetidos, más un escape declarado (`--no-verify`, `/tmp`,
   `stop_hook_active`).
 - **El logging nunca rompe**: best-effort (`>> log 2>/dev/null || true`).
 
@@ -92,7 +91,6 @@ Tabla exacta al cableado vivo (una fila por comando de `hooks.json`):
 | exo-hook journal | `PostToolUse:Bash\|PowerShell\|Read\|Edit\|Write\|NotebookEdit` | `exo hook claude PostToolUse \|\| exit 0` | solo log | Anota cada tool_use en el journal de sesión que leen verify y search-first. `Read` entra solo para que search-first cuente una nota abierta bajo la KB. Guard **marca-kb**: si la sesión escribe en la KB a mano deja `kb-escrita.ok` junto al journal. |
 | exo-hook journal (fallo) | `PostToolUseFailure:Bash\|PowerShell\|Edit\|Write\|NotebookEdit` | `exo hook claude PostToolUseFailure \|\| exit 0` | solo log | Igual que el anterior para herramientas que fallan (el test rojo no cuenta como verde). |
 | sdd-wake-guard | `Stop` | `scripts/sdd-wake-guard.sh` | bloquea | Con un ledger SDD activo y tareas de fondo vivas sin cron, pide un `CronCreate` que siga `skills/orchestrate/despertar.md`. |
-| delegar-decision | `Stop` | `scripts/delegar-decision.sh` | bloquea | Bloquea el cierre del padre si cierra con propuesta + petición de visto bueno sin lanzar `Agent`/`Task`. El texto del bloqueo ofrece delegar o, en modo libre (`exo:factory`), decidir y dejar el `Ruling`. Escape `[reserva: externo\|irreversible\|re-scope\|hecho-del-usuario\|pedido]`; tope de un bloqueo por mensaje humano; requiere `python3`. |
 | subagent-bg-guard | `SubagentStop` | `scripts/subagent-bg-guard.sh` | bloquea | Bloquea una vez el cierre de un subagente con tareas de fondo propias vivas y pide `TaskStop` o esperar sobre el log. |
 
 Los guards de Bash y search-first viven en el engine (`exo hook claude`,

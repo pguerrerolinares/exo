@@ -75,10 +75,9 @@ aplica el controlador, no el ejecutor, que tiende a racionalizar contra ellos.
 
 ## Al humano, el dictamen
 
-El hook `delegar-decision` mecaniza esta regla; su descripción está en
-`plugins/exo/README.md`. El principio: **el humano recibe un dictamen
-razonado que firmar, no una lista de alternativas para elegir**. Una decisión
-de diseño se consulta antes de plantearla.
+**El humano recibe un dictamen razonado que firmar, no una lista de
+alternativas para elegir.** Una decisión de diseño se consulta antes de
+plantearla. Ningún hook vigila esta regla: la cumple el orquestador.
 
 Relacionadas: [[El padre coordina y valida; el ejecutor implementa|learnings/orquestador-limpio]],
 [[La claridad del encargo es el cuello de botella, no la capacidad del agente|learnings/el-brief-es-el-cuello-de-botella]].

@@ -42,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/pguerrerolinares/exo/main/install.s
 ```
 
 Requisitos: `git` y `jq`; `curl` y `sha256sum` (o `shasum`) para `install.sh`;
-`python3` para el reflejo `delegar-decision` (sin él se abstiene en silencio).
+`python3` para leer transcripts con `exo:audit` (ningún hook lo necesita).
 `jq` y bash los siguen necesitando los hooks que quedan como `.sh`; los guards
 que ya viven en `exo hook` no. El plugin 1.37.1 exige un engine ≥ 0.19.0. Ni
 Rust ni toolchain C. Detalle y camino desde
@@ -122,13 +122,13 @@ promesa**: nadie ha medido el retrieval de exo en otra lengua.
 `plugins/exo/` reúne catorce skills de proceso (brainstorm · factory · plan · orchestrate ·
 tdd · debug · verify · document · distill · sections · coordinate · audit · draft · close), dos agentes (`exo:executor`, que
 implementa tareas acotadas, y `exo:consultor`, de solo lectura, para decisiones
-de diseño) y una capa de reflejos: trece hooks (ocho scripts de shell y cinco
+de diseño) y una capa de reflejos: catorce hooks (siete scripts de shell y siete
 cableados de `exo hook`, el comando del engine) más un mod
 (`hooks/register.ts`) que entregan en el punto de acción el conocimiento
 procedural y las **reglas duras** (las del dueño, de `core/reglas-duras.md`, y
 las del repo, de su nota de proyecto; `exo rules` las resuelve y su `--check`
 las gatea en el pre-commit de la KB). Los reflejos se abstienen por defecto y
-solo bloquean en cuatro hooks, con tope y escape. La tabla de hooks, el canal
+solo bloquean en tres hooks, con tope y escape. La tabla de hooks, el canal
 de reglas y la atribución viven en
 [`plugins/exo/README.md`](plugins/exo/README.md).
 

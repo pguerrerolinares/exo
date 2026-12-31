@@ -102,10 +102,6 @@
             "type": "command",
             "command": "exo hook claude Stop || exit 0",
             "timeout": 5
-          },
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/delegar-decision.sh"
           }
         ]
       }
