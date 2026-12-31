@@ -293,6 +293,61 @@ fn lo_que_ejecuta_un_shell_entre_comillas_si_cuenta() {
 }
 
 #[test]
+fn hallazgos_de_la_revision() {
+    let commit = |cmd: &str| {
+        let m = Mundo::nuevo();
+        m.proyecto(&format!("- {COMMIT}\n  cuando: {CUANDO_COMMIT}\n"));
+        m.bash(cmd)
+    };
+    // Una continuación de línea no parte el comando.
+    assert!(deny(&commit("git -C . \\\n  commit -m y")).contains(COMMIT));
+    // Lo que ejecuta otro shell cuenta, con sus separadores.
+    assert!(deny(&commit("ssh host 'cd r && git commit -m x'")).contains(COMMIT));
+    assert!(deny(&commit("bash -c \"cd r; git commit -m x\"")).contains(COMMIT));
+    // Palabras de control delante del comando.
+    assert!(deny(&commit("if git commit -m x; then echo ok; fi")).contains(COMMIT));
+    // Una cita que nadie ejecuta no cuenta, aunque otra cita nombre un shell ni aunque haya
+    // texto suelto detrás.
+    for cmd in [
+        "gh issue create --title \"Fallo en bash\" --body \"git commit falla\"",
+        "gh issue create --title 'Fallo en bash' --body 'git commit falla'",
+        "echo \"x\" git commit",
+        "grep -rn \"foo\" git commit",
+    ] {
+        assert_eq!(commit(cmd), Value::Null, "{cmd}");
+    }
+}
+
+#[test]
+fn un_cuando_vacio_avisa_y_un_check_roto_con_disparador_tambien() {
+    let m = Mundo::nuevo();
+    m.proyecto("- Vacía.\n  cuando:\n  check: juicio\n- Con check roto.\n  check: no/existe.sh\n  cuando: agente\n");
+    let d = m.rules();
+    assert_eq!(textos(&d["rules"]), ["Vacía."]);
+    assert_eq!(d["invalid_triggers"][0]["rule"], "Vacía.", "{d}");
+    assert_eq!(d["ignored_lines"], json!([]), "{d}");
+    assert_eq!(d["missing_checks"][0]["check"], "no/existe.sh", "{d}");
+    assert_eq!(m.coverage()["totales"]["juicio"], 1);
+}
+
+#[test]
+fn codex_y_powershell_tambien_entregan() {
+    let m = Mundo::nuevo();
+    m.proyecto(&format!("- {COMMIT}\n  cuando: {CUANDO_COMMIT}\n"));
+    let ev = |sesion: &str, tool: &str| {
+        json!({
+            "session_id": sesion, "cwd": m.repo(),
+            "tool_name": tool, "tool_input": { "command": "git commit -m x" },
+        })
+        .to_string()
+    };
+    let o = m.exo(&["hook", "codex", "PreToolUse"], &ev("c1", "Bash"));
+    assert!(String::from_utf8_lossy(&o.stdout).contains(COMMIT));
+    let o = m.exo(&["hook", "claude", "PreToolUse"], &ev("p1", "PowerShell"));
+    assert!(String::from_utf8_lossy(&o.stdout).contains(COMMIT));
+}
+
+#[test]
 fn fichero_avisa_con_la_ruta_relativa_al_repo_y_nunca_deniega() {
     let m = Mundo::nuevo();
     m.proyecto("- Los componentes llevan test.\n  cuando: fichero ^src/.*\\.tsx$\n");

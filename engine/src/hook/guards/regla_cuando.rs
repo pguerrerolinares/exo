@@ -45,35 +45,29 @@ fn ruta_en_repo(ruta: &str, cwd: &Path) -> String {
     rel.to_string_lossy().replace('\\', "/")
 }
 
-/// Cada comando de la llamada como lo ve una regex de `cuando: shell`: sin el texto citado que
-/// no se ejecuta (solo Bash), sin asignaciones ni envoltorios (`sudo`, `env`…) delante y con
-/// los espacios colapsados. `^` es así el principio del comando. Lo que queda entre comillas es
-/// lo que alguien ejecuta (`bash -c "…"`): cuenta también como comando, igual que el interior
-/// de cada `$(…)`, que no parte el comando que la contiene. Si las comillas no
-/// cierran se usa el comando entero: ante la duda, se entrega de más.
+/// Palabras de control que `ENVOLTORIOS` no trae y tras las que viene un comando.
+const CONTROL: &[&str] = &["if", "while", "until"];
+
+/// Los comandos de la llamada tal como los ve una regex `shell`: partidos por separador, sin el
+/// texto entre comillas que nadie ejecuta, sin asignaciones, envoltorios ni palabras de control
+/// delante, y con los espacios colapsados. `^` es así el principio del comando. Una
+/// continuación de línea no parte el comando; lo que ejecuta otro shell (`bash -c "…"`) y el
+/// interior de cada `$(…)` son comandos más. Si las comillas no cierran se usa el comando
+/// entero: ante la duda, se entrega de más.
 fn comandos(cmd: &str, bash: bool) -> impl Iterator<Item = String> {
-    let texto = bash
-        .then(|| sin_citas(cmd))
-        .flatten()
-        .unwrap_or_else(|| cmd.to_string());
-    let normal = |seg: &str| {
-        seg.split_whitespace()
-            .filter(|t| !t.contains(CITADO))
-            .skip_while(|t| ASIGNACION.is_match(t) || ENVOLTORIOS.contains(t))
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    let textos = aplana(texto);
-    textos
+    let cmd = cmd.replace("\\\n", " ");
+    let texto = bash.then(|| sin_citas(&cmd)).flatten().unwrap_or(cmd);
+    aplana(texto)
         .iter()
         .flat_map(|t| SEPARADORES.split(t))
-        .flat_map(|seg| {
-            let tras_comilla = seg
-                .match_indices(['"', '\''])
-                .map(|(i, _)| normal(seg[i + 1..].trim_matches(['"', '\''])));
-            std::iter::once(normal(seg))
-                .chain(tras_comilla)
+        .map(|seg| {
+            seg.split_whitespace()
+                .filter(|t| !t.contains(CITADO))
+                .skip_while(|t| {
+                    ASIGNACION.is_match(t) || ENVOLTORIOS.contains(t) || CONTROL.contains(t)
+                })
                 .collect::<Vec<_>>()
+                .join(" ")
         })
         .filter(|c| !c.is_empty())
         .collect::<Vec<_>>()

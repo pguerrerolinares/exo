@@ -38,6 +38,29 @@ fn ejecuta(linea: &[char]) -> bool {
         .any(|t| EJECUTAN.contains(&t.rsplit('/').next().unwrap_or(t)))
 }
 
+/// Como `ejecuta`, pero sin mirar dentro de las citas de la línea: en un título que nombra
+/// `bash` nadie ejecuta nada.
+fn ejecuta_fuera_de_citas(linea: &[char]) -> bool {
+    let mut abierta = None;
+    let fuera: Vec<char> = linea
+        .iter()
+        .map(|&c| match abierta {
+            Some(q) => {
+                if c == q {
+                    abierta = None;
+                }
+                ' '
+            }
+            None if c == '"' || c == '\'' => {
+                abierta = Some(c);
+                ' '
+            }
+            None => c,
+        })
+        .collect();
+    ejecuta(&fuera)
+}
+
 fn cita(c: char) -> char {
     if ";|&\n()`$".contains(c) { CITADO } else { c }
 }
@@ -69,8 +92,9 @@ pub fn sin_texto_literal(cmd: &str) -> Option<String> {
 }
 
 /// Como `sin_texto_literal`, pero el texto citado que no se ejecuta desaparece (quedan sus
-/// comillas): lo que queda son los comandos y sus argumentos sin citar. Para quien casa una
-/// regex contra el comando y no quiere que salte por un mensaje de commit o un `echo`.
+/// comillas) y el que sí se ejecuta (`bash -c "…"`) queda en líneas propias, sin comillas: lo
+/// que queda son los comandos y sus argumentos sin citar. Para quien casa una regex contra
+/// cada comando y no quiere que salte por un mensaje de commit o un `echo`.
 pub fn sin_citas(cmd: &str) -> Option<String> {
     let s: Vec<char> = cmd.chars().collect();
     limpia(&s, Ctx::Codigo, true)
@@ -119,7 +143,7 @@ fn limpia(s: &[char], base: Ctx, omite: bool) -> Option<String> {
                     pila.pop();
                 }
                 if ejecuta {
-                    out.push(c);
+                    out.push(if omite && c == '"' { '\n' } else { c });
                 } else if !omite || c == '"' {
                     out.push(cita(c));
                 }
@@ -143,14 +167,27 @@ fn limpia(s: &[char], base: Ctx, omite: bool) -> Option<String> {
                     j += if escapes && s[j] == '\\' { 2 } else { 1 };
                 }
                 let dentro = &s[i + 1..j];
-                out.push(c);
-                if ejecuta(&s[orden..i]) {
+                if omite && ejecuta_fuera_de_citas(&s[orden..i]) {
+                    out.push('\n');
                     out.extend(dentro);
-                } else if !omite {
-                    out.extend(dentro.iter().map(|c| cita(*c)));
+                    out.push('\n');
+                } else {
+                    out.push(c);
+                    if !omite && ejecuta(&s[orden..i]) {
+                        out.extend(dentro);
+                    } else if !omite {
+                        out.extend(dentro.iter().map(|c| cita(*c)));
+                    }
+                    out.push(c);
                 }
-                out.push(c);
                 i = j + 1;
+                continue;
+            }
+            '"' if omite => {
+                let ejecuta = ejecuta_fuera_de_citas(&s[orden..i]);
+                pila.push(Ctx::Dobles { ejecuta });
+                out.push(if ejecuta { '\n' } else { c });
+                i += 1;
                 continue;
             }
             '"' => pila.push(Ctx::Dobles {

@@ -264,6 +264,7 @@ pub fn lee_disparador(valor: &str) -> std::result::Result<Disparador, String> {
         "fichero" => regex(Disparador::Fichero),
         "agente" if resto.is_empty() => Ok(Disparador::Agente),
         "agente" => Err("`agente` no lleva nada detrás".into()),
+        "" => Err("está vacío (shell, fichero o agente)".into()),
         _ => Err(format!(
             "clase «{clase}» desconocida (shell, fichero o agente)"
         )),
@@ -389,9 +390,11 @@ fn lee_seccion(contenido: &str) -> Option<(Vec<Regla>, Vec<String>)> {
                 .then(|| l.trim().strip_prefix(clave))
                 .flatten()
                 .map(str::trim)
-                .filter(|v| !v.is_empty())
         };
-        match (sub("check:"), sub("cuando:"), reglas.last_mut()) {
+        // Un `cuando:` vacío es un disparador que no vale (se avisa); un `check:` vacío, una
+        // línea ignorada como hasta ahora.
+        let check = sub("check:").filter(|v| !v.is_empty());
+        match (check, sub("cuando:"), reglas.last_mut()) {
             (Some(v), _, Some(r)) if abierta && !con_check => {
                 con_check = true;
                 if es_juicio(v) {
@@ -547,15 +550,19 @@ fn resuelve_proyecto(
     if reglas.is_empty() {
         return sin(skip(Some(repo), Razon::SeccionVacia, vec![]));
     }
+    // Las reglas con disparador también se entregan: su `check:` roto se avisa igual.
+    let (con, bloque): (Vec<_>, Vec<_>) = reglas.iter().partition(|r| r.con_disparador());
+    let punteros = bloque
+        .into_iter()
+        .take(CAP)
+        .chain(con)
+        .filter(|r| r.estado() == Check::Puntero)
+        .filter_map(|r| Some((r.texto.clone(), r.ruta_comprobable()?.to_string())))
+        .collect();
     let mut reparto = reparte(reglas, Ambito::Project);
     let mut reglas = std::mem::take(&mut reparto.bloque);
     let cortadas = reglas.len().saturating_sub(CAP);
     reglas.truncate(CAP);
-    let punteros = reglas
-        .iter()
-        .filter(|r| r.estado() == Check::Puntero)
-        .filter_map(|r| Some((r.texto.clone(), r.ruta_comprobable()?.to_string())))
-        .collect();
     let rules = reglas.into_iter().map(|r| r.texto).collect();
     Ok((
         Resultado::Ok {

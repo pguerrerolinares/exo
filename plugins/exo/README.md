@@ -161,15 +161,20 @@ primera vez que una llamada casa con su disparador en esa sesión y agente:
 ```
 - Los mensajes de commit acaban con «Visto: …».
   check: juicio
-  cuando: shell ^git\b.*\bcommit\b
+  cuando: shell ^git\b.* commit( |$)
 ```
 
 - `cuando: shell <regex>`: se compara con cada comando de la llamada (partida
   en `;`, `&&`, `|`…), ya sin el texto entre comillas que no se ejecuta, sin
-  asignaciones ni `sudo`/`env` delante y con los espacios colapsados; `^` es
-  el principio del comando. No ve los argumentos entre comillas (una URL
-  citada no casa). Deniega la llamada una vez con la regla, para que llegue
-  antes de ejecutarla.
+  asignaciones ni `sudo`/`env`/`if` delante y con los espacios colapsados; `^`
+  es el principio del comando. Lo que ejecuta otro shell (`bash -c "…"`,
+  `ssh host '…'`) y el interior de `$(…)` son comandos más. No ve los
+  argumentos entre comillas (una URL citada no casa), ni salta un envoltorio
+  con opciones (`timeout 60 git …`, `sudo -u x git …`) o una ruta delante
+  (`/usr/bin/git`): si los usas, escríbelo en la regex. Deniega la llamada una
+  vez con la regla, para que llegue antes de ejecutarla; no depende de
+  `[uso] bloqueo`. Una regex suelta (`\bcommit\b` casa con `git help commit`)
+  gasta la entrega antes de tiempo.
 - `cuando: fichero <regex>`: sobre la ruta que edita `Edit`/`Write`/
   `NotebookEdit`, relativa a la raíz de su repo. Avisa junto al resultado de
   la edición; nunca la deniega.
@@ -183,8 +188,9 @@ no llega: mira sus disparos antes de fiarte. Pon `check:` antes que `cuando:`
 y no pases de 10 reglas en total mientras alguna máquina que use la KB tenga
 un engine anterior a 0.26: ese engine no conoce `cuando:`, sigue entregando la
 regla al arranque y la cuenta para el máximo.
-`scripts/cobertura-reglas.sh` suma a ese informe los repos con sesiones
-donde `exo rules` no entregó nada.
+
+`scripts/cobertura-reglas.sh` suma al informe de `exo rules --coverage` los
+repos con sesiones donde `exo rules` no entregó nada.
 
 **Cuentas Team/Enterprise**: el guard integrado `cc-plugin-sec-default`
 intercepta `prompt.compose` antes que el mod y Claude Code avisa en cada turno
