@@ -576,7 +576,6 @@ fn apuntes_arranque(
             candidatas: vista.candidatas,
             entregadas: vista.entregadas,
             bytes: vista.bloque.len(),
-            ficheros: vista.ficheros.clone(),
             cierres_candidatos: vista.cierres_candidatos,
             cierres_admitidos: vista.cierres_admitidos,
             razon: vista.razon.clone(),

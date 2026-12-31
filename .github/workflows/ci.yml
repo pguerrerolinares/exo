@@ -165,7 +165,7 @@ jobs:
       - name: upstream-sync — el eval puntúa aplica y parcial como una clase
         if: always()
         run: bash scripts/test-upstream-score.sh
-      - name: mutantes nocturnos — la base y el veredicto son falsables
+      - name: mutantes — la base y el veredicto son falsables
         if: always()
         run: bash scripts/test-mutantes-nocturnos.sh
       # Stdlib pura, sin red ni claves (los tests de red del juez están
