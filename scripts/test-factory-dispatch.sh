@@ -24,7 +24,8 @@ case "$1 $2" in
   "issue view") [ -s "$F/comentarios.json" ] || exit 1; cat "$F/comentarios.json" ;;
   "issue comment") [ ! -e "$F/comentar-roto" ] || exit 1; [ ! -e "$F/comentar-lento" ] || { touch "$F/comentando"; sleep 1; }; while [ $# -gt 1 ]; do [ "$1" != --body-file ] || cat "$2" > "$F/comentario.md"; shift; done ;;
   # editar-roto: falla la edición que case con lo que lleve dentro; vacío, todas.
-  "issue edit") [ ! -e "$F/editar-roto" ] || ! grep -qE -- "$(cat "$F/editar-roto")" <<<"$*" || exit 1 ;;
+  "issue edit") [ ! -e "$F/devolver-lento" ] || [[ "$*" != *"--add-label factory:ready"* ]] || { touch "$F/devolviendo"; sleep 1; echo si > "$F/devuelta"; }
+    [ ! -e "$F/editar-roto" ] || ! grep -qE -- "$(cat "$F/editar-roto")" <<<"$*" || exit 1 ;;
   # una-vez: falla la primera y ya no.
   "pr create") [ ! -e "$F/pr-roto" ] || { [ ! -e "$F/una-vez" ] || rm "$F/pr-roto"; exit 1; }
     c=("$@"); for i in "${!c[@]}"; do [ "${c[$i]}" != --body-file ] || [ -s "${c[$((i+1))]}" ] || exit 1; done
@@ -530,7 +531,7 @@ ok "y la que falló sigue en la cola" "$rc-$(subida 1)" 0-si
 caso reservar-turnos '[]' "$(issue 1 yo bien factory:ready)" "$(issue 2 yo bien factory:ready)"; mkdir -p "$C/estado/reservas"
 ahora="$(date +%s)"; printf '%s\n' "1 $((ahora - 60))" "2 $((ahora - 600))" > "$C/estado/reservas/yo-r"; corre --dry-run; tiene "entre dos que fallaron, la que lleva más esperando" "$C/err" "elegida la #2"
 printf '%s\n' "1 $((ahora - 90000))" > "$C/estado/reservas/yo-r"; corre --dry-run; tiene "un fallo de ayer ya no la retrasa" "$C/err" "elegida la #1"
-echo "ba{sura" > "$C/estado/reservas/yo-r"; corre --dry-run; tiene "un registro ilegible no para la cola" "$C/err" "elegida la #1"
+printf '%s\n' "ba{sura" "1 x" "1 $ahora" > "$C/estado/reservas/yo-r"; corre --dry-run; tiene "una línea ilegible ni para la cola ni borra las demás" "$C/err" "elegida la #2"
 # gh añade y quita etiquetas en llamadas distintas: a medias, la issue no puede quedarse sin ninguna de las dos.
 caso reservar-medias '[]' "$(issue 1 yo bien factory:ready)"; echo 'remove-label factory:ready' > "$C/editar-roto"; corre
 ok "a medias también sale 2" "$rc-$(con_corrida resultado.json)" 2-0; tail -n2 "$C/gh.log" | paste -sd'|' > "$C/ultimas"
@@ -565,6 +566,21 @@ caso ctrl-c '[]' "$(issue 1 yo bien factory:ready)"; echo "issue list" > "$C/col
 set -m; FACTORY_NET_TIMEOUT=2s bash "$D" yo/r > "$C/out" 2> "$C/err" & dp=$!; set +m
 for _ in $(seq 50); do grep -q "^issue list" "$C/gh.log" && break; sleep 0.1; done
 kill -INT -- "-$dp"; wait "$dp" 2>/dev/null; ok "Ctrl-C mientras elige: sale 130" "$?" 130
+
+# Donde el script ignora las señales, un Ctrl-C (que llega al grupo entero) tampoco mata a su gh.
+caso ctrl-c-dos-veces '[]' "$(issue 1 yo lento factory:ready)"; touch "$C/devolver-lento"
+set -m; bash "$D" yo/r > "$C/out" 2> "$C/err" & dp=$!; set +m
+for _ in $(seq 100); do [ -s "$(echo "$C"/estado/runs/*/agente.pid)" ] && break; sleep 0.1; done; kill -INT -- "-$dp"
+for _ in $(seq 100); do [ -e "$C/devolviendo" ] && break; sleep 0.1; done; kill -INT -- "-$dp"; wait "$dp" 2>/dev/null
+ok "un segundo Ctrl-C mientras devuelve la issue no le quita la firma" "$?-$(cat "$C/devuelta" 2>/dev/null)-$(grep -c -- '--add-label factory:ready' "$C/gh.log")" 130-si-1
+caso ctrl-c-publicando '[]' "$(issue 1 yo bien factory:ready)"; touch "$C/pr-lento"
+set -m; bash "$D" yo/r > "$C/out" 2> "$C/err" & dp=$!; set +m
+for _ in $(seq 100); do [ -e "$C/creando" ] && break; sleep 0.1; done
+kill -INT -- "-$dp"; wait "$dp" 2>/dev/null; ok "Ctrl-C al publicar no corta el gh en marcha" "$?-$(creados)" 0-1
+FACTORY_RETRY_WAIT=10s corre; ok "una espera que no es un número se rechaza al empezar" "$rc" 2
+# Con el tope lleno, un juego empezado sigue aunque su reserva fallara y haya otra firmada delante.
+caso tope-y-reserva "$(borrador 21 1 1-opt-a | jq -sc .)" "$(issue 1 yo bien factory:options)" "$(issue 2 yo bien factory:ready)"; plan 1 a b; echo '{"estado":"pr"}' > "$(O)/a.json"
+mkdir -p "$C/estado/reservas"; echo "1 $(date +%s)" > "$C/estado/reservas/yo-r"; FACTORY_WIP=1 corre --dry-run; tiene "el tope no para un juego empezado que no se pudo reservar" "$C/err" "elegida la #1, opción b"
 
 # El registro con el que `factory estado` cuenta los PR mergeados sin tocar.
 caso registro '[]' "$(issue 1 yo bien factory:ready)"; corre

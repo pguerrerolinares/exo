@@ -8,12 +8,14 @@
 # Salida: 0 al día · 2 si no pudo.
 set -uo pipefail
 [ $# -eq 3 ] || { echo "uso: factory-espejo.sh <url> <espejo> <rama principal>" >&2; exit 2; }
+# El límite va aquí y no en quien llama: matar este script dejaría vivo a su git, con la salida de quien espera.
+red() { timeout --foreground --kill-after=10s "${FACTORY_NET_TIMEOUT:-10m}" git "$@" >&2; }
 URL="$1" ESPEJO="$2" BASE="$3"
 if [ -d "$ESPEJO" ]; then
-  git -C "$ESPEJO" fetch -q --prune origin '+refs/heads/*:refs/remotes/origin/*' || exit 2
+  red -C "$ESPEJO" fetch -q --prune origin '+refs/heads/*:refs/remotes/origin/*' || exit 2
 else
   if ! { git init -q --bare "$ESPEJO" && git -C "$ESPEJO" remote add origin "$URL" \
-    && git -C "$ESPEJO" fetch -q origin '+refs/heads/*:refs/remotes/origin/*'; }; then
+    && red -C "$ESPEJO" fetch -q origin '+refs/heads/*:refs/remotes/origin/*'; }; then
     rm -rf "$ESPEJO"; exit 2
   fi
 fi

@@ -163,7 +163,7 @@ espejo() {
   if [ "${2:-}" = al-dia ] || ! git -C "$e" rev-parse --verify -q HEAD >/dev/null 2>&1; then
     base="$(gh repo view "$repo" --json defaultBranchRef --jq .defaultBranchRef.name)" && [ -n "$base" ] || return 1
     mkdir -p "$(dirname "$e")" \
-      && limite "$RAIZ/scripts/factory-espejo.sh" "${FACTORY_REMOTE_BASE:-https://github.com}/$repo.git" "$e" "$base" || return 1
+      && "$RAIZ/scripts/factory-espejo.sh" "${FACTORY_REMOTE_BASE:-https://github.com}/$repo.git" "$e" "$base" 9>&- || return 1
   fi
   printf '%s\n' "$e"
 }
@@ -377,9 +377,9 @@ historial() { # historial <repo>
   local repo="$1" e="" n est head sha total=0 tal=0 retocados=0 cerrados=0 aparte=0
   find "$ESTADO/runs" -mindepth 2 -maxdepth 2 -name pr.json -exec cat {} + \
     | jq -Rn '[inputs | fromjson? | select(.url? and .sha?) | {key: .url, value: .sha}] | from_entries' > "$TMP/entregas.json"
-  if ! gh pr list -R "$repo" --state all -L 200 --json number,state,headRefName,headRefOid,url,isCrossRepository > "$TMP/todos.json" 2>/dev/null \
+  if ! gh pr list -R "$repo" --state all -L 200 --json number,state,closedAt,headRefName,headRefOid,url,isCrossRepository > "$TMP/todos.json" 2>/dev/null \
     || ! jq -r --slurpfile e "$TMP/entregas.json" '[.[] | select((.isCrossRepository | not) and .state != "OPEN" and (.headRefName | test("^factory/issue-[0-9]+$")))]
-        | sort_by(-.number)[:20][] | "\(.number) \(.state) \(.headRefOid) \($e[0][.url] // "-")"' "$TMP/todos.json" > "$TMP/decididos"; then
+        | sort_by(.closedAt, .number) | reverse | .[:20][] | "\(.number) \(.state) \(.headRefOid) \($e[0][.url] // "-")"' "$TMP/todos.json" > "$TMP/decididos"; then
     echo "ÚLTIMOS PR DECIDIDOS: gh no pudo leerlos"; return 0
   fi
   while read -r n est head sha; do

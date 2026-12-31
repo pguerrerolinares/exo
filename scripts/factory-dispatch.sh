@@ -106,6 +106,7 @@ URL="${FACTORY_REMOTE_BASE:-https://github.com}/$REPO.git"
 ESPEJO="$ESTADO/$REPO.git"
 ADB_PUERTO="${FACTORY_ADB_PORT:-5137}"
 [[ "$ADB_PUERTO" =~ ^[1-9][0-9]{3,4}$ ]] && [ "$ADB_PUERTO" -ne 5037 ] && [ "$ADB_PUERTO" -le 65535 ] || fin "FACTORY_ADB_PORT pide un puerto que no sea el 5037"
+[[ "${FACTORY_RETRY_WAIT:-10}" =~ ^(0|[1-9][0-9]*)$ ]] || fin "FACTORY_RETRY_WAIT pide segundos enteros"
 MARCA='<!-- exo-factory -->' # primera línea de todo comentario de la fábrica: sale con la cuenta del dueño
 # Ensayo y real no comparten estado: lo que anota un ensayo («PRs» que no existen) no puede llegar a una corrida real.
 # Y un ensayo no coge de la cola: la etiqueta no cambia en GitHub y reconstruiría la misma issue en cada arranque.
@@ -117,8 +118,13 @@ if [ "${FACTORY_SIN_PUBLICAR:-}" = 1 ]; then
 elif [ -e "$ESTADO/ENSAYO" ]; then fin "$ESTADO es de un ensayo (FACTORY_SIN_PUBLICAR=1): usa otro FACTORY_STATE o bórralo"; fi
 mkdir -p "$ESTADO/$OWNER" "$ESTADO/runs" || fin "no puedo escribir en $ESTADO"
 # Una llamada de red colgada pararía la cola. --foreground para que Ctrl-C le siga llegando; sin
-# el fd 9, porque al vencer solo muere la orden y un nieto suyo se quedaría con el lock.
-limite() { timeout --foreground --kill-after=10s "${FACTORY_NET_TIMEOUT:-10m}" "$@" 9>&-; }
+# el fd 9, porque al vencer solo muere la orden y un nieto suyo se quedaría con el lock. Donde el
+# script ignora las señales, sin --foreground: `timeout` no hereda ese «ignorar» y Ctrl-C mataría a gh.
+limite() {
+  local f=(--foreground)
+  [ "$(trap -p INT)" != "trap -- '' SIGINT" ] || f=()
+  timeout "${f[@]}" --kill-after=10s "${FACTORY_NET_TIMEOUT:-10m}" "$@" 9>&-
+}
 # Ensayo (FACTORY_SIN_PUBLICAR=1): de gh solo pasan las lecturas; lo demás se apunta y no se hace.
 NO_HECHO="$ESTADO/gh-no-hecho.log"
 gh() {
@@ -259,7 +265,7 @@ en_cola="$(jq '[.[] | select(.isCrossRepository | not) | .headRefName | select(s
 
 # Una issue que no se pudo reservar va la última durante 6 h: elegida siempre la primera, taparía a las de detrás.
 RESERVAS="$ESTADO/reservas/${REPO//\//-}" # una línea «issue epoch» por fallo
-FALLOS="$(jq -Rn '[inputs | split(" ") | {key: .[0], value: (.[1] | tonumber)} | select(.value > now - 21600)] | from_entries' "$RESERVAS" 2>/dev/null)" || FALLOS='{}'
+FALLOS="$(jq -Rn '[inputs | split(" ") | {key: .[0], value: (.[1] | tonumber?)} | select(.value > now - 21600)] | from_entries' "$RESERVAS" 2>/dev/null)" || FALLOS='{}'
 ELEGIDA="$(jq -c --arg o "$OWNER" --arg n "$ISSUE" --argjson prs "$PRS" --argjson opc "$OPC" --argjson fallos "$FALLOS" '
   ([$prs[] | .closingIssuesReferences[]?.number]
    + [$prs[] | .headRefName | capture("^factory/issue-(?<n>[0-9]+)$")? | .n | tonumber]) as $con_pr
@@ -287,9 +293,10 @@ ELEGIDA="$(jq -c --arg o "$OWNER" --arg n "$ISSUE" --argjson prs "$PRS" --argjso
 jq -r '.[] | select(.pega) | "salto la #\(.number): \(.pega)"' <<<"$ELEGIDA" | while IFS= read -r l; do di "$l"; done
 # Lanzada con --issue y con el juego ya entero no es un error de uso: no queda nada que lanzar.
 CONSTRUIDAS="$(jq -r --arg n "$ISSUE" 'any(.[]; (.number | tostring) == $n and ((.pega // "") | startswith("sus opciones ya están construidas")))' <<<"$ELEGIDA")"
-ELEGIDA="$(jq -c '[.[] | select(.pega | not)][0] // empty' <<<"$ELEGIDA")"
 # Seguir un juego empezado no espera al tope: sus borradores ya ocupan el hueco.
-[ "$en_cola" -lt "$WIP" ] || [ "$(jq -r '.empezada' <<<"${ELEGIDA:-null}")" = true ] \
+LLENO=false; [ "$en_cola" -lt "$WIP" ] || LLENO=true
+ELEGIDA="$(jq -c --argjson lleno "$LLENO" '[.[] | select((.pega | not) and (.empezada or ($lleno | not)))][0] // empty' <<<"$ELEGIDA")"
+[ "$LLENO" = false ] || [ -n "$ELEGIDA" ] \
   || fin "ya hay $en_cola issues con PRs de la fábrica sin mergear (límite $WIP): revísalos primero" 4
 if [ -z "$ELEGIDA" ]; then
   [ "$CONSTRUIDAS" != true ] || fin "la #$ISSUE no tiene nada que lanzar" 4
@@ -313,7 +320,7 @@ COMENTARIOS="$(gh issue view "$N" -R "$REPO" --json comments | jq -r --arg o "$O
 # Dos repos: el espejo (solo este script; desde ahí se sube) y el clon del
 # agente. Así un hook o una config que deje el agente nunca corre con credenciales.
 BASE="$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)" && [ -n "$BASE" ] || fin "no sé cuál es la rama principal"
-limite "$(dirname "$0")/factory-espejo.sh" "$URL" "$ESPEJO" "$BASE" || fin "no pude clonar o actualizar $REPO"
+"$(dirname "$0")/factory-espejo.sh" "$URL" "$ESPEJO" "$BASE" 9>&- || fin "no pude clonar o actualizar $REPO"
 BASE_SHA="$(git -C "$ESPEJO" rev-parse --verify -q "refs/remotes/origin/$BASE")" || fin "no existe origin/$BASE"
 RAMA="factory/issue-$N${OPT:+-opt-$OPT}"
 # Una opción a medio publicar no se construye otra vez: o su borrador está abierto y solo faltó anotarlo (la corrida murió
@@ -420,8 +427,8 @@ devolver() { # devolver <motivo> <salida>: la issue queda como estaba y sin come
   local queda="la issue vuelve a como estaba"
   HECHO=1
   # Primero ready: si solo entra esa, el arranque siguiente la coge. Al revés se perdería la firma sin verse.
-  { [ "$FIRMADA" != true ] || gh issue edit "$N" -R "$REPO" --add-label factory:ready >/dev/null; } \
-    && gh issue edit "$N" -R "$REPO" --remove-label factory:running >/dev/null \
+  { [ "$FIRMADA" != true ] || reintenta gh issue edit "$N" -R "$REPO" --add-label factory:ready >/dev/null; } \
+    && reintenta gh issue edit "$N" -R "$REPO" --remove-label factory:running >/dev/null \
     || queda="no pude devolverla: si sigue en factory:running sin factory:ready, quítale la etiqueta a mano"
   rm -rf "$RUN/src" "$RUN/tmp" # se repite desde cero, y cada clon son cientos de MB
   di "$1 (#$N); $queda (detalle en $RUN)"
@@ -608,7 +615,7 @@ PR="${PR##*$'\n'}" # un intento fallido pudo imprimir la suya
 [ -n "$PR" ] || PR="sin publicar: refs/opciones/${RAMA#factory/} en el espejo"
 [ -z "$OPT" ] || anotar pr "$PR" || di "el PR está abierto, pero no pude anotar la opción en $OPC_DIR"
 HECHO=1
-gh issue edit "$N" -R "$REPO" --remove-label factory:running >/dev/null || di "no pude quitar factory:running de la #$N"
+reintenta gh issue edit "$N" -R "$REPO" --remove-label factory:running >/dev/null || di "no pude quitar factory:running de la #$N"
 # El clon (cientos de MB con su venv) ya está en GitHub; el resto se queda como registro.
 rm -rf "$RUN/src" "$RUN/tmp"
 # SECONDS y no duration_ms: ese campo solo cuenta el último tramo si hubo subagentes.

@@ -345,6 +345,14 @@ pon r "$(issue 2 yo "modo: bien" factory:ready)"; f tick; ok "una corrida real n
 caso ensayo-en-real r; pon r "$(issue 2 yo "modo: bien" factory:ready)"; sin_triaje r; f tick
 FACTORY_SIN_PUBLICAR=1 f firmar yo/r 2; ok "un ensayo no entra en un estado real" "$rc-$([ -e "$C/estado/ENSAYO" ] || echo no)-$([ -e "$C/estado/gh-no-hecho.log" ] || echo no)" 2-no-no
 
+# Un remoto que acepta y no contesta no deja al triaje esperando con el lock.
+caso mudo r; pon r "$(issue 1 yo "clase: apta" -)"
+python3 -c 'import socket,time; s=socket.socket(); s.bind(("127.0.0.1",0)); s.listen(); print(s.getsockname()[1],flush=True); time.sleep(60)' > "$C/puerto" & mudo=$!
+for _ in $(seq 50); do [ -s "$C/puerto" ] && break; sleep 0.1; done
+t0=$SECONDS; FACTORY_REMOTE_BASE="http://127.0.0.1:$(cat "$C/puerto")" FACTORY_NET_TIMEOUT=1s timeout 12 bash "$EXO/scripts/factory" triar yo/r > "$C/out" 2> "$C/err"; rc=$?
+ok "un remoto mudo no se queda con el triaje ni con el lock" "$rc-$([ $((SECONDS - t0)) -lt 10 ] && echo si)-$(flock -n "$C/estado/lock" true && echo libre)" 2-si-libre
+kill "$mudo"; wait "$mudo" 2>/dev/null
+
 # ── Cuántos PR de la fábrica se mergearon sin tocar ──
 caso historial r; sin_triaje r; f estado # con el espejo ya hecho: lo que pase después le falta
 rama() { g checkout -q -b "factory/issue-$1" "${2:-main}"; echo "$1" > "$C/semilla-r/f$1"; g add -A; g commit -qm "c$1"; g push -q "$C/remoto/yo/r.git" "factory/issue-$1"; }
@@ -370,8 +378,8 @@ mkdir -p "$C/estado/runs/yo-r-90-20260101-000001"; echo '{"url":' > "$C/estado/r
 tiene "cuenta los PR por lo que pasó con lo entregado" "$C/out" "ÚLTIMOS PR DECIDIDOS (8 de 20): 2 mergeados tal cual, 3 mergeados con retoques, 1 cerrados sin merge; aparte, 2 sin poder saber qué se entregó"
 ok "y sigue sin escribir en GitHub" "$rc-$(escribe_gh)" 0-0
 f estado; tiene "repetido, da lo mismo" "$C/out" "2 mergeados tal cual, 3 mergeados"
-jq '[range(100; 125) as $n | .[0] + {number: $n}] + .' "$C/r/todos.json" > "$C/muchos" && mv "$C/muchos" "$C/r/todos.json"; f estado
-tiene "solo los 20 últimos" "$C/out" "(20 de 20): 20 mergeados tal cual"
+jq '[range(100; 125) as $n | .[0] + {number: $n, closedAt: "2026-02-01"}] + map(.closedAt = "2026-01-01") + [.[0] + {number: 5, state: "CLOSED", closedAt: "2026-03-01"}]' "$C/r/todos.json" > "$C/muchos" && mv "$C/muchos" "$C/r/todos.json"; f estado
+tiene "solo los 20 últimos, por cuándo se decidieron" "$C/out" "(20 de 20): 19 mergeados tal cual, 0 mergeados con retoques, 1 cerrados"
 touch "$C/r/colgado"; t0=$SECONDS; FACTORY_NET_TIMEOUT=0.5s f estado
 ok "una llamada colgada no para el resumen" "$rc-$([ $((SECONDS - t0)) -lt 10 ] && echo si)" 0-si; tiene "y lo dice" "$C/out" "ÚLTIMOS PR DECIDIDOS: gh no pudo leerlos"
 
