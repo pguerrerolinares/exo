@@ -39,7 +39,8 @@ Un **test malo** es cualquiera de estos:
 - prueba el framework, la stdlib o el glue, no tu conducta.
 
 Excepciones legítimas SOLO con permiso explícito del humano: prototipos
-desechables, código generado.
+desechables, código generado. En una corrida sin humano, solo si el encargo
+dice que lo es, y con un `Ruling:` en el PR o en tu report.
 
 ## Ciclo Red-Green-Refactor
 
@@ -57,7 +58,10 @@ desechables, código generado.
   define el proyecto), no solo el fichero del test que acabas de escribir.
   Un test nuevo verde con otra parte de la suite roja no es verde.
   Aunque tu tarea nombre un solo fichero de test, ese scope acota el
-  entregable, no tu verificación. Todo fallo que muestre esa corrida, aunque
+  entregable, no tu verificación. Única excepción: un dispatch de
+  `exo:orchestrate` con «no commitees» (varias tareas en el mismo worktree);
+  corre solo los tests de tu tarea y no declares verde la suite: la corre el
+  orquestador. Todo fallo que muestre esa corrida, aunque
   no lo causaras, va en tu report por su nombre: un test rojo que viste pasar
   sin mencionarlo falsea el report por omisión.
 - **REFACTOR**: solo en verde — quita duplicación, mejora nombres, extrae
