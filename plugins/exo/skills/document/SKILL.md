@@ -178,4 +178,6 @@ cada bloque quedó literal, borra el sidecar y commitea con rutas explícitas.
 
 Resumen final: qué notas se crearon o editaron, dónde quedaron, el hash del
 commit y, si hubo auto-distill, el hash que aterrizó en la rama principal o que
-se abstuvo (tope, verificación o ff fallido).
+se abstuvo (tope, verificación o ff fallido). Ciérralo con el recuento, ceros
+incluidos: `Lecciones: <n> notas, <n> reglas con disparador, <n> issues`
+(más `, <n> sin abrir` si quedó alguna).
