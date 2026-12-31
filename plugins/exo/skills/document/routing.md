@@ -22,10 +22,19 @@ placeholders entre corchetes.
 | Decisión, patrón u opinión sobre el propio dueño | `[nota de perfil del dueño]` | edita — nunca nota nueva |
 | Proyecto o tema nuevo | nota nueva en su directorio de proyectos | crea |
 | Research standalone | nota nueva en su directorio de research | crea |
-| Regla **mecánica** (verificable, sin juicio) | además, `## Reglas duras`: la de un repo, en su nota canónica; la transversal, en `core/reglas-duras.md` | una línea `- ` de ≤300 B, máximo 10 por sección, con una sublínea indentada opcional `check: <ruta>` (lo que la impone en el repo) o `check: juicio` (no hay check posible), que no cuenta para el tope ni se entrega; se inserta en su posición según la rúbrica de abajo y, si la sección está llena, la rúbrica decide cuál sale — nunca se anexa al final de una sección llena |
+| Regla **mecánica** (verificable, sin juicio) | antes, las tres preguntas de abajo; si es regla, además, `## Reglas duras`: la de un repo, en su nota canónica; la transversal, en `core/reglas-duras.md` | una línea `- ` de ≤300 B, máximo 10 por sección sin contar las que llevan un `cuando:` válido, con una sublínea indentada opcional `check: <ruta>` (lo que la impone en el repo) o `check: juicio` (no hay check posible), que no cuenta para el tope ni se entrega; se inserta en su posición según la rúbrica de abajo y, si la sección está llena, la rúbrica decide cuál sale — nunca se anexa al final de una sección llena |
 | Decisión que merece nota canónica propia | nota nueva | crea — es la excepción, no la regla |
 
 **El core es solo lo general.** Nada que valga para un único proyecto va a una nota `core` ni a `core-index`: ni su estado (frentes, versiones, qué está congelado), ni sus capítulos, ni su doctrina local. Caduca, y el core se inyecta o se lee primero. Va al canon del proyecto o al backlog.
+
+## Antes de escribir una regla
+
+Tres preguntas, en orden; la primera que diga sí decide:
+1. ¿El acto se reconoce por un comando, una ruta o el lanzamiento de un subagente? Regla con otra sublínea (tras `check:`, si lo lleva): `cuando: shell <regex>`, `cuando: fichero <regex>` o `cuando: agente` (gramática en `../../README.md` § Canal de reglas duras). Se entrega sola cuando la llamada casa y no ocupa sitio en el tope, salvo que alguna máquina con la KB tenga un engine anterior a 0.26. Una regex que no casa con el acto real deja la regla sin entregar y nadie avisa: para un commit, `^git\b.* commit( |$)`, no `^git commit`, que se salta `git -C <ruta> commit`. Comprueba que no sale en `invalid_triggers` de `exo rules --cwd <repo> --json`.
+2. ¿Puede imponerla un test o un lint del repo? Issue en ese repo, no regla.
+3. ¿Es fricción de un skill de exo? Issue en el repo de exo, que es público: sin datos de la KB ni del proyecto.
+
+Si ninguna, regla sin `cuando:`. Busca issues duplicadas antes de abrir; la que no puedas abrir (sin acceso, repo ajeno) va al resumen como pendiente.
 
 ## Rúbrica de reglas duras (sección llena)
 

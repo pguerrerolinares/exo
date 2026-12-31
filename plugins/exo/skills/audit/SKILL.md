@@ -96,9 +96,14 @@ haberse quedado en la carpeta.
 
 Por PR o bloqueo, en este orden:
 
-1. **Veredicto** y la razón en una frase. PR: mergear, mergear con cambios o no
-   mergear. Bloqueo: bien bloqueada (y qué decide el humano), relanzar (y qué
-   cambiar antes en la issue) o cerrar la issue.
+1. **Veredicto** y, debajo, la razón en una frase. En un PR, la primera línea
+   es una de estas tres, literal, sola y sin negritas:
+   `Veredicto: mergear`, `Veredicto: mergear-con-cambios` o
+   `Veredicto: no-mergear`. Un script la compara entera, no por prefijo; si
+   falta, cuenta como no-mergear. En una tanda, va justo bajo la cabecera
+   `## PR #<n>` de cada uno. Bloqueo: bien
+   bloqueada (y qué decide el humano), relanzar (y qué cambiar antes en la
+   issue) o cerrar la issue.
 2. **Evidencia**, con ruta y línea o hora del transcript, separando lo que has
    ejecutado de lo que has leído.
 3. **El cambio exacto que pides**, en el código, en el cuerpo del PR o en la
