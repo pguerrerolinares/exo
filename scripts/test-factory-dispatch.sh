@@ -554,13 +554,15 @@ for m in lento sordo; do
 done
 
 # Una llamada de red colgada no se queda con el lock.
+# Si falla, dice la salida, los segundos y lo que contó el despachador.
+a_tiempo() { local t=$((SECONDS - t0)); if [ "$rc" -ne 0 ] && [ "$t" -lt 10 ]; then echo si; else echo "salida $rc en $t s: $(tail -n 5 "$C/err") / $(tail -n 5 "$C/gh.log")"; fi; }
 libre() { flock -n "$C/estado/lock" true && echo libre || echo cogido; }
 for q in "pr list" "issue edit" "pr create"; do
   caso "colgado-${q// /-}" '[]' "$(issue 1 yo bien factory:ready)"; echo "$q" > "$C/colgado"; t0=$SECONDS
-  FACTORY_NET_TIMEOUT=0.2s corre; ok "«gh $q» colgado no se queda para siempre" "$([ "$rc" -ne 0 ] && [ $((SECONDS - t0)) -lt 10 ] && echo si)-$(libre)" si-libre
+  FACTORY_NET_TIMEOUT=0.2s corre; ok "«gh $q» colgado no se queda para siempre" "$(a_tiempo)-$(libre)" si-libre
 done
 caso colgado-push '[]' "$(issue 1 yo bien factory:ready)"; hook_push "sleep 12"; t0=$SECONDS
-FACTORY_NET_TIMEOUT=1s corre; ok "ni un push colgado" "$rc-$([ $((SECONDS - t0)) -lt 10 ] && echo si)-$(libre)" 1-si-libre
+FACTORY_NET_TIMEOUT=1s corre; ok "ni un push colgado" "$rc-$(a_tiempo)-$(libre)" 1-si-libre
 # timeout saca a gh del grupo de la terminal: sin trap, Ctrl-C mientras se elige no haría nada.
 caso ctrl-c '[]' "$(issue 1 yo bien factory:ready)"; echo "issue list" > "$C/colgado"
 set -m; FACTORY_NET_TIMEOUT=2s bash "$D" yo/r > "$C/out" 2> "$C/err" & dp=$!; set +m
